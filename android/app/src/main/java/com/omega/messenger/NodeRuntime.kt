@@ -1,0 +1,165 @@
+package com.omega.messenger
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+object NodeRuntime {
+    private const val TAG = "OmegANodeRuntime"
+    private val started = AtomicBoolean(false)
+    private val bridgeVerificationStarted = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile private var lastStatus: String = "Embedded Node.js runtime not started"
+
+    @Volatile private var librariesLoaded = false
+
+    @Synchronized
+    private fun ensureLibrariesLoaded() {
+        if (librariesLoaded) return
+        System.loadLibrary("node")
+        System.loadLibrary("omega-node")
+        librariesLoaded = true
+    }
+
+    private external fun startNode(scriptPath: String, dataDirectory: String): Int
+
+    fun start(context: Context, onStatus: (String) -> Unit) {
+        if (!started.compareAndSet(false, true)) {
+            onStatus(lastStatus)
+            return
+        }
+
+        val appContext = context.applicationContext
+        AppDebugLog.initialize(appContext)
+        AppDebugLog.record("INFO", "Runtime", "Node runtime startup requested")
+        val runtimeDir = try {
+            File(AppStorage.root(appContext), "node-runtime").apply {
+                if (!exists() && !mkdirs()) throw IllegalStateException("Runtime directory could not be created")
+                if (!isDirectory || !canRead() || !canWrite()) throw IllegalStateException("Runtime directory is unavailable")
+            }
+        } catch (error: Exception) {
+            publish("Android/data storage unavailable: ${error.javaClass.simpleName}", onStatus)
+            return
+        }
+        if (!runtimeDir.exists() && !runtimeDir.mkdirs()) {
+            publish("Runtime storage could not be initialized", onStatus)
+            return
+        }
+        try {
+            AppStorage.migrateDirectory(File(appContext.filesDir, "node-runtime"), runtimeDir)
+        } catch (error: Exception) {
+            publish("Existing runtime data could not be migrated safely: ${error.javaClass.simpleName}", onStatus)
+            return
+        }
+
+        val script = File(runtimeDir, "main.js")
+        val fcaBundle = File(runtimeDir, "omega-fca.cjs")
+        try {
+            val scriptBytes = appContext.assets.open("node/main.js").use { it.readBytes() }
+            val bundleBytes = appContext.assets.open("node/omega-fca.cjs").use { it.readBytes() }
+            try {
+                AppStorage.write(appContext, "node-runtime/main.js", scriptBytes)
+                AppStorage.write(appContext, "node-runtime/omega-fca.cjs", bundleBytes)
+            } finally {
+                scriptBytes.fill(0)
+                bundleBytes.fill(0)
+            }
+        } catch (error: Exception) {
+            publish("Runtime bootstrap asset missing: ${error.javaClass.simpleName}", onStatus)
+            return
+        }
+
+        val statusFile = File(runtimeDir, "runtime-status.json")
+        if (statusFile.exists() && !statusFile.delete()) {
+            publish("Previous runtime status could not be cleared", onStatus)
+            return
+        }
+
+        try {
+            ensureLibrariesLoaded()
+        } catch (error: Throwable) {
+            publish("Native Node.js runtime unavailable: ${error.javaClass.simpleName}", onStatus)
+            return
+        }
+
+        publish("Starting embedded Node.js runtime…", onStatus)
+        Thread({
+            try {
+                val exitCode = startNode(script.absolutePath, runtimeDir.absolutePath)
+                Log.w(TAG, "Node.js runtime exited with code $exitCode")
+                publish("Node.js runtime exited ($exitCode)", onStatus)
+            } catch (error: Throwable) {
+                Log.e(TAG, "Embedded Node.js failed to start", error)
+                AppDebugLog.record("ERROR", "Runtime", "Embedded Node.js failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
+                publish("Node.js startup failed: ${error.javaClass.simpleName}", onStatus)
+            }
+        }, "omega-node-runtime").apply {
+            isDaemon = true
+            start()
+        }
+
+        val deadline = System.currentTimeMillis() + 20_000
+        fun poll() {
+            if (statusFile.isFile) {
+                try {
+                    val json = JSONObject(statusFile.readText())
+                    if (json.optString("state") == "error") {
+                        publish("Embedded FCA database initialization failed: ${json.optString("message", "unknown error")}", onStatus)
+                        return
+                    }
+                    if (json.optString("state") == "ready") {
+                        val version = json.optString("node", "unknown")
+                        val mobile = json.optString("mobile", "unknown")
+                        val sqlite = json.optBoolean("sqlite", false)
+                        val bridgePort = json.optInt("bridgePort", 0)
+                        val bridgeToken = json.optString("bridgeToken", "")
+                        if (bridgePort !in 1..65535 || bridgeToken.length < 32) {
+                            throw IllegalStateException("FCA bridge endpoint was not created")
+                        }
+                        FcaBridgeClient.configure(bridgePort, bridgeToken)
+                        if (bridgeVerificationStarted.compareAndSet(false, true)) {
+                            Thread({
+                                try {
+                                    val health = FcaBridgeClient.call("health", JSONObject(), 5_000)
+                                    if (health.optString("state") != "ready") {
+                                        throw IllegalStateException("FCA bridge health check failed")
+                                    }
+                                    val signal = health.optJSONObject("signal")
+                                    val signalAvailable = signal?.optBoolean("available", false) == true
+                                    val signalStatus = if (signalAvailable) "Signal crypto: available" else "Signal crypto: unavailable (${signal?.optString("reason", "native module missing") ?: "diagnostic missing"})"
+                                    val value = "Embedded Node.js $version (mobile $mobile) • SQLite: ${if (sqlite) "available" else "unavailable"} • $signalStatus • FCA bridge connected"
+                                    Log.i(TAG, "OMEGA_NODE_RUNTIME_READY $value")
+                                    AppDebugLog.record("INFO", "Runtime", "FCA bridge connected; $value")
+                                    publish(value, onStatus)
+                                } catch (error: Exception) {
+                                    Log.e(TAG, "FCA bridge handshake failed", error)
+                                    AppDebugLog.record("ERROR", "Runtime", "FCA bridge handshake failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
+                                    publish("FCA bridge connection failed: ${error.message ?: error.javaClass.simpleName}", onStatus)
+                                }
+                            }, "omega-bridge-health").apply { isDaemon = true; start() }
+                        }
+                        return
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Runtime status is not ready yet", error)
+                }
+            }
+            if (System.currentTimeMillis() < deadline) {
+                mainHandler.postDelayed({ poll() }, 400)
+            } else {
+                publish("Node.js runtime did not report ready within 20 seconds", onStatus)
+            }
+        }
+        mainHandler.postDelayed({ poll() }, 400)
+    }
+
+    private fun publish(value: String, callback: (String) -> Unit) {
+        lastStatus = value
+        mainHandler.post { callback(value) }
+    }
+}

@@ -1,0 +1,381 @@
+package com.omega.messenger
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.IBinder
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+class BackgroundMessagingService : Service() {
+    companion object {
+        const val ACTION_START = "com.omega.messenger.action.BACKGROUND_START"
+        const val ACTION_BACKGROUND = "com.omega.messenger.action.APP_BACKGROUND"
+        const val ACTION_FOREGROUND = "com.omega.messenger.action.APP_FOREGROUND"
+        const val ACTION_REPLY = "com.omega.messenger.action.NOTIFICATION_REPLY"
+        const val EXTRA_REPLY_TEXT = "reply_text"
+        const val EXTRA_AFTER = "after_event_id"
+        private const val CHANNEL_ID = "omega_background_connection"
+        private const val MESSAGE_CHANNEL_ID = "omega_background_messages_heads_up"
+        private const val SERVICE_NOTIFICATION_ID = 4301
+        private const val REPLY_KEY = "omega_reply_text"
+    }
+
+    private val worker = Executors.newSingleThreadExecutor()
+    private val pollExecutor = Executors.newSingleThreadExecutor()
+    private val pollGeneration = AtomicLong(0)
+    @Volatile private var appVisible = false
+    @Volatile private var sessionReady = false
+    @Volatile private var latestEventId = 0L
+    @Volatile private var userId = ""
+    private val notifiedEvents = LinkedHashSet<Long>()
+    private val pendingReplies = ConcurrentLinkedQueue<JSONObject>()
+    private val threadMetadata = HashMap<String, JSONObject>()
+    private var threadMetadataLoadedAt = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+        startForeground(SERVICE_NOTIFICATION_ID, serviceNotification("Connecting securely…"))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_BACKGROUND -> {
+                appVisible = false
+                latestEventId = maxOf(latestEventId, intent.getLongExtra(EXTRA_AFTER, 0L))
+                startPollingIfNeeded()
+            }
+            ACTION_FOREGROUND -> {
+                appVisible = true
+                pollGeneration.incrementAndGet()
+            }
+            ACTION_REPLY -> {
+                appVisible = false
+                val threadId = intent.getStringExtra(NotificationReplyReceiver.EXTRA_THREAD_ID).orEmpty()
+                val replyText = intent.getStringExtra(EXTRA_REPLY_TEXT).orEmpty().trim()
+                if (threadId.isNotBlank() && replyText.isNotBlank()) {
+                    pendingReplies.add(JSONObject()
+                        .put("threadId", threadId)
+                        .put("text", replyText)
+                        .put("notificationId", intent.getIntExtra(NotificationReplyReceiver.EXTRA_NOTIFICATION_ID, threadId.hashCode())))
+                    if (sessionReady) sendPendingReplies() else ensureRuntimeAndSession()
+                }
+            }
+            ACTION_START -> {
+                appVisible = true
+                ensureRuntimeAndSession()
+            }
+            null -> {
+                appVisible = false
+                ensureRuntimeAndSession()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun ensureRuntimeAndSession() {
+        if (sessionReady) return
+        NodeRuntime.start(this) { status ->
+            if (!status.contains("FCA bridge connected")) return@start
+            worker.execute {
+                try {
+                    val stored = SessionVault.load(this) ?: throw IOException("No saved FCA session")
+                    val active = FcaBridgeClient.call("sessionStatus", JSONObject(), 5_000)
+                    val result = if (active.optString("userId") == stored.userId) active
+                    else FcaBridgeClient.call("login", JSONObject().put("cookie", stored.cookie), 90_000)
+                    val restoredId = result.optString("userId").trim()
+                    if (restoredId.isBlank() || restoredId != stored.userId) {
+                        throw IOException("Saved Facebook session could not be verified")
+                    }
+                    val refreshed = result.optString("cookie").trim()
+                    if (refreshed.isNotBlank() && refreshed != stored.cookie) {
+                        SessionVault.save(this, refreshed, restoredId)
+                    }
+                    userId = restoredId
+                    sessionReady = true
+                    updateServiceNotification("Connected • waiting for messages")
+                    sendPendingReplies()
+                    startPollingIfNeeded()
+                } catch (error: Exception) {
+                    updateServiceNotification("Reconnect needed • open OmegA Messenger")
+                    android.util.Log.w("OmegaBackground", "Background session restore failed")
+                }
+            }
+        }
+    }
+
+    private fun invalidateSession(reason: String) {
+        if (!sessionReady && userId.isBlank()) return
+        sessionReady = false
+        userId = ""
+        pollGeneration.incrementAndGet()
+        pendingReplies.clear()
+        worker.execute {
+            try { FcaBridgeClient.call("logout") } catch (_: Exception) { }
+            try { SessionVault.clear(this) } catch (_: Exception) { }
+            android.util.Log.w("OmegaBackground", "Facebook session invalidated: $reason")
+            stopForeground(true)
+            stopSelf()
+        }
+    }
+
+    private fun startPollingIfNeeded() {
+        if (appVisible || !sessionReady) return
+        val generation = pollGeneration.incrementAndGet()
+        pollExecutor.execute {
+            while (pollGeneration.get() == generation && !appVisible) {
+                try {
+                    val response = FcaBridgeClient.call(
+                        "events",
+                        JSONObject().put("after", latestEventId),
+                        25_000
+                    )
+                    latestEventId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
+                    val items = response.optJSONArray("events") ?: JSONArray()
+                    if (items.length() > 0) {
+                        for (index in 0 until items.length()) {
+                            val event = items.optJSONObject(index)?.optJSONObject("event") ?: continue
+                            if (event.optString("type") == "session_invalid") {
+                                invalidateSession(event.optString("reason").ifBlank { "Facebook session expired or requires verification." })
+                                return@execute
+                            }
+                            if (!UnsendMessageCache.isUnsendEvent(event)) continue
+                            val threadId = UnsendMessageCache.threadId(event)
+                            if (threadId.isNotBlank()) {
+                                try { UnsendMessageCache.persist(this@BackgroundMessagingService, userId, threadId, event) }
+                                catch (error: Exception) {
+                                    android.util.Log.w("OmegaBackground", "Unsend cache update failed")
+                                }
+                            }
+                        }
+                        if (!appVisible) showIncomingNotifications(items)
+                    }
+                } catch (error: Exception) {
+                    if (pollGeneration.get() == generation && !appVisible) {
+                        android.util.Log.w("OmegaBackground", "Message event poll failed")
+                        try { Thread.sleep(1_500) } catch (_: InterruptedException) { }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sendPendingReplies() {
+        worker.execute {
+            while (true) {
+                val reply = pendingReplies.poll() ?: break
+                try {
+                    FcaBridgeClient.call(
+                        "send",
+                        JSONObject()
+                            .put("threadId", reply.getString("threadId"))
+                            .put("body", reply.getString("text"))
+                            .put("userInitiated", true),
+                        60_000
+                    )
+                    val notificationId = reply.optInt("notificationId")
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
+                } catch (error: Exception) {
+                    android.util.Log.e("OmegaBackground", "Notification reply failed")
+                }
+            }
+        }
+    }
+
+    private fun findCachedThread(threadId: String): JSONObject? {
+        val now = System.currentTimeMillis()
+        if (now - threadMetadataLoadedAt > 60_000L) {
+            threadMetadata.clear()
+            for (folder in listOf("INBOX", "ARCHIVED", "PENDING", "OTHER")) {
+                val rows = ThreadCache.load(this, userId, folder) ?: continue
+                for (index in 0 until rows.length()) {
+                    val thread = rows.optJSONObject(index) ?: continue
+                    val id = thread.optString("threadID").ifBlank { thread.optString("threadId") }
+                    if (id.isNotBlank()) threadMetadata[id] = thread
+                }
+            }
+            threadMetadataLoadedAt = now
+        }
+        return threadMetadata[threadId]
+    }
+
+    private fun showIncomingNotifications(items: JSONArray) {
+        val canPostNotifications = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val eventId = item.optLong("id", -1L)
+            if (eventId >= 0 && !notifiedEvents.add(eventId)) continue
+            while (notifiedEvents.size > 300) notifiedEvents.remove(notifiedEvents.first())
+            val event = item.optJSONObject("event") ?: continue
+            if (event.optString("type").lowercase() != "message") continue
+            val senderId = event.optString("senderID").ifBlank { event.optString("senderId") }
+            if (senderId.isNotBlank() && senderId == userId) continue
+            val threadId = event.optString("threadID").ifBlank { event.optString("threadId") }
+            if (threadId.isBlank()) continue
+            val cachedThread = findCachedThread(threadId)
+            val participants = cachedThread?.optJSONArray("participants") ?: JSONArray()
+            var cachedSenderName: String? = null
+            val participantNames = mutableListOf<String>()
+            for (memberIndex in 0 until participants.length()) {
+                val member = participants.optJSONObject(memberIndex) ?: continue
+                val memberId = member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") }
+                val memberName = member.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                if (memberId == senderId) cachedSenderName = memberName
+                if (memberId != userId && memberName != null) participantNames.add(memberName)
+            }
+            val sender = event.optString("senderName").takeIf { it.isNotBlank() && it != "null" } ?: cachedSenderName
+            val threadName = event.optString("threadName").takeIf { it.isNotBlank() && it != "null" }
+                ?: event.optString("threadTitle").takeIf { it.isNotBlank() && it != "null" }
+                ?: cachedThread?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: participantNames.take(3).joinToString(", ").ifBlank { "Messenger" }
+            val nested = event.optJSONObject("message")
+            val attachments = event.optJSONArray("attachments") ?: nested?.optJSONArray("attachments")
+            val body = event.optString("body").takeIf { it.isNotBlank() && it != "null" }
+                ?: event.optString("text").takeIf { it.isNotBlank() && it != "null" }
+                ?: nested?.optString("body")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: nested?.optString("text")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: if (attachments != null && attachments.length() > 0) "📎 Attachment" else "New message"
+            val preview = if (!sender.isNullOrBlank()) "$sender: $body" else body
+
+            // Chat Heads are independently user-controlled and must not depend on
+            // Android's POST_NOTIFICATIONS permission being granted.
+            showChatHeadForIncomingMessage(
+                threadId,
+                threadName,
+                event.optString("threadImage").ifBlank {
+                    event.optString("imageSrc").ifBlank {
+                        cachedThread?.optString("imageSrc").orEmpty()
+                    }
+                }
+            )
+
+            if (!canPostNotifications) continue
+            val openIntent = PendingIntent.getActivity(
+                this, threadId.hashCode(), Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val replyIntent = Intent(this, NotificationReplyReceiver::class.java)
+                .putExtra(NotificationReplyReceiver.EXTRA_THREAD_ID, threadId)
+                .putExtra(NotificationReplyReceiver.EXTRA_NOTIFICATION_ID, threadId.hashCode())
+            val replyPending = PendingIntent.getBroadcast(
+                this, threadId.hashCode(), replyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+            val remoteInput = RemoteInput.Builder(REPLY_KEY).setLabel("Write a reply").build()
+            val replyAction = Notification.Action.Builder(
+                android.R.drawable.ic_menu_send, "Reply", replyPending
+            ).addRemoteInput(remoteInput).build()
+            val builder = Notification.Builder(this, MESSAGE_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setContentTitle(threadName)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setContentText(preview)
+                .setStyle(Notification.BigTextStyle().bigText(preview))
+                .setContentIntent(openIntent)
+                .setAutoCancel(true)
+                .addAction(replyAction)
+            manager.notify(threadId.hashCode(), builder.build())
+        }
+    }
+
+    private fun showChatHeadForIncomingMessage(threadId: String, threadName: String, avatarUrl: String) {
+        val prefs = ExternalPreferences.get(this, "omega_chat_heads")
+        if (!prefs.getBoolean("enabled", false)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this)) {
+            android.util.Log.w("OmegaBackground", "Chat Heads enabled but overlay permission is unavailable")
+            return
+        }
+        if (threadId.isBlank()) return
+        try {
+            val intent = Intent(this, ChatHeadService::class.java)
+                .setAction(ChatHeadService.ACTION_SHOW)
+                .putExtra(ChatHeadService.EXTRA_THREAD_ID, threadId)
+                .putExtra(ChatHeadService.EXTRA_THREAD_NAME, threadName)
+                .putExtra(ChatHeadService.EXTRA_AVATAR_URL, avatarUrl)
+            startService(intent)
+        } catch (error: Exception) {
+            android.util.Log.w("OmegaBackground", "Could not show incoming-message Chat Head", error)
+        }
+    }
+
+    private fun createChannels() {
+        if (Build.VERSION.SDK_INT < 26) return
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(
+            CHANNEL_ID, "Background message connection", NotificationManager.IMPORTANCE_LOW
+        ).apply { description = "Keeps OmegA Messenger connected for incoming messages." })
+        manager.createNotificationChannel(NotificationChannel(
+            MESSAGE_CHANNEL_ID, "Message pop-up alerts", NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Shows incoming messages as heads-up pop-up alerts."
+            enableVibration(true)
+        })
+    }
+
+    private fun serviceNotification(status: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder.setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle("OmegA Messenger")
+            .setContentText(status)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    private fun updateServiceNotification(status: String) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(SERVICE_NOTIFICATION_ID, serviceNotification(status))
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        pollGeneration.incrementAndGet()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val paused = Notification.Builder(this, MESSAGE_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setContentTitle("OmegA Messenger")
+                .setContentText("Background connection paused by Android. Open the app to reconnect.")
+                .setAutoCancel(true)
+                .build()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(4302, paused)
+        }
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        pollGeneration.incrementAndGet()
+        worker.shutdownNow()
+        pollExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

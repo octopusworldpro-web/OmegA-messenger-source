@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="OmegaDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#168BFF</item>
+        <item name="android:textColorPrimary">#F5F6FA</item>
+        <item name="android:textColorSecondary">#AAB0BC</item>
+        <item name="android:windowBackground">@drawable/omega_dialog_dark_bg</item>
+        <item name="android:windowMinWidthMajor">88%</item>
+        <item name="android:windowMinWidthMinor">88%</item>
+    </style>
+    <style name="OmegaDialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#087FE5</item>
+        <item name="android:textColorPrimary">#18202D</item>
+        <item name="android:textColorSecondary">#687386</item>
+        <item name="android:windowBackground">@drawable/omega_dialog_light_bg</item>
+        <item name="android:windowMinWidthMajor">88%</item>
+        <item name="android:windowMinWidthMinor">88%</item>
+    </style>
+    <style name="OmegaChatHeadDialog" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:colorAccent">#168BFF</item>
+    </style>
+</resources>

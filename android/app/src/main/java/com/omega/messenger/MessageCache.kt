@@ -1,0 +1,125 @@
+package com.omega.messenger
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Plain account/conversation snapshots in Android/data/<package>/files. */
+object MessageCache {
+    private const val KEY_ALIAS = "omega_messenger_message_cache_v1"
+    private const val IV_LENGTH = 12
+    private const val MAX_BYTES = 16 * 1024 * 1024
+
+    private fun account(userId: String) = userId.filter { it.isLetterOrDigit() }.take(64)
+    private fun thread(threadId: String) = threadId.filter { it.isLetterOrDigit() }.take(80)
+    private fun name(userId: String, threadId: String) = "messages_${account(userId)}_${thread(threadId)}.json"
+    private fun legacyFile(context: Context, userId: String, threadId: String) =
+        File(context.filesDir, "messages_${account(userId)}_${thread(threadId)}.enc")
+
+    private fun isViewOnce(message: JSONObject): Boolean {
+        val flags = arrayOf("isViewOnce", "viewOnce", "isOneView", "oneView", "isOneTime",
+            "isEphemeral", "ephemeral", "view_once", "is_view_once")
+        if (flags.any { message.optBoolean(it, false) }) return true
+        val attachments = message.optJSONArray("attachments") ?: JSONArray()
+        for (index in 0 until attachments.length()) {
+            val item = attachments.optJSONObject(index) ?: continue
+            if (flags.any { item.optBoolean(it, false) }) return true
+            val type = item.optString("type").lowercase()
+            if (type.contains("view_once") || type.contains("view-once") || type.contains("one_view")) return true
+        }
+        return false
+    }
+
+    private fun persistentSnapshot(messages: JSONArray): JSONArray {
+        val snapshot = JSONArray()
+        for (index in 0 until messages.length()) {
+            val original = messages.optJSONObject(index) ?: continue
+            val copy = JSONObject(original.toString())
+            if (isViewOnce(original)) {
+                val safeAttachments = JSONArray()
+                val attachments = original.optJSONArray("attachments") ?: JSONArray()
+                for (attachmentIndex in 0 until attachments.length()) {
+                    val attachment = attachments.optJSONObject(attachmentIndex) ?: continue
+                    safeAttachments.put(JSONObject()
+                        .put("type", attachment.optString("type").ifBlank { "view_once" })
+                        .put("isViewOnce", true)
+                        .put("filename", attachment.optString("filename").ifBlank { attachment.optString("name") }))
+                }
+                copy.put("attachments", safeAttachments)
+                arrayOf("url", "mediaUrl", "media_url", "attachmentUrl", "attachment_url",
+                    "previewUrl", "thumbnailUrl", "playableUrl", "downloadUrl", "sourceUrl",
+                    "largePreviewUrl", "viewOnceUrl", "view_once_url").forEach { copy.remove(it) }
+                copy.put("isViewOnce", true)
+            }
+            snapshot.put(copy)
+        }
+        return snapshot
+    }
+
+    @Synchronized
+    fun save(context: Context, userId: String, threadId: String, messages: JSONArray) {
+        if (userId.isBlank() || threadId.isBlank()) return
+        val bytes = persistentSnapshot(messages).toString().toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_BYTES) { "Message cache is too large" }
+        try { AppStorage.write(context, name(userId, threadId), bytes) }
+        finally { bytes.fill(0) }
+    }
+
+    @Synchronized
+    fun load(context: Context, userId: String, threadId: String): JSONArray? {
+        if (userId.isBlank() || threadId.isBlank()) return null
+        val file = try { AppStorage.file(context, name(userId, threadId)) } catch (_: Exception) { return null }
+        if (file.isFile) {
+            return try {
+                val bytes = AppStorage.read(context, name(userId, threadId), MAX_BYTES) ?: return null
+                try { JSONArray(String(bytes, Charsets.UTF_8)) } finally { bytes.fill(0) }
+            } catch (_: Exception) {
+                AppDebugLog.record("WARN", "Storage", "Message cache is corrupt; conversation history will be refreshed")
+                null
+            }
+        }
+        val migrated = try { loadLegacy(context, userId, threadId) } catch (_: Exception) { null } ?: return null
+        save(context, userId, threadId, migrated)
+        val verified = load(context, userId, threadId)
+        if (verified != null) try { legacyFile(context, userId, threadId).delete() } catch (_: Exception) { }
+        return verified
+    }
+
+    private fun loadLegacy(context: Context, userId: String, threadId: String): JSONArray? {
+        val old = legacyFile(context, userId, threadId)
+        if (!old.isFile) return null
+        val raw = old.readBytes()
+        try {
+            if (raw.size < 1 + IV_LENGTH + 16 || raw.size > MAX_BYTES + 64 || (raw[0].toInt() and 0xff) != IV_LENGTH) return null
+            val iv = raw.copyOfRange(1, 1 + IV_LENGTH)
+            val encrypted = raw.copyOfRange(1 + IV_LENGTH, raw.size)
+            try {
+                val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                val key = store.getKey(KEY_ALIAS, null) as? SecretKey ?: return null
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+                cipher.updateAAD("$userId:$threadId".toByteArray(Charsets.UTF_8))
+                val plain = cipher.doFinal(encrypted)
+                try { return JSONArray(String(plain, Charsets.UTF_8)) } finally { plain.fill(0) }
+            } finally { iv.fill(0); encrypted.fill(0) }
+        } finally { raw.fill(0) }
+    }
+
+    @Synchronized
+    fun clear(context: Context, userId: String) {
+        val safe = account(userId)
+        try {
+            AppStorage.root(context).listFiles()?.filter {
+                it.name.startsWith("messages_${safe}_") && it.name.endsWith(".json")
+            }?.forEach { it.delete() }
+        } catch (_: Exception) { }
+        context.filesDir.listFiles()?.filter {
+            it.name.startsWith("messages_${safe}_") && it.name.endsWith(".enc")
+        }?.forEach { it.delete() }
+    }
+}

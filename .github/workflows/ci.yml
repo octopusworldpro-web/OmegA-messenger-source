@@ -1,0 +1,60 @@
+name: OmegA-FCA CI
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main, messenger, 'feature/**', 'investigation/**', 'fix/**']
+  pull_request:
+    branches: [main, messenger, 'feature/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omega-fca-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Build, tests and static checks (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Apply node-gyp 12 / tar 8 compatibility backport
+        run: node scripts/patch-node-gyp-tar8.cjs
+
+      - name: Build and test
+        run: npm test
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Package dry run
+        run: npm pack --dry-run
+
+      # Run the audit last so a known advisory does not hide build/test/typecheck results.
+      - name: Security and dependency audit
+        run: npm audit --audit-level=high
+
+      # Keep this strict native-build check last so a failure does not hide
+      # the independent build, test, type, lint, package, and audit results.
+      - name: Verify SQLite native source build
+        run: npm_config_build_from_source=true npm rebuild sqlite3 --build-from-source

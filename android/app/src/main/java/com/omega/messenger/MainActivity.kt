@@ -1,0 +1,6655 @@
+package com.omega.messenger
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.ClipData
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.provider.MediaStore
+import android.provider.Settings
+import android.text.Editable
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.TypefaceSpan
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+open class MainActivity : Activity() {
+    private var ink = Color.rgb(245, 245, 245)
+    private var muted = Color.rgb(170, 170, 175)
+    private var blue = Color.rgb(0, 132, 255)
+    private var page = Color.rgb(9, 13, 23)
+    private var surface = Color.rgb(24, 31, 46)
+    private var separator = Color.rgb(39, 49, 68)
+    private var themeMode = "DARK"
+    private val io = Executors.newSingleThreadExecutor()
+    private val eventIo = Executors.newSingleThreadExecutor()
+    private val progressIo = Executors.newSingleThreadExecutor()
+    private val imageIo = Executors.newFixedThreadPool(3)
+    private val handler = Handler(Looper.getMainLooper())
+    private val pollInFlight = AtomicBoolean(false)
+    private val threadRefreshInFlight = AtomicBoolean(false)
+    private val threadRefreshCallbacks = mutableListOf<() -> Unit>()
+    private val sessionRestoreStarted = AtomicBoolean(false)
+    private var stableExpiryTask: Runnable? = null
+    private var stableMonitorTask: Runnable? = null
+    private var betaExpiryTask: Runnable? = null
+    private var betaMonitorTask: Runnable? = null
+
+    private lateinit var root: LinearLayout
+    private lateinit var runtimeStatus: TextView
+    private var sessionUserId = ""
+    private var selectedThreadId = ""
+    private var selectedThreadName = ""
+    private var latestEventId = 0L
+    private var foreground = true
+    private var polling = false
+    private var threadItems = JSONArray()
+    private val notificationEvents = mutableListOf<JSONObject>()
+    private var threadListContainer: LinearLayout? = null
+    private var threadListScroll: ScrollView? = null
+    private var threadRefreshIndicator: View? = null
+    private var messageListContainer: LinearLayout? = null
+    private var messageScroll: ScrollView? = null
+    private var searchQuery = ""
+    private var remoteSearchResults: JSONArray? = null
+    private var searchRequestId = 0
+    private var searchRunnable: Runnable? = null
+    private var currentFolder = "INBOX"
+    private var currentMessages = JSONArray()
+    // Keep recently opened conversations immediately available in memory so reopening
+    // a chat never flashes a loading screen while the encrypted disk snapshot is read.
+    private val messageMemoryCache = mutableMapOf<String, JSONArray>()
+    private val conversationScrollPositions = mutableMapOf<String, Int>()
+    private var messageRefreshRequestId = 0
+    private var lastConversationRefreshAt = 0L
+    private var conversationRefreshInProgress = false
+    private var loadingOlderMessages = false
+    private var jumpingToOldestLoadedMessages = false
+    private var hasMoreMessages = true
+    private val selectedMessageIds = linkedSetOf<String>()
+    private var selectionMode = false
+    private var selectionBar: LinearLayout? = null
+    private var pendingAttachment: Uri? = null
+    private var pendingAttachmentName = ""
+    private var sendOriginalImage = false
+    private var attachmentPreviewRow: LinearLayout? = null
+    private var composer: EditText? = null
+    private var sendButton: Button? = null
+    private var sendStatus: TextView? = null
+    private var pendingProgressLabel: TextView? = null
+    private var pendingUploadProgressBar: ProgressBar? = null
+    private var uploadProgressTask: Runnable? = null
+    private var sendInFlight = false
+    private var pendingSendView: View? = null
+    @Volatile private var uploadCancelRequested = false
+    private val avatarCache = LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt())
+    private var replyToMessageId: String? = null
+    private var replyPreviewRow: LinearLayout? = null
+    private var mentionSuggestions: LinearLayout? = null
+    private var mentionMembers = mutableListOf<JSONObject>()
+
+    private class MentionSpan(color: Int, val userId: String, val expectedTag: String) : ForegroundColorSpan(color)
+    private var currentScreen = "loading"
+    private var systemBackCallback: OnBackInvokedCallback? = null
+    private var allFilesAccessButton: Button? = null
+    private var allFilesAccessRequestStarted = false
+    private var updateSettingsButton: Button? = null
+    private var loginWebView: WebView? = null
+    private var inAppWebView: WebView? = null
+    private var returnToBrowserAfterConversation = false
+    private var browserOriginConversationId = ""
+    private var browserOriginConversationName = ""
+    private val isChatHeadWindow: Boolean get() = this is ChatHeadActivity
+
+    private val eventPoll = object : Runnable {
+        override fun run() {
+            if (!polling || !pollInFlight.compareAndSet(false, true)) return
+            eventIo.execute {
+                try {
+                    // Node keeps this request open until MQTT delivers an event. This avoids
+                    // repeatedly fetching message history just to discover new messages.
+                    val response = FcaBridgeClient.call("events", JSONObject().put("after", latestEventId), 25_000)
+                    val incoming = response.optJSONArray("events") ?: JSONArray()
+                    val latest = response.optLong("latestId", latestEventId)
+                    handler.post {
+                        latestEventId = maxOf(latestEventId, latest)
+                        if (incoming.length() > 0) {
+                            var activeConversationNeedsRefresh = false
+                            for (index in 0 until incoming.length()) {
+                                val item = incoming.optJSONObject(index) ?: continue
+                                val event = item.optJSONObject("event") ?: continue
+                                if (event.optString("type") == "session_invalid") {
+                                    handleRemoteSessionInvalidation(event.optString("reason").ifBlank { "Facebook session expired or requires verification." })
+                                    return@post
+                                }
+                                notificationEvents.add(0, JSONObject(item.toString()))
+                                val nestedMessage = event.optJSONObject("message")
+                                val logData = event.optJSONObject("logMessageData")
+                                val eventThread = sequenceOf(
+                                    event.optString("threadID"), event.optString("threadId"),
+                                    nestedMessage?.optString("threadID").orEmpty(),
+                                    nestedMessage?.optString("threadId").orEmpty(),
+                                    logData?.optString("threadID").orEmpty(),
+                                    logData?.optString("threadId").orEmpty(),
+                                    logData?.optString("threadKey").orEmpty()
+                                ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                                if (UnsendMessageCache.isUnsendEvent(event) && eventThread.isNotBlank()) {
+                                    if (currentScreen == "conversation" && eventThread == selectedThreadId) {
+                                        applyUnsendEvent(event)
+                                    } else {
+                                        val accountId = sessionUserId
+                                        io.execute {
+                                            try { UnsendMessageCache.persist(this@MainActivity, accountId, eventThread, event) }
+                                            catch (error: Exception) {
+                                                android.util.Log.w("OmegAMessages", "Background unsend cache update failed", error)
+                                            }
+                                        }
+                                    }
+                                    continue
+                                }
+                                val eventType = event.optString("type").lowercase()
+                                if (currentScreen == "conversation" && eventThread == selectedThreadId && isReactionEvent(event)) {
+                                    applyReactionEvent(event)
+                                    // Coalesce canonical reconciliation with any message events
+                                    // in this MQTT batch instead of starting one request per event.
+                                    activeConversationNeedsRefresh = true
+                                    continue
+                                }
+                                val looksLikeMessage = eventType == "message" || eventType == "event" ||
+                                    event.has("messageID") || event.optJSONObject("message") != null
+                                if (currentScreen == "conversation" && eventThread == selectedThreadId && looksLikeMessage) {
+                                    // Render a complete MQTT message immediately. History is
+                                    // reconciled asynchronously after the visible bubble appears.
+                                    if (eventType == "message") applyIncomingMessageEvent(event)
+                                    activeConversationNeedsRefresh = true
+                                }
+                            }
+                            while (notificationEvents.size > 200) notificationEvents.removeAt(notificationEvents.lastIndex)
+                            // Fetch canonical message history after MQTT events. Raw event payloads are
+                            // not always renderable messages and can otherwise create phantom rows.
+                            if (activeConversationNeedsRefresh && selectedThreadId.isNotBlank()) {
+                                refreshMessages(selectedThreadId)
+                            }
+                            // The chat list is not visible while a conversation is open.
+                            // Avoid competing network work; showChats() refreshes it on return.
+                            if (currentScreen != "conversation") refreshThreads()
+                            if (currentScreen == "notifications") showNotifications()
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Reconnect immediately; the next long-poll waits for the next MQTT event.
+                } finally {
+                    pollInFlight.set(false)
+                    if (polling) handler.post(this)
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppDebugLog.initialize(this)
+        AppDebugLog.record("INFO", "APP", "OmegA Messenger launched")
+        applyTheme(ExternalPreferences.get(this@MainActivity, "omega_ui").getString("theme", "DARK") ?: "DARK", persist = false)
+        if (Build.VERSION.SDK_INT >= 33) {
+            systemBackCallback = OnBackInvokedCallback { handleBackNavigation() }
+            window.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                systemBackCallback!!
+            )
+        }
+        window.statusBarColor = page
+        window.navigationBarColor = page
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        updateSystemBarAppearance()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Draw edge-to-edge, but apply safe insets to the app content root (not DecorView).
+            // This keeps headers, message lists and the composer aligned on gesture and 3-button navigation.
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.setOnApplyWindowInsetsListener { view, insets ->
+                view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+                insets
+            }
+        }
+
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(page)
+            layoutParams = ViewGroup.LayoutParams(-1, -1)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val safe = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or
+                        android.view.WindowInsets.Type.displayCutout()
+                )
+                val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
+                val bottom = if (insets.isVisible(android.view.WindowInsets.Type.ime())) maxOf(safe.bottom, ime.bottom) else safe.bottom
+                view.setPadding(safe.left, safe.top, safe.right, bottom)
+                insets
+            }
+        }
+        runtimeStatus = label("Starting embedded Node.js runtime…", 11, muted, false).apply {
+            setPadding(dp(18), dp(4), dp(18), dp(8))
+        }
+        setContentView(root)
+        if (isChatHeadWindow) {
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0.30f)
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            val width = (resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(520))
+            val height = (resources.displayMetrics.heightPixels * 0.82f).toInt().coerceAtMost(resources.displayMetrics.heightPixels - dp(64)).coerceAtLeast(dp(420))
+            window.setLayout(width, height)
+            window.setGravity(Gravity.CENTER)
+        }
+        showLoading()
+        if (isChatHeadWindow) {
+            root.alpha = 0f
+            root.scaleX = 0.96f
+            root.scaleY = 0.96f
+            root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+        }
+        createNotificationChannel()
+        showPermissionSetupDialogIfNeeded()
+
+        verifyStableReleaseBeforeStart()
+    }
+
+    protected fun routeToChatHeadConversation(target: Intent) {
+        if (!isChatHeadWindow || sessionUserId.isBlank()) return
+        val requestedThread = target.getStringExtra(ChatHeadActivity.EXTRA_THREAD_ID).orEmpty()
+        if (requestedThread.isBlank()) return
+        val requestedName = target.getStringExtra(ChatHeadActivity.EXTRA_THREAD_NAME).orEmpty()
+        showChats(onThreadsLoaded = {
+            if (!isFinishing && !isDestroyed && currentScreen == "chats") {
+                openConversation(requestedThread, requestedName.ifBlank { "Conversation" })
+            }
+        })
+    }
+
+    private fun finishChatHeadWindow(removeBubble: Boolean) {
+        if (!isChatHeadWindow) { finish(); return }
+        if (removeBubble) {
+            val threadId = intent.getStringExtra(ChatHeadActivity.EXTRA_THREAD_ID).orEmpty()
+            if (threadId.isNotBlank()) {
+                try {
+                    startService(Intent(this, ChatHeadService::class.java)
+                        .setAction(ChatHeadService.ACTION_REMOVE)
+                        .putExtra(ChatHeadService.EXTRA_THREAD_ID, threadId))
+                } catch (error: Exception) {
+                    android.util.Log.w("OmegaChatHeads", "Could not close chat head", error)
+                }
+            }
+        }
+        root.animate().cancel()
+        root.animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(140)
+            .withEndAction { finish() }.start()
+    }
+
+    @Deprecated("Use system back navigation")
+    override fun onBackPressed() {
+        handleBackNavigation()
+    }
+
+    private fun handleBackNavigation() {
+        when {
+            selectionMode -> exitSelectionMode()
+            currentScreen == "stable-locked" -> showStableLockedScreen()
+            currentScreen == "beta-locked" -> showBetaLockedScreen()
+            currentScreen == "in-app-browser" -> {
+                val browser = inAppWebView
+                if (browser?.canGoBack() == true) browser.goBack()
+                else {
+                    showSettings()
+                }
+            }
+            currentScreen == "facebook-web-login" -> {
+                loginWebView?.stopLoading()
+                loginWebView?.destroy()
+                loginWebView = null
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                showLogin(null)
+            }
+            currentScreen == "conversation" -> {
+                if (returnToBrowserAfterConversation) {
+                    returnToBrowserAfterConversation = false
+                    showInAppBrowser("", "Facebook")
+                } else showChats(currentFolder)
+            }
+            currentScreen == "debug-logs" -> showSettings()
+            currentScreen == "people" || currentScreen == "settings" || currentScreen == "notifications" || currentScreen == "saved" -> showChats(currentFolder)
+            currentScreen == "chats" && currentFolder != "INBOX" -> showChats("INBOX")
+            currentScreen == "chats" && isChatHeadWindow -> finishChatHeadWindow(removeBubble = false)
+            currentScreen == "chats" -> moveTaskToBack(true)
+            else -> finish()
+        }
+    }
+
+
+
+    override fun onStart() {
+        super.onStart()
+        foreground = true
+        if (sessionUserId.isNotBlank()) {
+            sendBackgroundServiceAction(BackgroundMessagingService.ACTION_FOREGROUND)
+            startPolling()
+            if (!isChatHeadWindow && currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                refreshMessages(selectedThreadId)
+            }
+        }
+    }
+
+    override fun onStop() {
+        saveConversationPosition()
+        foreground = false
+        if (sessionUserId.isNotBlank()) {
+            polling = false
+            handler.removeCallbacks(eventPoll)
+            sendBackgroundServiceAction(BackgroundMessagingService.ACTION_BACKGROUND, latestEventId)
+        }
+        super.onStop()
+    }
+
+    private fun sendBackgroundServiceAction(action: String, after: Long = latestEventId) {
+        val intent = Intent(this, BackgroundMessagingService::class.java)
+            .setAction(action)
+            .putExtra(BackgroundMessagingService.EXTRA_AFTER, after)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        } catch (error: Exception) {
+            android.util.Log.e("OmegaBackground", "Could not start background messaging service", error)
+        }
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            systemBackCallback?.let { window.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            systemBackCallback = null
+        }
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        loginWebView?.stopLoading()
+        loginWebView?.destroy()
+        loginWebView = null
+        inAppWebView?.stopLoading()
+        inAppWebView?.destroy()
+        inAppWebView = null
+        io.shutdown()
+        eventIo.shutdown()
+        imageIo.shutdown()
+        progressIo.shutdown()
+        if (isFinishing && !isChangingConfigurations) AppDebugLog.markCleanShutdown(this)
+        super.onDestroy()
+    }
+
+    private fun showLoading() {
+        currentScreen = "loading"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("OmegA Messenger", null))
+        root.addView(runtimeStatus)
+        root.addView(label("Preparing secure messaging. Sign-in will appear when it is ready…", 15, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(40), dp(20), dp(40))
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun showRuntimeError(message: String) {
+        currentScreen = "runtime-error"
+        polling = false
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("OmegA Messenger", null))
+        root.addView(runtimeStatus)
+        root.addView(label("Messaging service is not ready.", 19, ink, true).apply {
+            setPadding(dp(20), dp(28), dp(20), dp(8))
+        })
+        root.addView(label(message.replace("FCA", "messaging service", ignoreCase = true), 13, Color.rgb(190, 55, 55), false).apply {
+            setPadding(dp(20), dp(4), dp(20), dp(16))
+        })
+        root.addView(label(
+            "Login is disabled until the on-device runtime and database pass initialization. No account credentials are requested on this screen.",
+            13, muted, false
+        ).apply {
+            setPadding(dp(20), 0, dp(20), dp(20))
+        })
+    }
+
+    private fun requireBetaFirstLaunchPassword(installedCode: Long) {
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_beta_access")
+        if (prefs.getLong("verified_version_code", -1L) == installedCode &&
+            prefs.getString("verified_password_hash", "") == BuildConfig.BETA_ACCESS_PASSWORD_SHA256) {
+            startMessengerRuntime()
+            return
+        }
+        val expectedHash = BuildConfig.BETA_ACCESS_PASSWORD_SHA256
+        if (expectedHash.isBlank()) {
+            showBetaAccessBlocked("Beta access password is not configured for this build.")
+            return
+        }
+
+        val dialog = android.app.Dialog(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(18))
+            background = rounded(surface, 24)
+        }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(label("OmegA Messenger", 15, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        topRow.addView(TextView(this).apply {
+            text = "BETA"
+            textSize = 10f
+            letterSpacing = 0.08f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = rounded(Color.rgb(122, 92, 220), 18)
+        })
+        card.addView(topRow)
+
+        card.addView(label("Beta access", 23, ink, true).apply {
+            setPadding(0, dp(18), 0, dp(5))
+        })
+        card.addView(label(
+            "Enter the current password provided by the developer. Beta access is verified again after every Beta version update.",
+            13, muted, false
+        ).apply {
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, 0, 0, dp(16))
+        })
+
+        val input = EditText(this).apply {
+            hint = "Enter beta access password"
+            setHintTextColor(muted)
+            setTextColor(ink)
+            textSize = 15f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSingleLine(true)
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            background = rounded(page, 12)
+        }
+        card.addView(input, LinearLayout.LayoutParams(-1, dp(52)))
+
+        val errorLabel = label("Incorrect password. Please try again.", 12, Color.rgb(235, 85, 85), false).apply {
+            visibility = View.GONE
+            setPadding(dp(2), dp(7), dp(2), 0)
+        }
+        card.addView(errorLabel)
+
+        card.addView(label("Forgot the password? Contact the developer:", 12, muted, false).apply {
+            setPadding(dp(2), dp(17), dp(2), dp(8))
+        })
+        val contactRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        contactRow.addView(contactButton(
+            "f", "Facebook", Color.rgb(24, 119, 242), "https://www.facebook.com/61561645647195"
+        ), LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+            setMargins(0, 0, dp(5), 0)
+        })
+        contactRow.addView(contactButton(
+            "➤", "Telegram", Color.rgb(34, 158, 217), "https://t.me/dark_shades1"
+        ), LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+            setMargins(dp(5), 0, 0, 0)
+        })
+        card.addView(contactRow, LinearLayout.LayoutParams(-1, dp(40)))
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val exitButton = TextView(this).apply {
+            text = "Exit"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            background = rounded(page, 13)
+            isClickable = true
+            isFocusable = true
+        }
+        val unlockButton = TextView(this).apply {
+            text = "Unlock"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(blue, 13)
+            isClickable = true
+            isFocusable = true
+        }
+        actions.addView(exitButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            setMargins(0, 0, dp(6), 0)
+        })
+        actions.addView(unlockButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            setMargins(dp(6), 0, 0, 0)
+        })
+        card.addView(actions, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(0, dp(18), 0, 0)
+        })
+
+        fun unlockBeta() {
+            val enteredHash = try {
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(input.text.toString().toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            } catch (_: Exception) { "" }
+            if (enteredHash.equals(expectedHash, ignoreCase = true)) {
+                prefs.edit()
+                    .putLong("verified_version_code", installedCode)
+                    .putString("verified_password_hash", expectedHash)
+                    .remove("password_verified")
+                    .apply()
+                dialog.dismiss()
+                startMessengerRuntime()
+            } else {
+                errorLabel.visibility = View.VISIBLE
+                input.text?.clear()
+                input.requestFocus()
+            }
+        }
+
+        exitButton.setOnClickListener { dialog.dismiss(); finish() }
+        unlockButton.setOnClickListener { unlockBeta() }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                unlockBeta()
+                true
+            } else false
+        }
+
+        dialog.setContentView(card)
+        dialog.setCancelable(false)
+        dialog.show()
+        dialog.window?.let { window ->
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+            window.setDimAmount(0.68f)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setLayout(
+                (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        }
+        input.requestFocus()
+    }
+
+    private fun showBetaAccessBlocked(message: String) {
+        dialogBuilder()
+            .setTitle("Beta access unavailable")
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton("Close") { _, _ -> finish() }
+            .show()
+    }
+
+    private fun startMessengerRuntime() {
+        checkForMessengerUpdateSilently()
+        NodeRuntime.start(this) { status ->
+            runtimeStatus.text = status.replace("FCA", "Messaging", ignoreCase = true)
+            if (status.contains("FCA bridge connected")) restoreOrShowLogin()
+            else if (status.contains("failed", ignoreCase = true) ||
+                status.contains("missing", ignoreCase = true) ||
+                status.contains("unavailable", ignoreCase = true) ||
+                status.contains("did not report ready", ignoreCase = true) ||
+                status.contains("exited", ignoreCase = true)) {
+                showRuntimeError(status)
+            }
+        }
+    }
+
+
+    // Startup checks are intentionally silent unless a newer release is available.
+    // Manual checks keep their existing success and error feedback.
+    private fun checkForMessengerUpdateSilently() {
+        val channel = ExternalPreferences.get(this@MainActivity, "omega_updates")
+            .getString("channel", "stable")?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it == "beta" } ?: "stable"
+        AppDebugLog.record("INFO", "UPDATES", "Automatic $channel update check started")
+        io.execute {
+            try {
+                val release = MessengerUpdates.latest(channel)
+                val installedInfo = packageManager.getPackageInfo(packageName, 0)
+                val installed = if (Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode
+                    else {
+                        @Suppress("DEPRECATION")
+                        installedInfo.versionCode.toLong()
+                    }
+                // The manifest is the channel's latest release; intermediate versions are not required.
+                if (release.versionCode > installed) {
+                    handler.post {
+                        if (!isFinishing && !isDestroyed && currentScreen != "stable-locked" && currentScreen != "beta-locked") {
+                            showMessengerUpdateDialog(release, channel)
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                // No update or a temporary network/API failure must not interrupt app startup.
+                AppDebugLog.record("WARN", "UPDATES", "Automatic $channel check failed: ${safeMessage(error)}")
+                android.util.Log.w("OmegAUpdates", "Silent $channel startup update check failed", error)
+            }
+        }
+    }
+
+    private fun verifyStableReleaseBeforeStart() {
+        val info = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
+        val installedName = info?.versionName.orEmpty()
+        if (installedName.contains("beta", ignoreCase = true)) {
+            verifyBetaReleaseBeforeStart()
+            return
+        }
+        val installedCode = if (Build.VERSION.SDK_INT >= 28) info?.longVersionCode ?: 0L
+            else {
+                @Suppress("DEPRECATION")
+                info?.versionCode?.toLong() ?: 0L
+            }
+        io.execute {
+            try {
+                val latest = MessengerUpdates.latest("stable")
+                val expired = latest.versionCode > installedCode &&
+                    latest.serverNowMillis >= latest.publishedAtMillis + 7L * 24L * 60L * 60L * 1000L
+                ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                    .putBoolean("stable_locked", expired)
+                    .putLong("stable_latest_code", latest.versionCode)
+                    .putLong("stable_release_published_at", latest.publishedAtMillis)
+                    .putLong("stable_server_now", latest.serverNowMillis)
+                    .putLong("stable_checked_elapsed", android.os.SystemClock.elapsedRealtime())
+                    .putLong("stable_checked_wall", System.currentTimeMillis())
+                    .putLong("stable_expiry_at", if (latest.versionCode > installedCode) latest.publishedAtMillis + 7L * 24L * 60L * 60L * 1000L else 0L)
+                    .apply()
+                handler.post {
+                    if (expired) showStableLockedScreen()
+                    else {
+                        scheduleStableExpiry(latest, installedCode)
+                        scheduleStableReleaseMonitor(installedCode)
+                        startMessengerRuntime()
+                    }
+                }
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "UPDATES", "Stable release validity check failed: ${safeMessage(error)}")
+                val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+                val cachedLatestCode = prefs.getLong("stable_latest_code", 0L)
+                val cachedDeadline = prefs.getLong("stable_expiry_at", 0L)
+                val cachedServerNow = prefs.getLong("stable_server_now", 0L)
+                val cachedElapsed = prefs.getLong("stable_checked_elapsed", -1L)
+                val cachedWall = prefs.getLong("stable_checked_wall", 0L)
+                val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
+                    cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
+                } else {
+                    System.currentTimeMillis().coerceAtLeast(cachedWall)
+                }
+                val locked = prefs.getBoolean("stable_locked", false) ||
+                    (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
+                if (cachedLatestCode <= installedCode && cachedLatestCode > 0L) {
+                    prefs.edit().putBoolean("stable_locked", false).apply()
+                } else if (locked) {
+                    prefs.edit().putBoolean("stable_locked", true).apply()
+                }
+                handler.post {
+                    if (locked && cachedLatestCode > installedCode) showStableLockedScreen()
+                    else {
+                        AppDebugLog.record("WARN", "UPDATES", "Stable expiry check unavailable; using cached state: ${safeMessage(error)}")
+                        android.util.Log.w("OmegAUpdates", "Stable expiry check unavailable; continuing with cached state", error)
+                        startMessengerRuntime()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleStableExpiry(release: MessengerRelease, installedCode: Long) {
+        stableExpiryTask?.let { handler.removeCallbacks(it) }
+        if (release.versionCode <= installedCode) return
+        val delay = (release.publishedAtMillis + 7L * 24L * 60L * 60L * 1000L - release.serverNowMillis).coerceAtLeast(0L)
+        val task = Runnable {
+            ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                .putBoolean("stable_locked", true).apply()
+            showStableLockedScreen()
+        }
+        stableExpiryTask = task
+        handler.postDelayed(task, delay)
+    }
+
+    private fun scheduleStableReleaseMonitor(installedCode: Long) {
+        stableMonitorTask?.let { handler.removeCallbacks(it) }
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || currentScreen == "stable-locked") return
+                io.execute {
+                    try {
+                        val latest = MessengerUpdates.latest("stable")
+                        if (latest.versionCode > installedCode) {
+                            handler.post {
+                                val expired = latest.serverNowMillis >= latest.publishedAtMillis + 7L * 24L * 60L * 60L * 1000L
+                                if (expired) {
+                                    ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                                        .putBoolean("stable_locked", true).apply()
+                                    showStableLockedScreen()
+                                } else scheduleStableExpiry(latest, installedCode)
+                            }
+                        }
+                    } catch (error: Exception) {
+                        AppDebugLog.record("WARN", "UPDATES", "Periodic Stable release check failed: ${safeMessage(error)}")
+                        android.util.Log.w("OmegAUpdates", "Periodic Stable release check failed", error)
+                    }
+                    handler.postDelayed(this, 15L * 60L * 1000L)
+                }
+            }
+        }
+        stableMonitorTask = task
+        handler.postDelayed(task, 15L * 60L * 1000L)
+    }
+    private fun verifyBetaReleaseBeforeStart() {
+        val info = try { packageManager.getPackageInfo(packageName, 0) } catch (_: Exception) { null }
+        val installedCode = if (Build.VERSION.SDK_INT >= 28) info?.longVersionCode ?: 0L
+            else {
+                @Suppress("DEPRECATION")
+                info?.versionCode?.toLong() ?: 0L
+            }
+        io.execute {
+            try {
+                val latest = MessengerUpdates.latest("beta")
+                val expiryAt = if (latest.versionCode > installedCode) latest.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L else 0L
+                val expired = expiryAt > 0L && latest.serverNowMillis >= expiryAt
+                ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                    .putBoolean("beta_locked", expired)
+                    .putLong("beta_latest_code", latest.versionCode)
+                    .putLong("beta_release_published_at", latest.publishedAtMillis)
+                    .putLong("beta_server_now", latest.serverNowMillis)
+                    .putLong("beta_checked_elapsed", android.os.SystemClock.elapsedRealtime())
+                    .putLong("beta_checked_wall", System.currentTimeMillis())
+                    .putLong("beta_expiry_at", expiryAt)
+                    .apply()
+                handler.post {
+                    if (expired) showBetaLockedScreen()
+                    else {
+                        scheduleBetaExpiry(latest, installedCode)
+                        scheduleBetaReleaseMonitor(installedCode)
+                        requireBetaFirstLaunchPassword(installedCode)
+                    }
+                }
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "UPDATES", "Beta release validity check failed: ${safeMessage(error)}")
+                val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+                val cachedLatestCode = prefs.getLong("beta_latest_code", 0L)
+                val cachedDeadline = prefs.getLong("beta_expiry_at", 0L)
+                val cachedServerNow = prefs.getLong("beta_server_now", 0L)
+                val cachedElapsed = prefs.getLong("beta_checked_elapsed", -1L)
+                val cachedWall = prefs.getLong("beta_checked_wall", 0L)
+                val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
+                    cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
+                } else {
+                    System.currentTimeMillis().coerceAtLeast(cachedWall)
+                }
+                val locked = prefs.getBoolean("beta_locked", false) ||
+                    (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
+                if (cachedLatestCode <= installedCode && cachedLatestCode > 0L) {
+                    prefs.edit().putBoolean("beta_locked", false).apply()
+                } else if (locked) {
+                    prefs.edit().putBoolean("beta_locked", true).apply()
+                }
+                handler.post {
+                    if (locked && cachedLatestCode > installedCode) showBetaLockedScreen()
+                    else {
+                        AppDebugLog.record("WARN", "UPDATES", "Beta expiry check unavailable; using cached state: ${safeMessage(error)}")
+                        android.util.Log.w("OmegAUpdates", "Beta expiry check unavailable; continuing with cached state", error)
+                        requireBetaFirstLaunchPassword(installedCode)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleBetaExpiry(release: MessengerRelease, installedCode: Long) {
+        betaExpiryTask?.let { handler.removeCallbacks(it) }
+        if (release.versionCode <= installedCode) return
+        val delay = (release.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L - release.serverNowMillis).coerceAtLeast(0L)
+        val task = Runnable {
+            ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                .putBoolean("beta_locked", true).apply()
+            showBetaLockedScreen()
+        }
+        betaExpiryTask = task
+        handler.postDelayed(task, delay)
+    }
+
+    private fun scheduleBetaReleaseMonitor(installedCode: Long) {
+        betaMonitorTask?.let { handler.removeCallbacks(it) }
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || currentScreen == "beta-locked") return
+                io.execute {
+                    try {
+                        val latest = MessengerUpdates.latest("beta")
+                        if (latest.versionCode > installedCode) {
+                            handler.post {
+                                val expired = latest.serverNowMillis >= latest.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L
+                                if (expired) {
+                                    ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                                        .putBoolean("beta_locked", true).apply()
+                                    showBetaLockedScreen()
+                                } else scheduleBetaExpiry(latest, installedCode)
+                            }
+                        }
+                    } catch (error: Exception) {
+                        AppDebugLog.record("WARN", "UPDATES", "Periodic Beta release check failed: ${safeMessage(error)}")
+                        android.util.Log.w("OmegAUpdates", "Periodic Beta release check failed", error)
+                    }
+                    handler.postDelayed(this, 15L * 60L * 1000L)
+                }
+            }
+        }
+        betaMonitorTask = task
+        handler.postDelayed(task, 15L * 60L * 1000L)
+    }
+
+    private fun showBetaLockedScreen() {
+        currentScreen = "beta-locked"
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        try { stopService(Intent(this, BackgroundMessagingService::class.java)) } catch (_: Exception) { }
+        root.animate().cancel()
+        root.removeAllViews()
+        root.setBackgroundColor(page)
+        root.addView(header("OmegA Messenger", null))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(30), dp(26), dp(30))
+        }
+        content.addView(label("Beta update required", 25, ink, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(12))
+        })
+        content.addView(label(
+            "This Beta version has passed its 2-day update period. Install the latest Beta release to continue using Messenger.",
+            14, muted, false
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(22))
+        })
+        val update = actionButton("Check Beta Update")
+        content.addView(update, LinearLayout.LayoutParams(-1, dp(50)))
+        update.setOnClickListener { checkBetaUpdate(update) }
+        content.addView(label("Your messages and saved data on this device are not deleted by this lock.", 12, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
+        })
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun checkBetaUpdate(button: Button) {
+        button.isEnabled = false
+        button.text = "Checking…"
+        io.execute {
+            try {
+                val release = MessengerUpdates.latest("beta")
+                val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                val installed = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode
+                    else {
+                        @Suppress("DEPRECATION")
+                        packageInfo.versionCode.toLong()
+                    }
+                val installedName = packageInfo.versionName.orEmpty()
+                handler.post {
+                    button.isEnabled = true
+                    button.text = "Check Beta Update"
+                    if (release.versionCode <= installed && release.versionName == installedName) {
+                        toast("You're already using the latest Beta release.")
+                    } else if (release.versionCode <= installed) {
+                        dialogBuilder().setTitle("Newer Beta package required")
+                            .setMessage(
+                                "The latest Beta release (${release.versionName}) is not newer than the installed package ($installedName). Android cannot install it over the current app. Publish a newer Beta build to switch safely. Your app data will remain untouched."
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else {
+                        dialogBuilder().setTitle("OmegA Messenger Beta " + release.versionName)
+                            .setMessage(
+                                "Install the latest Beta release to unlock Messenger.\n\n" +
+                                    "Reminder: the first launch after installing Beta requires a one-time password. Get it from Developer Contact if you don't know it.\n\n" +
+                                    release.notes
+                            )
+                            .setNegativeButton("Later", null)
+                            .setPositiveButton("Download") { _, _ -> downloadMessengerUpdate(release) }
+                            .show()
+                    }
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    button.isEnabled = true
+                    button.text = "Check Beta Update"
+                    toast("Beta update check failed: " + safeMessage(error))
+                }
+            }
+        }
+    }
+
+    private fun showStableLockedScreen() {
+        currentScreen = "stable-locked"
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        try { stopService(Intent(this, BackgroundMessagingService::class.java)) } catch (_: Exception) { }
+        root.animate().cancel()
+        root.removeAllViews()
+        root.setBackgroundColor(page)
+        root.addView(header("OmegA Messenger", null))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(30), dp(26), dp(30))
+        }
+        content.addView(label("Update required", 25, ink, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(12))
+        })
+        content.addView(label(
+            "This Stable version has passed its 3-day update period. Update OmegA Messenger to continue using Messenger.",
+            14, muted, false
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(22))
+        })
+        val update = actionButton("Check Stable Update")
+        content.addView(update, LinearLayout.LayoutParams(-1, dp(50)))
+        update.setOnClickListener { checkStableUpdate(update) }
+        content.addView(label("Your messages and saved data on this device are not deleted by this lock.", 12, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
+        })
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun checkStableUpdate(button: Button) {
+        button.isEnabled = false
+        button.text = "Checking…"
+        io.execute {
+            try {
+                val release = MessengerUpdates.latest("stable")
+                val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                val installed = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode
+                    else {
+                        @Suppress("DEPRECATION")
+                        packageInfo.versionCode.toLong()
+                    }
+                val installedName = packageInfo.versionName.orEmpty()
+                handler.post {
+                    button.isEnabled = true
+                    button.text = "Check Stable Update"
+                    if (release.versionCode <= installed && release.versionName == installedName) {
+                        toast("You're already using the latest Stable release.")
+                    } else if (release.versionCode <= installed) {
+                        dialogBuilder().setTitle("Newer Stable package required")
+                            .setMessage(
+                                "The latest Stable release (${release.versionName}) is older than the installed package ($installedName). Android cannot install it over the current app. Publish a newer Stable build to switch safely. Your app data will remain untouched."
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else {
+                        dialogBuilder().setTitle("OmegA Messenger " + release.versionName)
+                            .setMessage("Install the latest Stable release to unlock Messenger.\n\n" + release.notes)
+                            .setNegativeButton("Later", null)
+                            .setPositiveButton("Download") { _, _ -> downloadMessengerUpdate(release) }
+                            .show()
+                    }
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    button.isEnabled = true
+                    button.text = "Check Stable Update"
+                    toast("Stable update check failed: " + safeMessage(error))
+                }
+            }
+        }
+    }
+    private fun restoreOrShowLogin() {
+        if (!sessionRestoreStarted.compareAndSet(false, true)) return
+        io.execute {
+            val stored = try {
+                SessionVault.load(this)
+            } catch (error: Exception) {
+                handler.post { showLogin("Saved session could not be read: ${safeMessage(error)}") }
+                return@execute
+            }
+            if (stored == null) {
+                handler.post { showLogin(null) }
+                return@execute
+            }
+
+            var lastError: Exception? = null
+            var restored: JSONObject? = null
+            // Retry only transport/startup failures. Invalid or expired Facebook
+            // cookies should fail promptly instead of making the user wait.
+            for (attempt in 0 until 4) {
+                try {
+                    val active = FcaBridgeClient.call("sessionStatus", JSONObject(), 5_000)
+                    val response = if (active.optString("userId").trim() == stored.userId) {
+                        active
+                    } else {
+                        FcaBridgeClient.call("login", JSONObject().put("cookie", stored.cookie), 90_000)
+                    }
+                    val userId = response.optString("userId").trim()
+                    if (userId.isBlank()) throw IOException("Session validation returned no account ID")
+                    if (userId != stored.userId) throw IOException("Stored session account does not match the validated Facebook account")
+                    val refreshedCookie = response.optString("cookie").trim()
+                    if (refreshedCookie.isNotBlank() && refreshedCookie != stored.cookie) {
+                        SessionVault.save(this, refreshedCookie, userId)
+                    }
+                    restored = response
+                    break
+                } catch (error: Exception) {
+                    lastError = error
+                    val message = (error.message ?: "").lowercase()
+                    val transient = listOf("timeout", "timed out", "connection", "bridge", "socket", "network", "closed", "reset", "temporar", "refused").any { message.contains(it) }
+                    if (!transient || attempt == 3) break
+                    try { Thread.sleep(1_000L * (attempt + 1)) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+
+            val response = restored
+            if (response == null) {
+                val reason = lastError?.let { safeMessage(it) } ?: "Unknown session restore error"
+                handler.post { showLogin("Session restore failed: $reason") }
+                return@execute
+            }
+            val userId = response.optString("userId").trim()
+            handler.post {
+                syncFacebookCookies(response.optString("cookie").ifBlank { stored.cookie })
+                sessionUserId = userId
+                latestEventId = 0L
+                notificationEvents.clear()
+                if (isChatHeadWindow) routeToChatHeadConversation(intent) else showChats()
+                startPolling()
+            }
+        }
+    }
+
+    private fun showLogin(errorText: String?) {
+        currentScreen = "login"
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        selectedThreadId = ""
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("OmegA Messenger", null))
+        root.addView(runtimeStatus)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(20), dp(24), dp(24))
+        }
+        content.addView(label("Welcome to OmegA Messenger", 25, ink, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(8))
+        })
+        content.addView(label(
+            "Sign in with your Facebook ID and password to continue.",
+            14, muted, false
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(22))
+        })
+
+        val facebookSignIn = actionButton("Continue with ID & password")
+        content.addView(facebookSignIn, LinearLayout.LayoutParams(-1, dp(52)))
+        facebookSignIn.setOnClickListener { showFacebookWebLogin() }
+
+        if (!errorText.isNullOrBlank()) {
+            content.addView(label(errorText.replace("FCA", "messaging service", ignoreCase = true), 12,
+                Color.rgb(190, 55, 55), false).apply {
+                setPadding(0, dp(14), 0, dp(8))
+            })
+        }
+
+        val otherLoginToggle = TextView(this).apply {
+            text = "Other login options  +"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            background = selectableBackground(rounded(surface, 14), 14)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Show other login options"
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+        }
+        content.addView(otherLoginToggle, LinearLayout.LayoutParams(-1, dp(46)).apply {
+            topMargin = dp(18)
+        })
+
+        val appStatePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(14), 0, 0)
+        }
+        appStatePanel.addView(label("AppState / session cookie", 14, ink, true).apply {
+            setPadding(0, 0, 0, dp(6))
+        })
+        appStatePanel.addView(label(
+            "Use this only if you already have a session cookie from your own browser.",
+            12, muted, false
+        ).apply {
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        val cookieInput = EditText(this).apply {
+            hint = "Paste AppState JSON or session cookie"
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+            minLines = 3
+            maxLines = 6
+            setTextColor(ink)
+            setHintTextColor(muted)
+            background = rounded(surface, 14)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        appStatePanel.addView(cookieInput, LinearLayout.LayoutParams(-1, dp(112)))
+
+        val status = label(
+            "Your session is checked on this device and saved securely after successful validation.",
+            12, muted, false
+        ).apply {
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        appStatePanel.addView(status)
+
+        val signIn = actionButton("Connect with AppState")
+        appStatePanel.addView(signIn, LinearLayout.LayoutParams(-1, dp(48)))
+        signIn.setOnClickListener {
+            val cookieValue = cookieInput.text.toString().trim()
+            if (cookieValue.isBlank()) {
+                status.text = "Paste your AppState or session cookie to continue."
+                return@setOnClickListener
+            }
+            signIn.isEnabled = false
+            signIn.text = "Connecting…"
+            status.text = "Validating your session…"
+            io.execute {
+                try {
+                    val loginPayload = JSONObject()
+                    if (cookieValue.startsWith("[")) {
+                        // Preserve AppState cookie metadata (domain/path/expiry) instead of
+                        // mis-sending a JSON array as one malformed Cookie header value.
+                        val parsed = JSONArray(cookieValue)
+                        if (parsed.length() == 0) throw IOException("AppState is empty")
+                        loginPayload.put("appState", parsed)
+                    } else {
+                        loginPayload.put("cookie", cookieValue)
+                    }
+                    val result = FcaBridgeClient.call("login", loginPayload)
+                    val cookie = result.optString("cookie")
+                    val userId = result.optString("userId")
+                    if (cookie.isBlank() || userId.isBlank()) throw IOException("Login did not return a reusable session")
+                    SessionVault.save(this, cookie, userId)
+                    handler.post {
+                        cookieInput.setText("")
+                        syncFacebookCookies(cookie)
+                        sessionUserId = userId
+                        latestEventId = 0L
+                        notificationEvents.clear()
+                        showChats()
+                        startPolling()
+                    }
+                } catch (error: Exception) {
+                    handler.post {
+                        signIn.isEnabled = true
+                        signIn.text = "Connect with AppState"
+                        status.text = safeMessage(error).replace("FCA", "messaging service", ignoreCase = true)
+                    }
+                }
+            }
+        }
+        content.addView(appStatePanel)
+        otherLoginToggle.setOnClickListener {
+            val opening = appStatePanel.visibility != View.VISIBLE
+            appStatePanel.visibility = if (opening) View.VISIBLE else View.GONE
+            otherLoginToggle.text = if (opening) "Other login options  −" else "Other login options  +"
+            otherLoginToggle.contentDescription = if (opening) "Hide other login options" else "Show other login options"
+        }
+
+        content.addView(label(
+            "Independent client. Not affiliated with Meta. Only sign in with your own account and never share your session cookie.",
+            11, muted, false
+        ).apply {
+            setPadding(0, dp(22), 0, 0)
+        })
+        val scroll = ScrollView(this).apply { addView(content) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun syncFacebookCookies(cookieHeader: String) {
+        val manager = CookieManager.getInstance()
+        manager.setAcceptCookie(true)
+        cookieHeader.split(";").forEach { raw ->
+            val pair = raw.trim()
+            val separatorIndex = pair.indexOf('=')
+            if (separatorIndex <= 0) return@forEach
+            val name = pair.substring(0, separatorIndex).trim()
+            if (name.isBlank()) return@forEach
+            manager.setCookie("https://www.facebook.com", "$pair; Domain=.facebook.com; Path=/; Secure")
+        }
+        manager.flush()
+    }
+
+    private fun isAllowedFacebookLoginUrl(uri: Uri): Boolean {
+        val host = uri.host?.lowercase().orEmpty()
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            (host == "facebook.com" || host.endsWith(".facebook.com")) &&
+            (uri.port == -1 || uri.port == 443) &&
+            uri.userInfo == null
+    }
+
+    private fun showFacebookWebLogin() {
+        currentScreen = "facebook-web-login"
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("Facebook sign-in", null))
+
+        val webView = WebView(this)
+        loginWebView = webView
+        CookieManager.getInstance().setAcceptCookie(true)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.loadsImagesAutomatically = true
+        webView.settings.allowFileAccess = false
+        webView.settings.allowContentAccess = false
+        webView.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        val status = label("Open Facebook and complete sign-in, including any CAPTCHA or checkpoint.", 12, muted, false)
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: android.webkit.WebResourceRequest
+            ): Boolean = !isAllowedFacebookLoginUrl(request.url)
+
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
+                !isAllowedFacebookLoginUrl(Uri.parse(url))
+
+            override fun onPageFinished(view: WebView, url: String) {
+                status.text = if (url.contains("checkpoint", ignoreCase = true) || url.contains("two_factor", ignoreCase = true)) {
+                    "Facebook security check detected. Complete it manually, then tap Continue."
+                } else {
+                    "Finish signing in on Facebook. When your account is open, tap Continue."
+                }
+            }
+        }
+        webView.loadUrl("https://www.facebook.com/login/")
+        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(16))
+            setBackgroundColor(page)
+        }
+        footer.addView(status, LinearLayout.LayoutParams(-1, -2))
+        val continueButton = actionButton("Continue to OmegA Messenger")
+        footer.addView(continueButton, LinearLayout.LayoutParams(-1, dp(50)))
+        continueButton.setOnClickListener {
+            val cookie = CookieManager.getInstance().getCookie("https://www.facebook.com").orEmpty()
+            val cookieUid = Regex("""(?:^|;\s*)c_user=([^;]+)""").find(cookie)?.groupValues?.getOrNull(1).orEmpty()
+            val hasSession = cookieUid.isNotBlank() && Regex("""(?:^|;\s*)xs=([^;]+)""").containsMatchIn(cookie)
+            if (!hasSession) {
+                status.text = "Facebook session is not ready yet. Complete the login/checkpoint and try again."
+                return@setOnClickListener
+            }
+            continueButton.isEnabled = false
+            continueButton.text = "Connecting…"
+            status.text = "Validating your Facebook session… "
+            CookieManager.getInstance().flush()
+            io.execute {
+                try {
+                    val result = FcaBridgeClient.call("login", JSONObject().put("cookie", cookie), 90_000)
+                    val userId = result.optString("userId").trim()
+                    val savedCookie = result.optString("cookie").ifBlank { cookie }
+                    if (userId.isBlank()) throw IOException("Facebook login did not return a valid account ID")
+                    if (userId != cookieUid) throw IOException("Facebook session identity did not match the signed-in account")
+                    SessionVault.save(this, savedCookie, userId)
+                    handler.post {
+                        loginWebView?.stopLoading()
+                        loginWebView?.destroy()
+                        loginWebView = null
+                        // Keep the shared WebView cookie jar so Facebook browser and
+                        // native FCA inbox remain signed in to the same account.
+                        syncFacebookCookies(savedCookie)
+                        sessionUserId = userId
+                        latestEventId = 0L
+                        notificationEvents.clear()
+                        showChats()
+                        startPolling()
+                    }
+                } catch (error: Exception) {
+                    handler.post {
+                        continueButton.isEnabled = true
+                        continueButton.text = "Continue to OmegA Messenger"
+                        status.text = safeMessage(error)
+                    }
+                }
+            }
+        }
+        root.addView(footer, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun showChats(folder: String = "INBOX", onThreadsLoaded: (() -> Unit)? = null) {
+        saveConversationPosition()
+        currentScreen = "chats"
+        currentFolder = folder
+        selectedThreadId = ""
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(16), dp(12))
+        }
+        val brandTitle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brandTitle.addView(label("OmegA", 27, Color.rgb(42, 157, 255), true))
+        brandTitle.addView(label(" messenger", 27, ink, true))
+        top.addView(brandTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        val saved = label("▣", 24, ink, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(surface, 22)
+            setOnClickListener { showSavedItems() }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Saved messages"
+        }
+        top.addView(saved, LinearLayout.LayoutParams(dp(42), dp(46)))
+        val compose = label("✎", 28, ink, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(surface, 22)
+            setOnClickListener { showNewMessageDialog() }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "New message"
+        }
+        top.addView(compose, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val group = label("＋", 25, ink, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(surface, 22)
+            setOnClickListener { showNewGroupDialog() }
+            isClickable = true
+            contentDescription = "Create group"
+        }
+        top.addView(group, LinearLayout.LayoutParams(dp(44), dp(46)))
+        if (isChatHeadWindow) {
+            val minimize = premiumIconButton("–", "Minimize Chat Head", 42, false)
+            top.addView(minimize, LinearLayout.LayoutParams(dp(38), dp(42)).apply { leftMargin = dp(4) })
+            minimize.setOnClickListener { finishChatHeadWindow(removeBubble = false) }
+            val close = premiumIconButton("×", "Close Chat Head", 42, false)
+            top.addView(close, LinearLayout.LayoutParams(dp(38), dp(42)).apply { leftMargin = dp(4) })
+            close.setOnClickListener { finishChatHeadWindow(removeBubble = true) }
+        }
+        root.addView(top)
+
+        val search = EditText(this).apply {
+            hint = "⌕  Search"
+            textSize = 16f
+            setSingleLine(true)
+            setTextColor(ink)
+            setHintTextColor(muted)
+            background = rounded(surface, 28)
+            setPadding(dp(18), 0, dp(18), 0)
+            elevation = dp(1).toFloat()
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    searchQuery = s?.toString()?.trim().orEmpty()
+                    searchRequestId++
+                    remoteSearchResults = null
+                    renderThreadRows()
+                    searchRunnable?.let { handler.removeCallbacks(it) }
+                    val query = searchQuery
+                    if (query.length >= 2) {
+                        val requestId = searchRequestId
+                        val task = Runnable {
+                            io.execute {
+                                try {
+                                    val result = FcaBridgeClient.call("searchThreads", JSONObject().put("query", query), 60000)
+                                    val found = result.optJSONArray("threads") ?: JSONArray()
+                                    handler.post {
+                                        if (currentScreen == "chats" && searchQuery == query && searchRequestId == requestId) {
+                                            remoteSearchResults = found
+                                            renderThreadRows()
+                                        }
+                                    }
+                                } catch (error: Exception) {
+                                    handler.post {
+                                        if (currentScreen == "chats" && searchQuery == query && searchRequestId == requestId) {
+                                            toast("Search failed: ${safeMessage(error)}")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        searchRunnable = task
+                        handler.postDelayed(task, 450)
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(16), dp(8), dp(16), dp(14))
+        })
+
+        val folders = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), dp(10))
+        }
+        listOf("INBOX" to "Chats", "ARCHIVED" to "Archived", "PENDING" to "Requests", "OTHER" to "Other").forEach { (key, title) ->
+            val selected = currentFolder == key
+            val chip = TextView(this).apply {
+                text = title
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) Color.WHITE else ink)
+                background = selectableBackground(rounded(if (selected) blue else surface, 22), 22)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                setOnClickListener { showChats(key) }
+                isClickable = true
+            }
+            folders.addView(chip, LinearLayout.LayoutParams(-2, dp(38)).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+        root.addView(folders)
+
+        threadRefreshIndicator = FrameLayout(this).apply {
+            visibility = View.GONE
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                indeterminateDrawable?.setTint(blue)
+                contentDescription = "Refreshing conversations"
+            }, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+        }
+        root.addView(threadRefreshIndicator, LinearLayout.LayoutParams(-1, dp(50)))
+
+        val listHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(4), dp(18), dp(8))
+        }
+        listHeader.addView(label(if (currentFolder == "PENDING") "Message requests" else "Chats", 19, ink, true),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        val markAll = actionButton("Mark all as read").apply {
+            textSize = 12f
+            minHeight = dp(36)
+            minimumHeight = dp(36)
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        markAll.setOnClickListener {
+            markAll.isEnabled = false
+            markAll.text = "Marking…"
+            io.execute {
+                try {
+                    FcaBridgeClient.call("markReadAll", JSONObject(), 60000)
+                    handler.post { toast("All conversations marked as read"); refreshThreads() }
+                } catch (error: Exception) {
+                    handler.post { toast("Could not mark all as read: " + safeMessage(error)) }
+                } finally {
+                    handler.post { markAll.isEnabled = true; markAll.text = "Mark all as read" }
+                }
+            }
+        }
+        listHeader.addView(markAll, LinearLayout.LayoutParams(-2, dp(36)))
+        root.addView(listHeader)
+
+        val scroll = object : ScrollView(this) {
+            private var pullStartY = 0f
+            private var pullStartX = 0f
+            private var trackingPull = false
+            private var refreshInProgress = false
+
+            override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        pullStartY = event.y
+                        pullStartX = event.x
+                        trackingPull = false
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val distance = event.y - pullStartY
+                        val horizontal = kotlin.math.abs(event.x - pullStartX)
+                        if (scrollY <= 0 && distance > dp(12) && distance > horizontal * 1.15f) {
+                            trackingPull = true
+                            return true
+                        }
+                    }
+                }
+                return if (trackingPull) true else super.onInterceptTouchEvent(event)
+            }
+
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                val wasTrackingPull = trackingPull
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val distance = event.y - pullStartY
+                        if (trackingPull && distance > dp(12)) {
+                            threadRefreshIndicator?.visibility = View.VISIBLE
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val distance = event.y - pullStartY
+                        if (trackingPull && distance >= dp(72) && !refreshInProgress) {
+                            refreshInProgress = true
+                            threadRefreshIndicator?.visibility = View.VISIBLE
+                            refreshThreads {
+                                refreshInProgress = false
+                                threadRefreshIndicator?.visibility = View.GONE
+                            }
+                        } else {
+                            threadRefreshIndicator?.visibility = View.GONE
+                        }
+                        trackingPull = false
+                        pullStartY = 0f
+                        pullStartX = 0f
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        trackingPull = false
+                        pullStartY = 0f
+                        pullStartX = 0f
+                        threadRefreshIndicator?.visibility = View.GONE
+                    }
+                }
+                return if (wasTrackingPull) true else super.onTouchEvent(event)
+            }
+        }.apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        threadListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, dp(14), dp(12))
+        }
+        scroll.addView(threadListContainer)
+        threadListScroll = scroll
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(bottomBar())
+
+        // Paint the last encrypted snapshot immediately; refresh silently in the background.
+        threadItems = ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray()
+        renderThreadRows()
+        refreshThreads(onThreadsLoaded)
+    }
+
+    private fun refreshThreads(onComplete: (() -> Unit)? = null) {
+        if (sessionUserId.isBlank()) {
+            onComplete?.invoke()
+            return
+        }
+        if (!threadRefreshInFlight.compareAndSet(false, true)) {
+            if (onComplete != null) threadRefreshCallbacks.add(onComplete)
+            return
+        }
+        val requestedFolder = currentFolder
+        val requestedUser = sessionUserId
+        io.execute {
+            try {
+                val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 60).put("folder", requestedFolder))
+                val items = result.optJSONArray("threads") ?: JSONArray()
+                ThreadCache.save(this, requestedUser, requestedFolder, items)
+                handler.post {
+                    if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
+                        threadItems = items
+                        renderThreadRows()
+                    }
+                    finishThreadRefresh(onComplete)
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    if (currentScreen == "chats" && currentFolder == requestedFolder && threadItems.length() == 0) {
+                        toast("Could not load conversations: ${safeMessage(error)}")
+                    }
+                    finishThreadRefresh(onComplete)
+                }
+            }
+        }
+    }
+
+    private fun finishThreadRefresh(onComplete: (() -> Unit)?) {
+        threadRefreshInFlight.set(false)
+        onComplete?.invoke()
+        val callbacks = threadRefreshCallbacks.toList()
+        threadRefreshCallbacks.clear()
+        callbacks.forEach { it.invoke() }
+    }
+
+    private fun renderThreadRows() {
+        val container = threadListContainer ?: return
+        val previousScrollY = threadListScroll?.scrollY ?: 0
+        container.removeAllViews()
+        val query = searchQuery.lowercase()
+        var shown = 0
+        val source = if (query.isNotEmpty() && remoteSearchResults != null) remoteSearchResults!! else threadItems
+        for (index in 0 until source.length()) {
+            val thread = source.optJSONObject(index) ?: continue
+            val id = thread.optString("threadID")
+            if (id.isBlank() || id == "null") continue
+            val participants = thread.optJSONArray("participants") ?: JSONArray()
+            val title = thread.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                ?: participantTitle(participants)
+            val preview = thread.optString("snippet").takeIf { it.isNotBlank() && it != "null" } ?: "No messages yet"
+            val avatarUrl = thread.optString("imageSrc").takeIf { it.startsWith("http") } ?: participantAvatar(participants)
+            val isGroup = thread.optBoolean("isGroup", participants.length() > 2)
+            val unreadCount = thread.optInt("unreadCount", thread.optInt("unreadMessages", 0)).coerceAtLeast(0)
+            val lastMessage = thread.optJSONObject("lastMessage")
+            val timestampRaw = listOf(
+                thread.optString("lastMessageTimestamp"),
+                thread.optString("lastMessageTime"),
+                thread.optString("updatedTime"),
+                thread.optString("timestamp"),
+                thread.optString("snippetTimestamp"),
+                lastMessage?.optString("timestamp").orEmpty()
+            ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+            val timeLabel = formatConversationTimestamp(timestampRaw)
+            if (query.isNotEmpty() && remoteSearchResults == null && !title.lowercase().contains(query) && !preview.lowercase().contains(query)) continue
+            container.addView(chatRow(
+                title, preview, unreadCount, timeLabel, avatarUrl, isGroup,
+                onClick = { openConversation(id, title) },
+                onLongClick = { showConversationListMenu(thread) }
+            ))
+            if (currentFolder == "PENDING" || currentFolder == "OTHER") {
+                val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, 0, 0, dp(8)) }
+                val accept = actionButton("Accept").apply { textSize = 12f }
+                val reject = actionButton("Move to Other").apply { textSize = 12f; background = rounded(Color.rgb(190, 55, 55), 22) }
+                controls.addView(accept, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+                controls.addView(reject, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+                accept.setOnClickListener { handleRequest(id, true) }
+                reject.setOnClickListener { handleRequest(id, false) }
+                container.addView(controls)
+            }
+            shown++
+        }
+        if (shown == 0) {
+            container.addView(label(
+                if (query.isEmpty()) "No conversations were returned for this account." else "No matching conversations.",
+                14, muted, false
+            ).apply { setPadding(dp(8), dp(24), dp(8), dp(24)) })
+        }
+        threadListScroll?.post {
+            val view = threadListScroll
+            if (view != null) view.scrollTo(0, previousScrollY.coerceAtMost((container.height - view.height).coerceAtLeast(0)))
+        }
+    }
+
+    private fun handleRequest(threadId: String, accept: Boolean) {
+        io.execute {
+            try {
+                FcaBridgeClient.call("messageRequest", JSONObject().put("threadId", threadId).put("accept", accept), 60000)
+                handler.post { toast(if (accept) "Request accepted" else "Request declined"); refreshThreads() }
+            } catch (error: Exception) {
+                handler.post { toast("Request action failed: " + safeMessage(error)) }
+            }
+        }
+    }
+
+    private fun saveConversationPosition() {
+        if (currentScreen != "conversation" || selectedThreadId.isBlank()) return
+        val position = messageScroll?.scrollY ?: return
+        conversationScrollPositions[selectedThreadId] = position
+        ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
+            .edit().putInt("scroll_$selectedThreadId", position).apply()
+    }
+
+    private fun openConversation(threadId: String, title: String) {
+        saveConversationPosition()
+        val restoredPosition = conversationScrollPositions[threadId]
+            ?: ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
+                .getInt("scroll_$threadId", -1).takeIf { it >= 0 }
+        val inMemorySnapshot = messageMemoryCache[threadId]?.let { JSONArray(it.toString()) }
+        currentScreen = "conversation"
+        selectedThreadId = threadId
+        if (isChatHeadWindow) {
+            intent.putExtra(ChatHeadActivity.EXTRA_THREAD_ID, threadId)
+            intent.putExtra(ChatHeadActivity.EXTRA_THREAD_NAME, title)
+        }
+        lastConversationRefreshAt = System.currentTimeMillis()
+        selectedThreadName = title
+        // Reuse the in-memory snapshot immediately; disk and network refreshes stay in the background.
+        currentMessages = inMemorySnapshot ?: JSONArray()
+        loadingOlderMessages = false
+        hasMoreMessages = true
+        messageRefreshRequestId++
+        selectionMode = false
+        selectedMessageIds.clear()
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        val thread = findThread(threadId)
+        val participants = thread?.optJSONArray("participants") ?: JSONArray()
+        val uniqueMentionIds = mutableSetOf<String>()
+        mentionMembers = (0 until participants.length()).mapNotNull { participants.optJSONObject(it) }
+            .filter { member ->
+                val id = member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") }
+                id.isNotBlank() && id != sessionUserId && uniqueMentionIds.add(id)
+            }.toMutableList()
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(page)
+        }
+        val back = actionButton("‹")
+        headerRow.addView(back, LinearLayout.LayoutParams(dp(42), dp(42)))
+        back.setOnClickListener { showChats(currentFolder) }
+        val photo = thread?.optString("imageSrc").orEmpty().ifBlank { participantAvatar(participants) }
+            .ifBlank { if (isChatHeadWindow) intent.getStringExtra(ChatHeadActivity.EXTRA_AVATAR_URL).orEmpty() else "" }
+        headerRow.addView(avatarView(photo, title, 42), LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            setMargins(dp(8), 0, dp(10), 0)
+        })
+        val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleColumn.addView(label(title, 17, ink, true).apply { maxLines = 1 })
+        titleColumn.addView(label(if (thread?.optBoolean("isGroup", false) == true) "${participants.length()} members" else "Active conversation", 11, muted, false))
+        headerRow.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        val refresh = premiumIconButton("⟳", "Refresh messages", 44, true)
+        headerRow.addView(refresh, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
+        refresh.setOnClickListener {
+            refresh.isEnabled = false
+            refresh.text = "…"
+            refreshMessages(threadId) {
+                if (threadId == selectedThreadId) {
+                    refresh.isEnabled = true
+                    refresh.text = "↻"
+                }
+            }
+        }
+        val details = premiumIconButton("⋮", "Conversation options", 44, true)
+        headerRow.addView(details, LinearLayout.LayoutParams(dp(42), dp(42)))
+        details.setOnClickListener { showConversationMenu(thread) }
+        if (isChatHeadWindow) {
+            val minimize = premiumIconButton("–", "Minimize Chat Head", 42, false)
+            headerRow.addView(minimize, LinearLayout.LayoutParams(dp(38), dp(42)).apply { leftMargin = dp(4) })
+            minimize.setOnClickListener { finishChatHeadWindow(removeBubble = false) }
+            val close = premiumIconButton("×", "Close Chat Head", 42, false)
+            headerRow.addView(close, LinearLayout.LayoutParams(dp(38), dp(42)).apply { leftMargin = dp(4) })
+            close.setOnClickListener { finishChatHeadWindow(removeBubble = true) }
+        }
+        root.addView(headerRow)
+        val conversationRefreshIndicator = FrameLayout(this).apply {
+            visibility = View.GONE
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                indeterminateDrawable?.setTint(blue)
+                contentDescription = "Refreshing messages"
+            }, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+        }
+        root.addView(conversationRefreshIndicator)
+        selectionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(10), dp(4)); visibility = View.GONE }
+        root.addView(selectionBar)
+        val scroll = object : ScrollView(this) {
+            private var pullStartY = 0f
+            private var pullStartX = 0f
+            private var trackingPull = false
+
+            override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        pullStartY = event.y
+                        pullStartX = event.x
+                        trackingPull = false
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val distance = event.y - pullStartY
+                        val horizontal = kotlin.math.abs(event.x - pullStartX)
+                        if (scrollY <= 0 && distance > dp(12) && distance > horizontal * 1.15f) {
+                            trackingPull = true
+                            return true
+                        }
+                    }
+                }
+                return if (trackingPull) true else super.onInterceptTouchEvent(event)
+            }
+
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val distance = event.y - pullStartY
+                        if (trackingPull && distance > dp(12)) {
+                            conversationRefreshIndicator.visibility = View.VISIBLE
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val distance = event.y - pullStartY
+                        if (trackingPull && distance >= dp(76) && !conversationRefreshInProgress) {
+                            conversationRefreshInProgress = true
+                            conversationRefreshIndicator.visibility = View.VISIBLE
+                            refreshMessages(threadId) {
+                                conversationRefreshInProgress = false
+                                if (threadId == selectedThreadId) conversationRefreshIndicator.visibility = View.GONE
+                            }
+                        } else if (!conversationRefreshInProgress) {
+                            conversationRefreshIndicator.visibility = View.GONE
+                        }
+                        trackingPull = false
+                        pullStartY = 0f
+                        pullStartX = 0f
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        trackingPull = false
+                        pullStartY = 0f
+                        pullStartX = 0f
+                        if (!conversationRefreshInProgress) conversationRefreshIndicator.visibility = View.GONE
+                    }
+                }
+                return super.onTouchEvent(event)
+            }
+        }.apply { isFillViewport = true }
+        messageListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(12))
+        }
+        scroll.addView(messageListContainer)
+        val loadOlder = label("↑  Load older messages", 12, blue, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { loadOlderMessages(threadId) }
+        }
+        messageListContainer?.addView(loadOlder)
+        // Bind the new ScrollView before rendering so the previous conversation's view
+        // can never receive a restore or scroll command.
+        messageScroll = scroll
+        if (currentMessages.length() > 0) renderMessages(currentMessages, scrollToBottom = false)
+        else messageListContainer?.addView(messageLoadingRow("Loading messages…"))
+        // Restore immediately without a smooth-scroll animation. A first open starts at latest.
+        if (currentMessages.length() > 0) {
+            scroll.post {
+                val maxScroll = ((scroll.getChildAt(0)?.height ?: 0) - scroll.height).coerceAtLeast(0)
+                val target = restoredPosition?.coerceAtMost(maxScroll) ?: maxScroll
+                scroll.scrollTo(0, target)
+                conversationScrollPositions[threadId] = scroll.scrollY
+            }
+        }
+        val conversationFrame = FrameLayout(this)
+        conversationFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val oldestButton = actionButton("↑").apply {
+            contentDescription = "Go to oldest loaded messages"
+            setOnClickListener { jumpToOldestLoadedMessages(scroll) }
+        }
+        val latestButton = actionButton("↓").apply {
+            contentDescription = "Go to latest message"
+            visibility = View.GONE
+            setOnClickListener { scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
+        }
+        conversationFrame.addView(oldestButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(12), dp(12), 0)
+        })
+        conversationFrame.addView(latestButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(14), dp(14))
+        })
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (scrollY <= dp(72) && currentScreen == "conversation" && !jumpingToOldestLoadedMessages && !loadingOlderMessages && hasMoreMessages) {
+                loadOlderMessages(threadId)
+            }
+            val child = scroll.getChildAt(0)
+            val atBottom = child != null && scrollY + scroll.height >= child.height - dp(48)
+            latestButton.visibility = if (atBottom) View.GONE else View.VISIBLE
+        }
+        root.addView(conversationFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        mentionSuggestions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = rounded(surface, 14)
+        }
+        root.addView(mentionSuggestions, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(10), dp(2), dp(10), dp(2))
+        })
+
+        attachmentPreviewRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = rounded(surface, 14)
+        }
+        root.addView(attachmentPreviewRow, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(12), dp(4), dp(12), dp(2))
+        })
+
+        replyPreviewRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(14), dp(7), dp(10), dp(7))
+            background = rounded(surface, 12)
+        }
+        root.addView(replyPreviewRow, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(10), dp(4), dp(10), 0)
+        })
+
+        val composerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(12), dp(8))
+        }
+        val attach = premiumIconButton("+", "Add attachment", 48, true)
+        composerRow.addView(attach, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val inputShell = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(if (themeMode == "LIGHT") Color.rgb(241, 243, 246) else Color.rgb(29, 29, 31), 26)
+            setPadding(dp(12), dp(2), dp(7), dp(2))
+        }
+        composer = EditText(this).apply {
+            hint = "Message"
+            textSize = 16f
+            setTextColor(ink)
+            setHintTextColor(muted)
+            background = null
+            setPadding(dp(3), dp(9), dp(3), dp(9))
+            minLines = 1
+            maxLines = 4
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            isSingleLine = false
+        }
+        installComposerFormattingToolbar(composer!!)
+        inputShell.addView(composer, LinearLayout.LayoutParams(0, -2, 1f))
+        val camera = premiumIconButton("⌑", "Add photo or file", 38, false)
+        inputShell.addView(camera, LinearLayout.LayoutParams(dp(38), dp(40)))
+        val emoji = premiumIconButton("☻", "Choose emoji", 38, false)
+        inputShell.addView(emoji, LinearLayout.LayoutParams(dp(38), dp(40)))
+        composerRow.addView(inputShell, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            setMargins(dp(9), 0, dp(9), 0)
+        })
+        sendStatus = label("", 11, muted, false).apply {
+            visibility = View.GONE
+            setPadding(dp(14), dp(2), dp(8), dp(2))
+        }
+        root.addView(sendStatus, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(18), 0, dp(18), dp(2))
+        })
+        val send = premiumActionButton("➤")
+        sendButton = send
+        composerRow.addView(send, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(composerRow)
+
+        composer?.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                updateMentionSuggestions()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        attach.setOnClickListener { chooseAttachment() }
+        camera.setOnClickListener { chooseAttachment() }
+        emoji.setOnClickListener { showComposerEmojiPicker(emoji) }
+        send.setOnClickListener { sendCurrentMessage() }
+        composer?.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendCurrentMessage()
+                true
+            } else false
+        }
+        if (inMemorySnapshot != null && inMemorySnapshot.length() > 0) {
+            // The chat is already visible from memory. Refresh quietly in the background.
+            refreshMessages(threadId)
+        } else {
+            // First open: restore the encrypted snapshot before starting the network refresh.
+            io.execute {
+                val cached = try {
+                    normalizeMessageOrder(MessageCache.load(this, sessionUserId, threadId) ?: JSONArray())
+                } catch (error: Exception) {
+                    android.util.Log.w("OmegAMessages", "Message cache read failed", error)
+                    JSONArray()
+                }
+                handler.post {
+                    if (threadId != selectedThreadId || currentScreen != "conversation") return@post
+                    if (cached.length() > 0) {
+                        currentMessages = mergeMessages(cached, currentMessages)
+                        messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
+                        renderMessages(currentMessages, scrollToBottom = restoredPosition == null)
+                        if (restoredPosition != null) {
+                            messageScroll?.post {
+                                val view = messageScroll ?: return@post
+                                val maxScroll = ((view.getChildAt(0)?.height ?: 0) - view.height).coerceAtLeast(0)
+                                view.scrollTo(0, restoredPosition.coerceAtMost(maxScroll))
+                                conversationScrollPositions[threadId] = view.scrollY
+                            }
+                        }
+                    }
+                    refreshMessages(threadId)
+                }
+            }
+        }
+    }
+
+    private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
+        if (threadId != selectedThreadId) { onComplete?.invoke(); return }
+        val wasAtBottom = messageScroll?.let { scroll ->
+            val child = scroll.getChildAt(0)
+            child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
+        } ?: true
+        val requestId = ++messageRefreshRequestId
+        io.execute {
+            try {
+                val result = FcaBridgeClient.call("messages", JSONObject().put("threadId", threadId).put("limit", 30))
+                val messages = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
+                for (messageIndex in 0 until messages.length()) {
+                    val item = messages.optJSONObject(messageIndex) ?: continue
+                    val attachments = item.optJSONArray("attachments") ?: JSONArray()
+                    if (item.optString("senderID") == sessionUserId && attachments.length() > 0) {
+                        val mentionValue = item.opt("mentions")
+                        val mentionCount = when (mentionValue) {
+                            is JSONObject -> mentionValue.length()
+                            is JSONArray -> mentionValue.length()
+                            else -> 0
+                        }
+                        AppDebugLog.record("INFO", "MENTION", "History echo: attachment=true, mentionCount=$mentionCount, everyoneText=${item.optString("body").contains("@everyone", true)}")
+                    }
+                }
+                handler.post {
+                    if (threadId != selectedThreadId || requestId != messageRefreshRequestId) { onComplete?.invoke(); return@post }
+                    if (messages.length() == 0 && currentMessages.length() > 0) { onComplete?.invoke(); return@post }
+                    val mergedMessages = mergeMessages(currentMessages, messages)
+                    val messagesChanged = mergedMessages.toString() != currentMessages.toString()
+                    currentMessages = mergedMessages
+                    hasMoreMessages = messages.length() >= 30 || currentMessages.length() > messages.length()
+                    if (messages.length() > 0) {
+                        try { MessageCache.save(this, sessionUserId, threadId, currentMessages) }
+                        catch (error: Exception) { android.util.Log.w("OmegAMessages", "Message cache save failed", error) }
+                    }
+                    // A no-change background refresh must not rebuild every bubble. That
+                    // expensive full layout pass caused the short freeze on every chat revisit.
+                    if (!messagesChanged && currentMessages.length() > 0) {
+                        messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
+                    } else if (currentMessages.length() == 0) {
+                        messageListContainer?.removeAllViews()
+                        messageListContainer?.addView(label("No messages yet", 13, muted, false).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(dp(8), dp(24), dp(8), dp(24))
+                        })
+                    } else renderMessages(currentMessages, scrollToBottom = wasAtBottom)
+                    // Mark as read only after message history loaded and the user
+                    // is still viewing this conversation.
+                    if (threadId == selectedThreadId && currentScreen == "conversation") {
+                        markRead(threadId)
+                    }
+                    onComplete?.invoke()
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    onComplete?.invoke()
+                    if (threadId == selectedThreadId && currentMessages.length() == 0) {
+                        messageListContainer?.removeAllViews()
+                        messageListContainer?.addView(label("Could not load messages. Tap to retry.", 13, muted, false)
+                            .apply { setPadding(dp(8), dp(20), dp(8), dp(20)); setOnClickListener { refreshMessages(threadId) } })
+                        toast("Could not load messages: ${safeMessage(error)}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun jumpToOldestLoadedMessages(scroll: ScrollView) {
+        if (currentScreen != "conversation") return
+        // Jump only within the messages already in memory; do not fetch another page.
+        // Suppress the near-top pagination listener for this immediate programmatic jump.
+        jumpingToOldestLoadedMessages = true
+        scroll.scrollTo(0, 0)
+        // ScrollView may dispatch its scroll callback after scrollTo returns.
+        // Keep pagination suppressed through the next UI frames so this jump
+        // never starts an unnecessary older-message request.
+        scroll.postDelayed({
+            if (currentScreen == "conversation") jumpingToOldestLoadedMessages = false
+        }, 400L)
+    }
+
+    private fun loadOlderMessages(threadId: String, onComplete: (() -> Unit)? = null) {
+        if (threadId != selectedThreadId || !hasMoreMessages || currentMessages.length() == 0) {
+            onComplete?.invoke()
+            return
+        }
+        if (loadingOlderMessages) {
+            handler.postDelayed({ loadOlderMessages(threadId, onComplete) }, 180)
+            return
+        }
+        val oldest = currentMessages.optJSONObject(0) ?: run { onComplete?.invoke(); return }
+        val before = oldest.optLong("timestamp", 0L)
+        if (before <= 0L) { hasMoreMessages = false; onComplete?.invoke(); return }
+        loadingOlderMessages = true
+        val container = messageListContainer ?: run { loadingOlderMessages = false; onComplete?.invoke(); return }
+        val indicator = messageLoadingRow("Loading older messages…")
+        container.addView(indicator, 0)
+        val oldHeight = container.height
+        val oldScrollY = messageScroll?.scrollY ?: 0
+        io.execute {
+            try {
+                val result = FcaBridgeClient.call("messages", JSONObject().put("threadId", threadId).put("limit", 30).put("before", before))
+                val older = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
+                handler.post {
+                    if (threadId != selectedThreadId) return@post
+                    loadingOlderMessages = false
+                    container.removeView(indicator)
+                    if (older.length() == 0) { hasMoreMessages = false; onComplete?.invoke(); return@post }
+                    val merged = mergeMessages(older, currentMessages)
+                    hasMoreMessages = older.length() >= 30 && merged.length() > currentMessages.length()
+                    currentMessages = merged
+                    try { MessageCache.save(this, sessionUserId, threadId, merged) }
+                    catch (error: Exception) { android.util.Log.w("OmegAMessages", "Message cache save failed", error) }
+                    renderMessages(merged, scrollToBottom = false)
+                    messageScroll?.post {
+                        val delta = (container.height - oldHeight).coerceAtLeast(0)
+                        messageScroll?.scrollTo(0, oldScrollY + delta)
+                        onComplete?.invoke()
+                    }
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    loadingOlderMessages = false
+                    container.removeView(indicator)
+                    if (threadId == selectedThreadId) toast("Older messages failed: ${safeMessage(error)}")
+                }
+            }
+        }
+    }
+
+    private fun normalizeMessageOrder(input: JSONArray): JSONArray {
+        val out = JSONArray()
+        (0 until input.length()).mapNotNull { input.optJSONObject(it) }
+            .sortedBy { it.optLong("timestamp", 0L) }
+            .forEach { out.put(it) }
+        return out
+    }
+
+    private fun mergeMessages(older: JSONArray, newer: JSONArray): JSONArray {
+        val byId = linkedMapOf<String, JSONObject>()
+        for (source in listOf(older, newer)) {
+            for (i in 0 until source.length()) {
+                val item = source.optJSONObject(i) ?: continue
+                val id = item.optString("messageID").ifBlank {
+                    "${item.optString("senderID")}:${item.optString("timestamp")}:${item.optString("body")}"
+                }
+                val existing = byId[id]
+                var incoming = JSONObject(item.toString())
+                if (existing != null && isViewOnceMessage(existing)) incoming.put("isViewOnce", true)
+                if (existing?.optBoolean("isDeleted", false) == true ||
+                    existing?.optBoolean("isUnsent", false) == true ||
+                    item.optBoolean("isDeleted", false) || item.optBoolean("isUnsent", false)) {
+                    val unsent = existing?.optBoolean("isUnsent", false) == true || item.optBoolean("isUnsent", false)
+                    if (unsent) {
+                        // Keep the last locally available original message instead of replacing
+                        // its content with the server's unsend tombstone during reconciliation.
+                        fun hasOriginalContent(candidate: JSONObject): Boolean {
+                            val body = candidate.optString("body").trim()
+                            val isPlaceholder = body.equals("This message was unsent", true) ||
+                                body.equals("This message was deleted", true)
+                            val attachments = candidate.optJSONArray("attachments") ?: JSONArray()
+                            val reactions = candidate.optJSONArray("reactions") ?: JSONArray()
+                            return (!isPlaceholder && body.isNotBlank()) || attachments.length() > 0 ||
+                                !candidate.isNull("replyToMessage") || reactions.length() > 0
+                        }
+                        val original = listOfNotNull(existing, item).firstOrNull(::hasOriginalContent)
+                            ?: existing ?: item
+                        incoming = JSONObject(original.toString())
+                        incoming.put("isDeleted", true)
+                        incoming.put("isUnsent", true)
+                    } else {
+                        incoming.put("isDeleted", true)
+                        incoming.put("body", "This message was deleted")
+                        incoming.put("snippet", "This message was deleted")
+                        incoming.put("attachments", JSONArray())
+                        incoming.remove("replyToMessage")
+                    }
+                }
+                byId[id] = incoming
+            }
+        }
+        val out = JSONArray()
+        byId.values.sortedBy { it.optLong("timestamp", 0L) }.forEach { out.put(it) }
+        return out
+    }
+
+    private fun messageLoadingRow(text: String): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                indeterminateDrawable?.setTint(blue)
+            }, LinearLayout.LayoutParams(dp(18), dp(18)))
+            addView(label(text, 12, muted, false).apply {
+                setPadding(dp(10), 0, 0, 0)
+            })
+        }
+    }
+
+    private fun isUnsendEvent(event: JSONObject): Boolean = UnsendMessageCache.isUnsendEvent(event)
+
+    private fun applyIncomingMessageEvent(event: JSONObject): Boolean {
+        val nested = event.optJSONObject("message")
+        val message = JSONObject(event.toString())
+        if (nested != null) {
+            val keys = nested.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                message.put(key, nested.opt(key))
+            }
+        }
+        fun value(vararg keys: String): String {
+            for (key in keys) {
+                val candidate = message.optString(key).trim()
+                if (candidate.isNotBlank() && candidate != "null") return candidate
+                val outer = event.optString(key).trim()
+                if (outer.isNotBlank() && outer != "null") return outer
+            }
+            return ""
+        }
+        val messageId = value("messageID", "messageId", "message_id", "mid")
+        val senderId = value("senderID", "senderId", "author")
+        val threadId = value("threadID", "threadId")
+        if (messageId.isBlank() || senderId.isBlank() || threadId != selectedThreadId) return false
+
+        message.put("messageID", messageId)
+        message.put("senderID", senderId)
+        message.put("threadID", threadId)
+        if (message.optString("senderName").isBlank()) {
+            val senderName = value("senderName", "authorName")
+            if (senderName.isNotBlank()) message.put("senderName", senderName)
+        }
+        if (message.optString("senderPhoto").isBlank()) {
+            val senderPhoto = value("senderPhoto", "authorPhoto", "profilePicture")
+            if (senderPhoto.isNotBlank()) message.put("senderPhoto", senderPhoto)
+        }
+        if (!message.has("timestamp") || message.optString("timestamp").isBlank()) {
+            val timestamp = value("timestamp", "timestampMs")
+            message.put("timestamp", timestamp.ifBlank { System.currentTimeMillis().toString() })
+        }
+        if (!message.has("body") || message.isNull("body")) {
+            val body = value("snippet", "text")
+            if (body.isNotBlank()) message.put("body", body)
+        }
+        if (!message.has("type")) message.put("type", "message")
+        val attachments = message.optJSONArray("attachments") ?: JSONArray()
+        if (message.optString("body").isBlank() && attachments.length() == 0 && !isViewOnceMessage(message)) {
+            return false
+        }
+
+        val wasAtBottom = messageScroll?.let { scroll ->
+            val child = scroll.getChildAt(0)
+            child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
+        } ?: true
+        val merged = mergeMessages(currentMessages, JSONArray().put(message))
+        if (merged.toString() == currentMessages.toString()) return false
+        currentMessages = merged
+        messageMemoryCache[threadId] = JSONArray(merged.toString())
+        renderMessages(merged, scrollToBottom = wasAtBottom)
+        // Keep the just-received event if the app is closed before history reconciliation.
+        val cacheSnapshot = JSONArray(merged.toString())
+        val cacheUserId = sessionUserId
+        io.execute {
+            try { MessageCache.save(this, cacheUserId, threadId, cacheSnapshot) }
+            catch (error: Exception) { android.util.Log.w("OmegAMessages", "Realtime message cache save failed", error) }
+        }
+        return true
+    }
+
+    private fun isReactionEvent(event: JSONObject): Boolean {
+        val type = event.optString("type").lowercase()
+        val logType = event.optString("logMessageType").lowercase()
+        return type.contains("reaction") || logType.contains("reaction") ||
+            event.has("reaction") || event.has("reactionEmoji")
+    }
+
+    private fun applyReactionEvent(event: JSONObject) {
+        val nested = event.optJSONObject("message") ?: event.optJSONObject("logMessageData")
+        val targetKeys = arrayOf("targetMessageID", "targetMessageId", "messageID", "messageId", "message_id", "mid")
+        var targetId = ""
+        for (key in targetKeys) {
+            targetId = event.optString(key).takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            if (targetId.isBlank()) targetId = nested?.optString(key).takeIf { !it.isNullOrBlank() && it != "null" }.orEmpty()
+            if (targetId.isNotBlank()) break
+        }
+        val reactionObject = event.optJSONObject("reaction")
+        val emoji = event.optString("reactionEmoji").ifBlank { event.optString("emoji") }
+            .ifBlank { reactionObject?.optString("emoji").orEmpty().ifBlank { reactionObject?.optString("reaction").orEmpty() } }
+            .ifBlank { event.optString("reaction").takeIf { !it.startsWith("{") }.orEmpty() }
+        if (targetId.isBlank() || emoji.isBlank()) return
+        val actorId = event.optString("actorID").ifBlank { event.optString("userID") }
+            .ifBlank { event.optString("senderID") }
+        val remove = event.optString("action").contains("remove", true) ||
+            event.optString("type").contains("remove", true)
+        val updated = JSONArray()
+        var changed = false
+        for (i in 0 until currentMessages.length()) {
+            val item = currentMessages.optJSONObject(i) ?: continue
+            val copy = JSONObject(item.toString())
+            if (copy.optString("messageID") == targetId) {
+                val reactions = copy.optJSONArray("reactions") ?: JSONArray()
+                val kept = JSONArray()
+                for (j in 0 until reactions.length()) {
+                    val old = reactions.optJSONObject(j) ?: continue
+                    val sameActor = actorId.isNotBlank() && old.optString("actorID") == actorId
+                    if (!(sameActor && old.optString("emoji") == emoji)) kept.put(old)
+                }
+                if (!remove) kept.put(JSONObject().put("emoji", emoji).put("actorID", actorId))
+                copy.put("reactions", kept)
+                changed = true
+            }
+            updated.put(copy)
+        }
+        if (!changed) return
+        currentMessages = updated
+        try { MessageCache.save(this, sessionUserId, selectedThreadId, currentMessages) }
+        catch (error: Exception) { android.util.Log.w("OmegAMessages", "Reaction cache save failed", error) }
+        renderMessages(currentMessages, scrollToBottom = false)
+    }
+
+    private fun applyUnsendEvent(event: JSONObject) {
+        val updated = UnsendMessageCache.applyTo(currentMessages, event, selectedThreadId) ?: return
+        currentMessages = updated
+        messageMemoryCache[selectedThreadId] = JSONArray(updated.toString())
+        try { MessageCache.save(this, sessionUserId, selectedThreadId, updated) }
+        catch (error: Exception) { android.util.Log.w("OmegAMessages", "Deleted message cache save failed", error) }
+        renderMessages(updated, scrollToBottom = false)
+    }
+
+    private fun systemEventText(message: JSONObject): String {
+        fun value(obj: JSONObject?, vararg keys: String): String {
+            if (obj == null) return ""
+            for (key in keys) {
+                val candidate = obj.optString(key).trim()
+                if (candidate.isNotBlank() && candidate != "null") return candidate
+            }
+            return ""
+        }
+        val data = message.optJSONObject("logMessageData")
+        val rawType = value(message, "logMessageType", "eventType", "type").lowercase()
+            .replace('-', '_').replace(' ', '_')
+        val actor = value(message, "authorName", "senderName", "actorName").ifBlank { "Someone" }
+        // FCA uses distinct log types for message actions. Never render a URL/snippet
+        // from the underlying message as the text of an unsend/reaction system event.
+        when {
+            rawType.contains("unsend") || rawType.contains("message_removed") ||
+                rawType.contains("message_deleted") ->
+                return if (actor == "Someone") "A message was unsent" else "$actor unsent a message"
+            rawType.contains("reaction") ->
+                return if (actor == "Someone") "Reacted to a message" else "$actor reacted to a message"
+            rawType.contains("message_reply") || rawType.contains("reply_message") ->
+                return if (actor == "Someone") "Replied to a message" else "$actor replied to a message"
+        }
+        val serverText = value(message, "logMessageBody", "adminText", "snippet")
+        if (serverText.isNotBlank()) return serverText
+        val name = value(data, "name", "threadName", "title", "nickname", "newNickname")
+        val target = value(data, "participantName", "userName", "targetName", "leftParticipantName")
+        val added = data?.optJSONArray("addedParticipants")
+        val addedNames = if (added != null) (0 until added.length()).mapNotNull { i ->
+            val item = added.opt(i)
+            when (item) {
+                is JSONObject -> value(item, "name", "fullName", "userName", "id", "userID")
+                is String, is Number -> item.toString()
+                else -> null
+            }
+        }.filter { it.isNotBlank() }.joinToString(", ") else ""
+        return when {
+            rawType.contains("subscribe") || rawType.contains("participant_added") ->
+                if (addedNames.isNotBlank()) "$addedNames joined the group" else "A member joined the group"
+            rawType.contains("unsubscribe") || rawType.contains("participant_left") ->
+                (target.ifBlank { value(data, "leftParticipantFbId", "userID", "participantID") })
+                    .let { if (it.isNotBlank()) "$it left the group" else "A member left the group" }
+            rawType.contains("thread-name") || rawType.contains("thread_name") ->
+                if (name.isNotBlank()) "$actor changed the group name to $name" else "$actor changed the group name"
+            rawType.contains("thread-image") || rawType.contains("thread_image") ->
+                "$actor changed the group photo"
+            rawType.contains("thread-color") || rawType.contains("thread_theme") ->
+                "$actor changed the chat theme"
+            rawType.contains("thread-icon") || rawType.contains("thread_icon") ->
+                "$actor changed the group emoji"
+            rawType.contains("user-nickname") || rawType.contains("nickname") ->
+                if (name.isNotBlank()) "$actor changed a nickname to $name" else "$actor changed a nickname"
+            rawType.contains("thread-admins") || rawType.contains("admins") ->
+                "$actor updated group admins"
+            rawType.contains("thread-poll") || rawType.contains("group_poll") ->
+                "$actor created or updated a poll"
+            rawType.contains("thread-call") || rawType.contains("call_log") ->
+                "Group call activity"
+            rawType.contains("thread-pinned") || rawType.contains("pin_messages") ->
+                "$actor pinned a message"
+            rawType.contains("unpin-message") || rawType.contains("unpin_messages") ->
+                "$actor unpinned a message"
+            rawType.contains("approval-queue") || rawType.contains("approval_mode") ->
+                "$actor updated group member approval settings"
+            rawType.contains("link-status") || rawType.contains("group_link") ->
+                "$actor updated the group link settings"
+            rawType.contains("magic-words") || rawType.contains("magic_words") ->
+                "$actor updated group settings"
+            rawType.contains("user-location") ->
+                "Location shared"
+            rawType.isNotBlank() -> "Group activity"
+            else -> "Conversation activity"
+        }
+    }
+
+    private fun renderMessages(messages: JSONArray, scrollToBottom: Boolean = false) {
+        val previousScrollY = messageScroll?.scrollY ?: conversationScrollPositions[selectedThreadId] ?: 0
+        currentMessages = messages
+        if (selectedThreadId.isNotBlank()) {
+            messageMemoryCache[selectedThreadId] = JSONArray(messages.toString())
+        }
+        val container = messageListContainer ?: return
+        container.removeAllViews()
+        container.addView(label("↑  Load older messages", 12, blue, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { loadOlderMessages(selectedThreadId) }
+        })
+        for (index in 0 until messages.length()) {
+            val message = messages.optJSONObject(index) ?: continue
+            val sender = message.optString("senderID")
+            val mine = sender.isNotBlank() && sender == sessionUserId
+            val deleted = message.optBoolean("isDeleted", false) || message.optBoolean("isUnsent", false)
+            val viewOnceMessage = !deleted && isViewOnceMessage(message)
+            // Unsent messages retain their original visible content; only the metadata
+            // line changes to "Deleted". Do not replace text/emoji or hide attachments.
+            val body = message.optString("body").takeIf { it != "null" }.orEmpty()
+            val unavailablePlaceholder = isUnavailableMessage(message)
+            val text = if (viewOnceMessage && unavailablePlaceholder) "View once message"
+                else if (body.isNotBlank()) body
+                else if (viewOnceMessage) "View once message" else message.optString("snippet").takeIf { it != "null" }.orEmpty()
+            val attachments = message.optJSONArray("attachments") ?: JSONArray()
+            if (message.optString("type") == "event") {
+                val eventText = systemEventText(message)
+                val eventRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(20), dp(9), dp(20), dp(9))
+                }
+                eventRow.addView(TextView(this).apply {
+                    this.text = eventText
+                    textSize = 12f
+                    setTextColor(muted)
+                    gravity = Gravity.CENTER
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                    maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+                })
+                container.addView(eventRow)
+                continue
+            }
+            if (text.isBlank() && attachments.length() == 0 && message.optString("type") != "message") continue
+            val singleEmoji = attachments.length() == 0 && isSingleEmojiMessage(text)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = if (mine) Gravity.END else Gravity.START
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            if (!mine) row.addView(avatarView(message.optString("senderPhoto"), message.optString("senderName"), 30).apply {
+                isClickable = true
+                setOnClickListener { showSenderInfo(message) }
+            }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { gravity = Gravity.BOTTOM; setMargins(0, 0, dp(6), 0) })
+            val bubble = object : LinearLayout(this@MainActivity) {
+                private var swipeDownX = 0f
+                private var swipeDownY = 0f
+                private var replySwipeClaimed = false
+                private var swipeDistance = 0f
+                private val replyThreshold get() = dp(72)
+
+                override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            swipeDownX = event.x
+                            swipeDownY = event.y
+                            replySwipeClaimed = false
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val dx = event.x - swipeDownX
+                            val dy = event.y - swipeDownY
+                            val directionMatches = if (mine) dx < 0f else dx > 0f
+                            if (!selectionMode && directionMatches &&
+                                kotlin.math.abs(dx) >= dp(12) &&
+                                kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.15f) {
+                                replySwipeClaimed = true
+                                parent?.requestDisallowInterceptTouchEvent(true)
+                                return true
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            replySwipeClaimed = false
+                        }
+                    }
+                    return false
+                }
+
+                override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_MOVE -> if (replySwipeClaimed) {
+                            val rawDx = event.x - swipeDownX
+                            val direction = if (mine) -1f else 1f
+                            swipeDistance = (rawDx * direction).coerceAtLeast(0f)
+                            val resisted = (swipeDistance * 0.62f).coerceAtMost(dp(88).toFloat())
+                            translationX = resisted * direction
+                            invalidate()
+                            return true
+                        }
+                        android.view.MotionEvent.ACTION_UP -> if (replySwipeClaimed) {
+                            val shouldReply = swipeDistance >= replyThreshold
+                            animate().translationX(0f).setInterpolator(android.view.animation.OvershootInterpolator(0.8f))
+                                .setDuration(190).start()
+                            if (shouldReply) {
+                                setReplyTarget(message)
+                                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                            }
+                            replySwipeClaimed = false
+                            swipeDistance = 0f
+                            return true
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> if (replySwipeClaimed) {
+                            animate().translationX(0f).setDuration(160).start()
+                            replySwipeClaimed = false
+                            swipeDistance = 0f
+                            return true
+                        }
+                    }
+                    return super.onTouchEvent(event)
+                }
+            }.apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(if (singleEmoji) 0 else dp(13), if (singleEmoji) 0 else dp(9), if (singleEmoji) 0 else dp(13), if (singleEmoji) 0 else dp(7))
+                background = if (singleEmoji) android.graphics.drawable.ColorDrawable(Color.TRANSPARENT) else rounded(if (message.optString("messageID") in selectedMessageIds) Color.rgb(75, 115, 165) else if (mine) Color.rgb(0, 132, 255) else if (themeMode == "LIGHT") Color.rgb(238, 240, 244) else Color.rgb(36, 36, 38), 18)
+                isLongClickable = true
+                setOnClickListener { if (selectionMode) toggleMessageSelection(message.optString("messageID")) }
+                setOnLongClickListener {
+                    if (selectionMode) toggleMessageSelection(message.optString("messageID")) else showMessageActions(message, mine, text)
+                    true
+                }
+            }
+            if (!mine) bubble.addView(label(senderDisplayName(message), 12, if (themeMode == "LIGHT") Color.rgb(30, 90, 160) else Color.rgb(120, 180, 255), true).apply {
+                isClickable = true
+                setOnClickListener { showSenderInfo(message) }
+            })
+            val replied = replyObject(message)
+            if (replied != null) {
+                val quote = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(7), dp(5), dp(8), dp(5))
+                    background = rounded(if (mine) Color.rgb(0, 105, 205) else if (themeMode == "LIGHT") Color.rgb(220, 226, 235) else Color.rgb(52, 52, 56), 9)
+                }
+                quote.addView(View(this).apply {
+                    setBackgroundColor(if (mine) Color.WHITE else blue)
+                }, LinearLayout.LayoutParams(dp(3), dp(34)))
+                val quoteText = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), 0, 0, 0)
+                }
+                val quotedSender = senderDisplayName(replied)
+                val quotedBody = replied.optString("body").ifBlank { replied.optString("snippet") }.ifBlank { replied.optString("text") }.ifBlank { replied.optString("messageText") }.ifBlank { if ((replied.optJSONArray("attachments")?.length() ?: 0) > 0) "Attachment" else "Message" }
+                quoteText.addView(label("Replying to $quotedSender", 10, if (mine) Color.WHITE else blue, true))
+                quoteText.addView(label(quotedBody, 11, if (mine) Color.WHITE else ink, false).apply {
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                quote.addView(quoteText, LinearLayout.LayoutParams(0, -2, 1f))
+                bubble.addView(quote, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(6)) })
+            }
+            if (text.isNotBlank()) bubble.addView(messageBodyView(text, message.opt("mentions"), mine, singleEmoji))
+            if (viewOnceMessage && attachments.length() == 0) {
+                bubble.addView(label("◉  View once · Open in browser", 14, blue, true).apply {
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                    isClickable = true
+                    isFocusable = true
+                    background = selectableBackground()
+                    setOnClickListener { openViewOnceMedia(message, 0, "") }
+                })
+            }
+            for (a in 0 until attachments.length()) {
+                val attachment = attachments.optJSONObject(a) ?: continue
+                val type = attachment.optString("type").lowercase()
+                val viewOnce = viewOnceMessage
+                val urlKeys = if (type.contains("video") || type.contains("audio")) {
+                    listOf("playableUrl", "url", "previewUrl", "thumbnailUrl")
+                } else {
+                    listOf("url", "previewUrl", "thumbnailUrl", "playableUrl")
+                }
+                val url = urlKeys.map { attachment.optString(it) }
+                    .firstOrNull { it.startsWith("http") }.orEmpty()
+                val filename = attachment.optString("filename").ifBlank { attachment.optString("name") }
+                if (viewOnce) {
+                    bubble.addView(label("◉  View once · Open in browser", 13, if (mine) Color.WHITE else blue, true).apply {
+                        setPadding(dp(8), dp(12), dp(8), dp(12))
+                        isClickable = true
+                        setOnClickListener { openViewOnceMedia(message, a, url) }
+                    })
+                    continue
+                }
+                if (type.contains("photo") || type.contains("image") || type.contains("sticker") || type.contains("animated")) {
+                    if (url.isNotBlank()) {
+                        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setOnClickListener { openMedia(url) } }
+                        bubble.addView(image, LinearLayout.LayoutParams(-1, dp(210)).apply { setMargins(0, dp(5), 0, dp(5)) })
+                        loadImage(url, image)
+                    } else bubble.addView(label("Photo attachment", 13, if (mine) Color.WHITE else if (themeMode == "LIGHT") ink else Color.rgb(230, 230, 235), false))
+                } else {
+                    val title = when {
+                        type.contains("video") -> "▶ Video"
+                        type.contains("audio") -> "♫ Audio"
+                        type.contains("file") -> "📄 " + filename.ifBlank { "File" }
+                        type.contains("share") -> attachment.optString("title").ifBlank { "Shared link" }
+                        else -> "📎 " + filename.ifBlank { "Attachment" }
+                    }
+                    bubble.addView(label(title, 14, if (mine) Color.WHITE else blue, true).apply {
+                        setPadding(dp(4), dp(9), dp(4), dp(9))
+                        if (url.isNotBlank()) setOnClickListener { openMedia(url) }
+                    })
+                    val thumb = attachment.optString("thumbnailUrl").ifBlank { attachment.optString("previewUrl") }
+                    if (type.contains("video") && thumb.startsWith("http")) {
+                        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setOnClickListener { if (url.isNotBlank()) openMedia(url) } }
+                        bubble.addView(image, LinearLayout.LayoutParams(-1, dp(150)))
+                        loadImage(thumb, image)
+                    }
+                }
+            }
+            val reactionCounts = linkedMapOf<String, Int>()
+            fun addReaction(emojiValue: String, countValue: Int = 1) {
+                val emoji = emojiValue.trim()
+                if (emoji.isNotBlank() && countValue > 0) reactionCounts[emoji] = (reactionCounts[emoji] ?: 0) + countValue
+            }
+            val reactionSource = message.opt("reactions") ?: message.opt("messageReactions")
+                ?: message.opt("reactionSummary") ?: message.opt("reactionsSummary")
+            when (reactionSource) {
+                is JSONArray -> for (reactionIndex in 0 until reactionSource.length()) {
+                    val item = reactionSource.optJSONObject(reactionIndex)
+                    if (item != null) {
+                        val emoji = item.optString("reaction").ifBlank { item.optString("emoji") }
+                            .ifBlank { item.optString("reactionType") }.ifBlank { item.optString("type") }
+                        addReaction(emoji, item.optInt("count", 1).coerceAtLeast(1))
+                    } else if (reactionSource.opt(reactionIndex) is String) {
+                        addReaction(reactionSource.optString(reactionIndex))
+                    }
+                }
+                is JSONObject -> {
+                    val nested = reactionSource.optJSONObject("reactions") ?: reactionSource
+                    val keys = nested.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = nested.opt(key)
+                        if (value is Number) addReaction(key, value.toInt())
+                        else if (value is JSONObject) {
+                            val emoji = value.optString("emoji").ifBlank { key }
+                            addReaction(emoji, value.optInt("count", 1).coerceAtLeast(1))
+                        }
+                    }
+                }
+                is String -> addReaction(reactionSource)
+            }
+            if (reactionCounts.isNotEmpty()) {
+                val reactionRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, 0)
+                }
+                reactionCounts.forEach { (emoji, count) ->
+                    reactionRow.addView(label("$emoji $count", 11, if (mine) Color.WHITE else ink, true).apply {
+                        gravity = Gravity.CENTER
+                        background = rounded(
+                            if (mine) Color.rgb(0, 105, 205)
+                            else if (themeMode == "LIGHT") Color.rgb(224, 230, 238)
+                            else Color.rgb(37, 48, 68), 14
+                        )
+                        setPadding(dp(9), dp(4), dp(9), dp(4))
+                    }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, 0, dp(5), 0) })
+                }
+                reactionRow.isClickable = true
+                reactionRow.setOnClickListener { showReactionDetails(message) }
+                bubble.addView(reactionRow)
+            }
+            val meta = label(if (deleted) "Deleted" else formatTimestamp(message.optString("timestamp")) + "  ·  #" + message.optString("messageID").takeLast(7),
+                9, if (deleted) muted else if (mine) Color.rgb(225, 240, 255) else muted, false)
+            bubble.addView(meta.apply { gravity = Gravity.END; setPadding(0, dp(5), 0, 0) })
+            fun attachMessageLongPress(target: View) {
+                target.isLongClickable = true
+                target.setOnLongClickListener {
+                    if (selectionMode) toggleMessageSelection(message.optString("messageID"))
+                    else showMessageActions(message, mine, text)
+                    true
+                }
+                if (target is ViewGroup) {
+                    for (childIndex in 0 until target.childCount) {
+                        attachMessageLongPress(target.getChildAt(childIndex))
+                    }
+                }
+            }
+            attachMessageLongPress(bubble)
+            row.addView(bubble, LinearLayout.LayoutParams(if (singleEmoji) -2 else (resources.displayMetrics.widthPixels * 0.76f).toInt(), -2))
+            container.addView(row)
+        }
+        messageScroll?.post {
+            if (scrollToBottom) {
+                val view = messageScroll
+                val maxScroll = ((view?.getChildAt(0)?.height ?: 0) - (view?.height ?: 0)).coerceAtLeast(0)
+                view?.scrollTo(0, maxScroll)
+            } else {
+                messageScroll?.scrollTo(0, previousScrollY.coerceAtMost(
+                    ((messageScroll?.getChildAt(0)?.height ?: 0) - (messageScroll?.height ?: 0)).coerceAtLeast(0)
+                ))
+            }
+            messageScroll?.let { conversationScrollPositions[selectedThreadId] = it.scrollY }
+        }
+    }
+
+    private fun senderDisplayName(message: JSONObject): String {
+        val direct = message.optString("senderName").ifBlank { message.optString("authorName") }
+        if (direct.isNotBlank() && direct != "null") return direct
+        val senderId = message.optString("senderID").ifBlank { message.optString("senderId") }
+        val thread = findThread(selectedThreadId)
+        val participants = thread?.optJSONArray("participants") ?: JSONArray()
+        for (i in 0 until participants.length()) {
+            val member = participants.optJSONObject(i) ?: continue
+            val id = member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") }
+            if (id == senderId) return member.optString("name").ifBlank { member.optString("fullName") }.ifBlank { member.optString("firstName") }.ifBlank { "Facebook user" }
+        }
+        return if (senderId == sessionUserId) "You" else "Facebook user"
+    }
+
+    private fun replyObject(message: JSONObject): JSONObject? {
+        val history = JSONArray()
+        for (index in 0 until currentMessages.length()) {
+            currentMessages.optJSONObject(index)?.let { history.put(it) }
+        }
+        return ReplyMetadata.resolve(message, history)
+    }
+
+    private fun setReplyTarget(message: JSONObject?) {
+        val targetId = message?.optString("messageID").orEmpty().takeIf { it.isNotBlank() && it != "null" }
+        replyToMessageId = targetId
+        val row = replyPreviewRow ?: return
+        row.removeAllViews()
+        if (message == null || targetId == null) {
+            row.visibility = View.GONE
+            composer?.hint = "Message"
+            return
+        }
+        val sender = senderDisplayName(message)
+        val body = message.optString("body").ifBlank { message.optString("snippet") }
+            .ifBlank { if ((message.optJSONArray("attachments")?.length() ?: 0) > 0) "Attachment" else " " }
+        val textColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        textColumn.addView(label("Replying to $sender", 11, if (themeMode == "LIGHT") Color.rgb(0, 92, 170) else Color.rgb(120, 180, 255), true))
+        textColumn.addView(label(body, 12, ink, false).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        row.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(label("×", 24, muted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), 0, dp(6), 0)
+            setOnClickListener { setReplyTarget(null) }
+            background = selectableBackground(null, 12)
+        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        row.visibility = View.VISIBLE
+        composer?.hint = "Write a reply…"
+        composer?.requestFocus()
+    }
+
+    private fun updateMentionSuggestions() {
+        val input = composer ?: return
+        val panel = mentionSuggestions ?: return
+        val cursor = input.selectionStart.coerceIn(0, input.text.length)
+        val value = input.text.toString().substring(0, cursor)
+        val at = value.lastIndexOf('@')
+        if (at < 0 || (at > 0 && !value[at - 1].isWhitespace())) {
+            panel.removeAllViews(); panel.visibility = View.GONE; return
+        }
+        val query = value.substring(at + 1)
+        if (query.any { it.isWhitespace() } || query.length > 40 || mentionMembers.isEmpty()) {
+            panel.removeAllViews(); panel.visibility = View.GONE; return
+        }
+        val matches = mentionMembers.filter { member ->
+            val name = member.optString("name").ifBlank { member.optString("fullName") }.ifBlank { member.optString("firstName") }
+            name.isNotBlank() && (query.isBlank() || name.contains(query, ignoreCase = true))
+        }.take(8)
+        panel.removeAllViews()
+        if (query.isNotBlank() && !("everyone".startsWith(query, ignoreCase = true))) {
+            if (matches.isEmpty()) { panel.visibility = View.GONE; return }
+        }
+        panel.visibility = View.VISIBLE
+        if ("everyone".startsWith(query, ignoreCase = true)) {
+            val everyone = label("@everyone · Mention everyone", 14, blue, true).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val editable = input.text
+                    val currentCursor = input.selectionStart.coerceIn(0, editable.length)
+                    val currentAt = editable.toString().substring(0, currentCursor).lastIndexOf('@')
+                    if (currentAt < 0) { panel.visibility = View.GONE; return@setOnClickListener }
+                    val insertion = "@everyone "
+                    editable.replace(currentAt, currentCursor, insertion)
+                    val spanEnd = currentAt + "@everyone".length
+                    // @everyone is one native thread mention. Never add
+                    // overlapping per-member spans to this same text range.
+                    input.setSelection(currentAt + insertion.length)
+                    panel.removeAllViews(); panel.visibility = View.GONE
+                }
+            }
+            panel.addView(everyone, LinearLayout.LayoutParams(-1, -2))
+        }
+        matches.forEach { member ->
+            val id = member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") }
+            val name = member.optString("name").ifBlank { member.optString("fullName") }.ifBlank { member.optString("firstName") }
+            val item = label("@" + name, 14, ink, true).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val editable = input.text
+                    val currentCursor = input.selectionStart.coerceIn(0, editable.length)
+                    val currentText = editable.toString()
+                    val currentAt = currentText.substring(0, currentCursor).lastIndexOf('@')
+                    if (currentAt < 0) { panel.visibility = View.GONE; return@setOnClickListener }
+                    val end = currentCursor
+                    val insertion = "@" + name + " "
+                    editable.replace(currentAt, end, insertion)
+                    val spanEnd = currentAt + insertion.trimEnd().length
+                    editable.setSpan(MentionSpan(blue, id, insertion.trimEnd()), currentAt, spanEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    input.setSelection(currentAt + insertion.length)
+                    panel.removeAllViews(); panel.visibility = View.GONE
+                }
+            }
+            panel.addView(item, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun isSingleEmojiMessage(value: String): Boolean {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return false
+        val points = trimmed.codePoints().toArray()
+        if (points.isEmpty() || points.size > 8) return false
+        return points.all { point ->
+            point in 0x1F000..0x1FAFF || point in 0x2600..0x27BF ||
+                point in 0x1F1E6..0x1F1FF || point in 0x1F3FB..0x1F3FF ||
+                point == 0x200D || point == 0xFE0F || point == 0x20E3 ||
+                point in 0xE0020..0xE007F
+        }
+    }
+
+    private fun messageBodyView(body: String, mentionValue: Any?, mine: Boolean, singleEmoji: Boolean = false): TextView {
+        val styled = SpannableStringBuilder(body)
+        val entries = mutableListOf<Pair<String, String>>()
+        fun addMention(idValue: String, tagValue: String, offsetValue: Int = -1, lengthValue: Int = -1) {
+            val id = idValue.trim()
+            var tag = tagValue.trim()
+            if (tag.isBlank() && offsetValue >= 0 && lengthValue > 0) {
+                val start = if (offsetValue > 0 && offsetValue <= body.length && body[offsetValue - 1] == '@') offsetValue - 1 else offsetValue
+                val length = if (start < offsetValue) lengthValue + 1 else lengthValue
+                if (start >= 0 && start + length <= body.length) tag = body.substring(start, start + length)
+            }
+            if (tag.isNotBlank()) entries.add(id to tag)
+        }
+        when (mentionValue) {
+            is JSONObject -> {
+                val keys = mentionValue.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    when (val value = mentionValue.opt(key)) {
+                        is JSONObject -> addMention(
+                            value.optString("userID").ifBlank { value.optString("user_id").ifBlank { value.optString("id").ifBlank { key } } },
+                            value.optString("tag").ifBlank { value.optString("name").ifBlank { value.optString("text") } },
+                            value.optInt("offset", value.optInt("fromIndex", value.optInt("mentionOffset", -1))),
+                            value.optInt("length", value.optInt("mentionLength", -1))
+                        )
+                        else -> addMention(key, value?.toString().orEmpty())
+                    }
+                }
+            }
+            is JSONArray -> {
+                for (index in 0 until mentionValue.length()) {
+                    val item = mentionValue.optJSONObject(index)
+                    if (item != null) {
+                        addMention(
+                            item.optString("userID").ifBlank { item.optString("user_id").ifBlank { item.optString("id").ifBlank { item.optString("recipientID") } } },
+                            item.optString("tag").ifBlank { item.optString("name").ifBlank { item.optString("text").ifBlank { item.optString("mention") } } },
+                            item.optInt("offset", item.optInt("fromIndex", item.optInt("mentionOffset", -1))),
+                            item.optInt("length", item.optInt("mentionLength", -1))
+                        )
+                    }
+                }
+            }
+        }
+        val appliedRanges = mutableSetOf<Pair<Int, Int>>()
+        entries.forEach { (userId, rawValue) ->
+            val clean = rawValue.removePrefix("@")
+            val variants = listOf("@$clean", rawValue, clean).filter { it.isNotBlank() }.distinct()
+            var found = false
+            for (variant in variants) {
+                var from = 0
+                while (from < body.length) {
+                    val index = body.indexOf(variant, from, ignoreCase = false)
+                    if (index < 0) break
+                    val end = index + variant.length
+                    if (appliedRanges.add(index to end)) {
+                        styled.setSpan(
+                            ForegroundColorSpan(if (mine) Color.rgb(220, 240, 255) else blue),
+                            index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        styled.setSpan(android.text.style.StyleSpan(Typeface.BOLD), index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if (userId.matches(Regex("^\\d+$"))) {
+                            styled.setSpan(object : android.text.style.ClickableSpan() {
+                                override fun onClick(widget: View) {
+                                    if (userId == selectedThreadId) showConversationInfo(findThread(selectedThreadId))
+                                    else openFacebookProfileInApp(userId)
+                                }
+                                override fun updateDrawState(ds: android.text.TextPaint) {
+                                    ds.color = if (mine) Color.rgb(220, 240, 255) else blue
+                                    ds.isUnderlineText = false
+                                    ds.isFakeBoldText = true
+                                }
+                            }, index, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    }
+                    found = true
+                    from = end
+                }
+                if (found) break
+            }
+        }
+        return TextView(this).apply {
+            text = styled
+            textSize = if (singleEmoji) 43f else 15f
+            gravity = Gravity.START
+            setTextColor(if (mine || themeMode == "DARK") Color.WHITE else ink)
+            movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            highlightColor = Color.TRANSPARENT
+            includeFontPadding = true
+        }
+    }
+
+        private fun startUploadForegroundService() {
+        val intent = Intent(this, UploadForegroundService::class.java)
+            .setAction(UploadForegroundService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+        else startService(intent)
+    }
+
+    private fun stopUploadForegroundService() {
+        stopService(Intent(this, UploadForegroundService::class.java))
+    }
+
+    private fun optimizeImageAttachment(uri: Uri, mimeType: String): Pair<ByteArray, String>? {
+        if (!mimeType.startsWith("image/") || mimeType == "image/gif" || mimeType == "image/svg+xml") return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
+            try {
+                val output = java.io.ByteArrayOutputStream()
+                if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, output)) return null
+                val compressed = output.toByteArray()
+                val originalLength = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                if (compressed.isEmpty() || (originalLength > 0 && compressed.size >= originalLength)) null
+                else Pair(compressed, "image/webp")
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun installComposerFormattingToolbar(target: EditText) {
+        target.customSelectionActionModeCallback = object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                menu.add(0, 1, 0, "Bold").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 2, 1, "Italic").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 3, 2, "Strike").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 4, 3, "Mono").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 5, 4, "Copy").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                menu.add(0, 7, 5, "Cut").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                menu.add(0, 8, 6, "Paste").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                menu.add(0, 6, 7, "Select all").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = true
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                val start = target.selectionStart
+                val end = target.selectionEnd
+                when (item.itemId) {
+                    1, 2, 3, 4 -> {
+                        if (start >= 0 && end > start) {
+                            val editable = target.text
+                            when (item.itemId) {
+                                1 -> editable.setSpan(StyleSpan(Typeface.BOLD), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                2 -> editable.setSpan(StyleSpan(Typeface.ITALIC), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                3 -> editable.setSpan(StrikethroughSpan(), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                4 -> editable.setSpan(TypefaceSpan("monospace"), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                        }
+                    }
+                    5, 7 -> if (start >= 0 && end > start) {
+                        val selected = target.text.subSequence(start, end).toString()
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Message text", selected))
+                        if (item.itemId == 7) target.text.delete(start, end) else toast("Copied")
+                    }
+                    8 -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = if (clipboard.hasPrimaryClip()) clipboard.primaryClip else null
+                        val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()
+                        if (pasted != null) {
+                            val replaceStart = if (start >= 0 && end > start) start else target.selectionStart.coerceAtLeast(0)
+                            val replaceEnd = if (start >= 0 && end > start) end else replaceStart
+                            target.text.replace(replaceStart, replaceEnd, pasted)
+                        }
+                    }
+                    6 -> target.selectAll()
+                    else -> return false
+                }
+                mode.finish()
+                return true
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) = Unit
+        }
+    }
+
+    // FCA currently sends plain text only. Serialize supported formatting as Unicode
+    // styled characters so recipients see it in any Messenger client. Bengali and
+    // other scripts without mathematical alphabet variants remain unchanged.
+    private fun serializeComposerText(value: CharSequence?): Pair<String, IntArray> {
+        val source = value?.toString().orEmpty()
+        val spanned = value as? Spanned
+        val output = StringBuilder()
+        val offsets = IntArray(source.length + 1)
+        val protectedMention = BooleanArray(source.length)
+        Regex("(?<![\\w@])@everyone(?![\\w])", RegexOption.IGNORE_CASE).findAll(source).forEach { match ->
+            for (position in match.range) protectedMention[position] = true
+        }
+        var index = 0
+        while (index < source.length) {
+            val codePoint = source.codePointAt(index)
+            val width = Character.charCount(codePoint)
+            offsets[index] = output.length
+            if (width == 2) offsets[index + 1] = output.length
+            val mentionSpan = spanned?.getSpans(index, index + width, MentionSpan::class.java)?.isNotEmpty() == true
+            val skipFormatting = mentionSpan || protectedMention[index]
+            var style = 0
+            if (!skipFormatting) {
+                spanned?.getSpans(index, index + width, StyleSpan::class.java)?.forEach { style = style or it.style }
+            }
+            val monospace = !skipFormatting && spanned?.getSpans(index, index + width, TypefaceSpan::class.java)
+                ?.any { it.family.equals("monospace", ignoreCase = true) } == true
+            val strike = !skipFormatting && spanned?.getSpans(index, index + width, StrikethroughSpan::class.java)
+                ?.isNotEmpty() == true
+            val rendered = if (skipFormatting) codePoint else styledUnicodeCodePoint(codePoint, style, monospace)
+            output.appendCodePoint(rendered)
+            if (strike && Character.isLetterOrDigit(codePoint)) output.append('\u0336')
+            index += width
+            offsets[index] = output.length
+        }
+        offsets[source.length] = output.length
+        return Pair(output.toString(), offsets)
+    }
+
+    private fun styledUnicodeCodePoint(codePoint: Int, style: Int, monospace: Boolean): Int {
+        if (codePoint > 0xFFFF) return codePoint
+        val char = codePoint.toChar()
+        if (monospace) {
+            return when (char) {
+                in 'A'..'Z' -> 0x1D670 + (char - 'A')
+                in 'a'..'z' -> 0x1D68A + (char - 'a')
+                in '0'..'9' -> 0x1D7F6 + (char - '0')
+                else -> codePoint
+            }
+        }
+        val bold = style and Typeface.BOLD != 0
+        val italic = style and Typeface.ITALIC != 0
+        return when {
+            bold && italic -> when (char) {
+                in 'A'..'Z' -> 0x1D468 + (char - 'A')
+                in 'a'..'z' -> 0x1D482 + (char - 'a')
+                else -> codePoint
+            }
+            bold -> when (char) {
+                in 'A'..'Z' -> 0x1D400 + (char - 'A')
+                in 'a'..'z' -> 0x1D41A + (char - 'a')
+                in '0'..'9' -> 0x1D7CE + (char - '0')
+                else -> codePoint
+            }
+            italic -> when (char) {
+                in 'A'..'Z' -> 0x1D434 + (char - 'A')
+                in 'a'..'z' -> if (char == 'h') 0x210E else 0x1D44E + (char - 'a')
+                else -> codePoint
+            }
+            else -> codePoint
+        }
+    }
+
+    private fun sendCurrentMessage() {
+        val threadId = selectedThreadId
+        val editableAtSend = composer?.text
+        val sourceBody = editableAtSend?.toString().orEmpty()
+        val serializedText = serializeComposerText(editableAtSend)
+        val body = serializedText.first
+        val sourceToSentOffset = serializedText.second
+        val attachmentUri = pendingAttachment
+        val attachmentName = pendingAttachmentName
+        val originalImage = sendOriginalImage
+        val mentionPayload = JSONArray()
+        val explicitMentionRanges = mutableSetOf<Pair<Int, Int>>()
+        if (editableAtSend is Spannable) {
+            val spans = editableAtSend.getSpans(0, editableAtSend.length, MentionSpan::class.java)
+            for (span in spans) {
+                val start = editableAtSend.getSpanStart(span)
+                val end = editableAtSend.getSpanEnd(span)
+                if (start >= 0 && end > start && end <= sourceBody.length) {
+                    val tag = sourceBody.substring(start, end)
+                    if (tag == span.expectedTag && tag.startsWith("@") && tag.length > 1) {
+                        mentionPayload.put(JSONObject().put("id", span.userId).put("tag", tag)
+                            .put("fromIndex", sourceToSentOffset[start]))
+                        explicitMentionRanges.add(Pair(start, end))
+                    }
+                }
+            }
+        }
+        // Typing @everyone manually must work too; it must not depend on tapping
+        // the suggestion row to create the hidden mention spans.
+        val everyoneRegex = Regex("(?<![\\w@])@everyone(?![\\w])", RegexOption.IGNORE_CASE)
+        everyoneRegex.findAll(sourceBody).forEach { match ->
+            if (explicitMentionRanges.contains(Pair(match.range.first, match.range.last + 1))) return@forEach
+            // Messenger's native @everyone entity is a single THREAD mention whose
+            // ID is the group thread ID, not one overlapping profile mention per member.
+            val activeThread = findThread(threadId)
+            val participantCount = activeThread?.optJSONArray("participants")?.length() ?: 0
+            val isGroupThread = activeThread != null &&
+                (activeThread.optBoolean("isGroup", false) || participantCount > 2)
+            if (isGroupThread && threadId.matches(Regex("^\\d+$"))) {
+                mentionPayload.put(JSONObject()
+                    .put("id", threadId)
+                    .put("tag", match.value)
+                    .put("fromIndex", sourceToSentOffset[match.range.first])
+                    .put("type", "t"))
+            }
+        }
+        if ((body.isBlank() && attachmentUri == null) || sendInFlight) return
+        sendInFlight = true
+        uploadCancelRequested = false
+        if (attachmentUri != null) startUploadForegroundService()
+        // Keep text entry available while the attachment is uploading.
+        composer?.isEnabled = true
+        sendButton?.isEnabled = false
+        sendButton?.text = "…"
+        sendStatus?.text = "Sending message…"
+        sendStatus?.visibility = View.VISIBLE
+        composer?.setText("")
+        val pending = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = rounded(blue, 18)
+        }
+        val pendingText = body.ifBlank { attachmentName.ifBlank { "Attachment" } }
+        if (replyToMessageId != null) {
+            val target = (0 until currentMessages.length()).mapNotNull { currentMessages.optJSONObject(it) }
+                .firstOrNull { it.optString("messageID") == replyToMessageId }
+            if (target != null) {
+                val quote = target.optString("senderName").ifBlank { "Reply" } + ": " +
+                    target.optString("body").ifBlank { target.optString("snippet") }
+                pending.addView(label(quote, 11, Color.WHITE, false).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }
+        }
+        pending.addView(label(pendingText, 15, Color.WHITE, false))
+        pendingProgressLabel = label(
+            if (attachmentUri != null) "Preparing attachment…" else "Sending…",
+            10,
+            Color.rgb(220, 230, 255),
+            false
+        ).apply { setPadding(0, dp(3), 0, 0) }
+        pending.addView(pendingProgressLabel)
+        pendingUploadProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(80, 255, 255, 255))
+        }
+        pending.addView(pendingUploadProgressBar, LinearLayout.LayoutParams(-1, dp(4)).apply {
+            topMargin = dp(5)
+        })
+        val pendingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(4), 0, dp(4))
+            addView(pending, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.76f).toInt(), -2))
+        }
+        val cancelUpload = actionButton("Cancel").apply {
+            textSize = 10f
+            minWidth = 0
+            setPadding(dp(5), 0, dp(5), 0)
+            setOnClickListener {
+                if (!sendInFlight || uploadCancelRequested) return@setOnClickListener
+                uploadCancelRequested = true
+                text = "Canceling…"
+                isEnabled = false
+                sendStatus?.text = "Canceling upload…"
+                Thread {
+                    try { FcaBridgeClient.call("cancelUpload", JSONObject(), 5000) }
+                    catch (_: Exception) { }
+                }.start()
+            }
+        }
+        if (attachmentUri != null) pendingRow.addView(cancelUpload, LinearLayout.LayoutParams(dp(62), dp(34)).apply {
+            setMargins(dp(6), 0, 0, 0)
+        })
+        pendingSendView = pendingRow
+        messageListContainer?.addView(pendingRow)
+        messageScroll?.post { messageScroll?.fullScroll(View.FOCUS_DOWN) }
+        io.execute {
+            try {
+                val payload = JSONObject().put("threadId", threadId).put("body", body)
+                if (mentionPayload.length() > 0) payload.put("mentions", mentionPayload)
+                replyToMessageId?.let { payload.put("replyToMessage", it) }
+                if (replyToMessageId != null) {
+                    val target = (0 until currentMessages.length()).mapNotNull { currentMessages.optJSONObject(it) }
+                        .firstOrNull { it.optString("messageID") == replyToMessageId }
+                    if (target != null) payload.put("replyPreview", JSONObject()
+                        .put("messageID", replyToMessageId)
+                        .put("senderName", target.optString("senderName"))
+                        .put("body", target.optString("body").ifBlank { target.optString("snippet") }))
+                }
+                var attachmentTotalBytes = 0L
+                if (attachmentUri != null) {
+                    val originalName = contentResolver.query(
+                        attachmentUri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: "attachment.bin"
+                    val originalType = contentResolver.getType(attachmentUri) ?: "application/octet-stream"
+                    val optimizedImage = if (originalImage) null else optimizeImageAttachment(attachmentUri, originalType)
+                    val bytes = optimizedImage?.first ?: (contentResolver.openInputStream(attachmentUri)?.use { input ->
+                        val buffer = ByteArray(8192)
+                        val output = java.io.ByteArrayOutputStream()
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 20 * 1024 * 1024) throw IOException("Attachment exceeds 20 MB")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    } ?: throw IOException("Could not read selected attachment"))
+                    if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) throw IOException("Attachment must be between 1 byte and 20 MB")
+                    val attachmentName = if (optimizedImage != null) {
+                        originalName.substringBeforeLast('.', originalName) + ".webp"
+                    } else originalName
+                    val attachmentType = optimizedImage?.second ?: if (originalName.endsWith(".wav", true)) "audio/wav" else originalType
+                    attachmentTotalBytes = bytes.size.toLong()
+                    handler.post {
+                        pendingProgressLabel?.text = "Sending: 0 KB / ${formatUploadSize(attachmentTotalBytes)}"
+                        pendingUploadProgressBar?.progress = 0
+                    }
+                    payload.put("attachmentBase64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                    payload.put("attachmentName", attachmentName)
+                    payload.put("attachmentType", attachmentType)
+                    bytes.fill(0)
+                }
+                if (uploadCancelRequested) throw IOException("Attachment upload canceled")
+                AppDebugLog.record("INFO", "MENTION", "Outgoing send: mentionCount=${mentionPayload.length()}, attachment=${attachmentUri != null}, bodyLength=${body.length}")
+                payload.put("userInitiated", true)
+                FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
+                    if (attachmentUri != null && attachmentTotalBytes > 0L && totalBytes > 0L) {
+                        val fraction = (loadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                        val shownLoaded = (attachmentTotalBytes * fraction).toLong().coerceIn(0L, attachmentTotalBytes)
+                        val percent = (fraction * 100.0).toInt().coerceIn(0, 99)
+                        handler.post {
+                            pendingProgressLabel?.text =
+                                "Sending: ${formatUploadSize(shownLoaded)} / ${formatUploadSize(attachmentTotalBytes)} · $percent%"
+                            pendingUploadProgressBar?.progress = percent
+                        }
+                    }
+                }
+                handler.post {
+                    pendingProgressLabel?.text = "Sent"
+                    stopUploadProgressPolling()
+                    stopUploadForegroundService()
+                    // Keep the optimistic bubble visible until the server history confirms it.
+                    // Do not clear a newer attachment selected while this upload was running.
+                    if (pendingAttachment == attachmentUri) {
+                        pendingAttachment = null
+                        pendingAttachmentName = ""
+                        sendOriginalImage = false
+                        renderAttachmentPreview()
+                    }
+                    setReplyTarget(null)
+                    composer?.isEnabled = true
+                    sendButton?.isEnabled = true
+                    sendButton?.text = "➤"
+                    sendStatus?.text = "Sent"
+                    sendInFlight = false
+                    refreshMessages(threadId) {
+                        pendingSendView?.let { messageListContainer?.removeView(it) }
+                        pendingSendView = null
+                    }
+                    refreshThreads()
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    stopUploadProgressPolling()
+                    stopUploadForegroundService()
+                    pendingSendView?.let { messageListContainer?.removeView(it) }
+                    pendingSendView = null
+                    if (composer?.text.isNullOrBlank()) composer?.setText(body)
+                    composer?.isEnabled = true
+                    sendButton?.isEnabled = true
+                    sendButton?.text = "➤"
+                    sendStatus?.text = if (uploadCancelRequested) "Canceled" else "Not sent"
+                    sendStatus?.visibility = View.VISIBLE
+                    sendInFlight = false
+                    uploadCancelRequested = false
+                    toast(if (error.message?.contains("cancel", true) == true) "Upload canceled" else "Message not sent: ${safeMessage(error)}")
+                }
+            }
+        }
+    }
+
+    private fun startUploadProgressPolling(totalBytes: Long) {
+        stopUploadProgressPolling()
+        pendingProgressLabel?.text = "Sending: 0 KB / ${formatUploadSize(totalBytes)}"
+        val task = object : Runnable {
+            override fun run() {
+                if (!sendInFlight || pendingAttachment == null) return
+                progressIo.execute {
+                    try {
+                        val progress = FcaBridgeClient.call("uploadProgress", JSONObject(), 5_000)
+                        val loaded = progress.optLong("loaded", 0).coerceAtLeast(0)
+                        val total = progress.optLong("total", totalBytes).coerceAtLeast(1)
+                        val shownTotal = if (total > 0) total else totalBytes
+                        handler.post {
+                            val safeLoaded = loaded.coerceAtMost(shownTotal)
+                            val percent = ((safeLoaded.toDouble() / shownTotal.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+                            pendingProgressLabel?.text = "Sending: ${formatUploadSize(safeLoaded)} / ${formatUploadSize(shownTotal)} · $percent%"
+                            pendingUploadProgressBar?.progress = percent
+                        }
+                    } catch (_: Exception) { }
+                }
+                handler.postDelayed(this, 250)
+            }
+        }
+        uploadProgressTask = task
+        handler.post(task)
+    }
+
+    private fun stopUploadProgressPolling() {
+        uploadProgressTask?.let { handler.removeCallbacks(it) }
+        uploadProgressTask = null
+        pendingProgressLabel = null
+        pendingUploadProgressBar = null
+    }
+
+    private fun formatUploadSize(bytes: Long): String {
+        val safeBytes = bytes.coerceAtLeast(0)
+        return if (safeBytes < 1024L * 1024L) {
+            val kb = safeBytes / 1024.0
+            String.format(java.util.Locale.US, "%.1f KB", kb).replace(".0 KB", " KB")
+        } else {
+            val mb = safeBytes / (1024.0 * 1024.0)
+            String.format(java.util.Locale.US, "%.1f MB", mb).replace(".0 MB", " MB")
+        }
+    }
+
+    private fun showMessengerSheet(title: String, options: List<Triple<String, String, () -> Unit>>) {
+        val dialog = android.app.Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(18))
+            background = GradientDrawable().apply {
+                setColor(surface)
+                cornerRadii = floatArrayOf(dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), 0f, 0f, 0f, 0f)
+            }
+        }
+        val handle = View(this).apply {
+            background = rounded(if (themeMode == "LIGHT") Color.rgb(205, 208, 214) else Color.rgb(95, 95, 100), 4)
+        }
+        content.addView(handle, LinearLayout.LayoutParams(dp(38), dp(4)).apply { gravity = Gravity.CENTER; bottomMargin = dp(12) })
+        content.addView(label(title, 18, ink, true).apply { setPadding(dp(2), 0, 0, dp(10)) })
+        val optionList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        options.forEachIndexed { index, (iconText, labelText, action) ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(12), 0)
+                background = selectableBackground(rounded(if (index % 2 == 0) Color.argb(18, 128, 128, 128) else Color.TRANSPARENT, 13), 13)
+                isClickable = true
+                isFocusable = true
+                minimumHeight = dp(54)
+                setOnClickListener { dialog.dismiss(); action() }
+            }
+            item.addView(label(iconText, 21, blue, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(44), dp(54)))
+            item.addView(label(labelText, 15, ink, false), LinearLayout.LayoutParams(0, -2, 1f))
+            item.addView(label("›", 22, muted, false).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(24), dp(54)))
+            optionList.addView(item, LinearLayout.LayoutParams(-1, dp(54)).apply {
+                bottomMargin = dp(3)
+            })
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(optionList)
+        }
+        content.addView(scroll, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.68f).toInt())) 
+        dialog.setContentView(content)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.42f)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
+    private fun showSenderInfo(message: JSONObject) {
+        val id = message.optString("senderID").ifBlank { message.optString("senderId") }
+        val name = senderDisplayName(message)
+        val options = mutableListOf<Triple<String, String, () -> Unit>>()
+        if (id.isNotBlank()) options.add(Triple("⧉", "Copy Facebook ID", {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Facebook ID", id))
+            toast("ID copied")
+        }))
+        if (id.isNotBlank() && id != sessionUserId) {
+            options.add(Triple("👤", "View Facebook profile", { openFacebookProfileInApp(id) }))
+            options.add(Triple("✉", "Message $name", { openConversation(id, name) }))
+        }
+        showMessengerSheet(name, options)
+    }
+
+    private fun navigationIcon(index: Int, tint: Int): View = object : View(this) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = tint
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            canvas.save()
+            canvas.translate(width / 2f - dp(12), height / 2f - dp(12))
+            when (index) {
+                0 -> {
+                    val rect = android.graphics.RectF(dp(3).toFloat(), dp(4).toFloat(), dp(21).toFloat(), dp(18).toFloat())
+                    canvas.drawRoundRect(rect, dp(5).toFloat(), dp(5).toFloat(), paint)
+                    val tail = android.graphics.Path().apply { moveTo(dp(7).toFloat(), dp(18).toFloat()); lineTo(dp(6).toFloat(), dp(22).toFloat()); lineTo(dp(12).toFloat(), dp(18).toFloat()) }
+                    canvas.drawPath(tail, paint)
+                }
+                1 -> {
+                    canvas.drawCircle(dp(12).toFloat(), dp(8).toFloat(), dp(4).toFloat(), paint)
+                    canvas.drawArc(dp(3).toFloat(), dp(13).toFloat(), dp(21).toFloat(), dp(25).toFloat(), 180f, 180f, false, paint)
+                }
+                2 -> {
+                    val path = android.graphics.Path().apply {
+                        moveTo(dp(5).toFloat(), dp(18).toFloat()); lineTo(dp(7).toFloat(), dp(16).toFloat())
+                        lineTo(dp(8).toFloat(), dp(8).toFloat()); quadTo(dp(12).toFloat(), dp(1).toFloat(), dp(16).toFloat(), dp(8).toFloat())
+                        lineTo(dp(17).toFloat(), dp(16).toFloat()); lineTo(dp(19).toFloat(), dp(18).toFloat()); close()
+                    }
+                    canvas.drawPath(path, paint)
+                    canvas.drawArc(dp(9).toFloat(), dp(17).toFloat(), dp(15).toFloat(), dp(23).toFloat(), 0f, 180f, false, paint)
+                }
+                else -> {
+                    canvas.drawLine(dp(4).toFloat(), dp(6).toFloat(), dp(20).toFloat(), dp(6).toFloat(), paint)
+                    canvas.drawLine(dp(4).toFloat(), dp(12).toFloat(), dp(20).toFloat(), dp(12).toFloat(), paint)
+                    canvas.drawLine(dp(4).toFloat(), dp(18).toFloat(), dp(20).toFloat(), dp(18).toFloat(), paint)
+                }
+            }
+            canvas.restore()
+        }
+    }
+
+    private fun showMessageActions(message: JSONObject, mine: Boolean, body: String) {
+        val messageId = message.optString("messageID")
+        if (messageId.isBlank() || messageId == "null") {
+            toast("This message has no usable ID.")
+            return
+        }
+        val options = mutableListOf<Triple<String, String, () -> Unit>>()
+        options.add(Triple("☑", "Select messages", { selectionMode = true; selectedMessageIds.clear(); selectedMessageIds.add(messageId); updateSelectionBar(); renderMessages(currentMessages) }))
+        options.add(Triple("⧉", "Copy", {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Message", body))
+            toast("Copied")
+        }))
+        options.add(Triple("↩", "Reply", { setReplyTarget(message); toast("Reply selected") }))
+        options.add(Triple("➦", "Forward", { showForwardDialog(messageId) }))
+        options.add(Triple("♥", "React", { showReactionDialog(messageId) }))
+        options.add(Triple("ⓘ", "Message details", { showMessageDetails(message) }))
+        if (mine) {
+            options.add(Triple("✎", "Edit", { showEditDialog(messageId, body) }))
+            options.add(Triple("↶", "Unsend for everyone", { confirmMessageAction("Unsend this message for everyone?", messageId, "unsend") }))
+        }
+        options.add(Triple("⌫", "Delete for you", { confirmMessageAction("Delete this message from your view?", messageId, "delete") }))
+        options.add(Triple("☆", "Save message", { saveMessageLocally(message) }))
+        if ((message.optJSONArray("attachments")?.length() ?: 0) > 0) options.add(Triple("↓", "Download attachments", { downloadMessageAttachments(message) }))
+        options.add(Triple("▣", "Save message + download media", { saveMessageLocally(message); downloadMessageAttachments(message) }))
+        options.add(Triple("⬇", "Save Evidence", { saveMessageEvidence(message) }))
+        showMessengerSheet("Message", options)
+    }
+
+    private fun isUnavailableMessage(message: JSONObject): Boolean {
+        fun inspect(value: Any?, depth: Int = 0): Boolean {
+            if (depth > 7) return false
+            return when (value) {
+                is JSONObject -> {
+                    if (value.optString("body").trim().equals("Message unavailable", true) ||
+                        value.optString("snippet").trim().equals("Message unavailable", true)) return true
+                    val keys = value.keys()
+                    while (keys.hasNext()) if (inspect(value.opt(keys.next()), depth + 1)) return true
+                    false
+                }
+                is JSONArray -> (0 until value.length()).any { inspect(value.opt(it), depth + 1) }
+                else -> false
+            }
+        }
+        return inspect(message)
+    }
+
+    private fun findViewOnceMessageId(value: Any?, depth: Int = 0): String {
+        if (depth > 7) return ""
+        return when (value) {
+            is JSONObject -> {
+                val keys = listOf(
+                    "messageID", "messageId", "message_id", "mid",
+                    "message_id_to_unsend", "targetMessageID", "targetMessageId"
+                )
+                val direct = keys.asSequence().map { value.optString(it).trim() }
+                    .firstOrNull { it.isNotBlank() && it != "null" && it != "0" }
+                if (!direct.isNullOrBlank()) direct
+                else {
+                    val iterator = value.keys()
+                    var found = ""
+                    while (iterator.hasNext() && found.isBlank()) {
+                        found = findViewOnceMessageId(value.opt(iterator.next()), depth + 1)
+                    }
+                    found
+                }
+            }
+            is JSONArray -> {
+                var found = ""
+                for (index in 0 until value.length()) {
+                    found = findViewOnceMessageId(value.opt(index), depth + 1)
+                    if (found.isNotBlank()) break
+                }
+                found
+            }
+            else -> ""
+        }
+    }
+
+    private fun findViewOnceMediaUrl(value: Any?): String {
+        val preferredKeys = listOf(
+            "playableUrl", "downloadUrl", "sourceUrl", "url", "largePreviewUrl",
+            "previewUrl", "animatedGifUrl", "rawGifImage", "animatedWebpUrl", "thumbnailUrl"
+        )
+        fun search(node: Any?): String {
+            return when (node) {
+                is JSONObject -> {
+                    for (key in preferredKeys) {
+                        val candidate = node.optString(key)
+                        if (candidate.startsWith("https://", true)) return candidate
+                    }
+                    val iterator = node.keys()
+                    while (iterator.hasNext()) {
+                        val candidate = search(node.opt(iterator.next()))
+                        if (candidate.isNotBlank()) return candidate
+                    }
+                    ""
+                }
+                is JSONArray -> {
+                    for (index in 0 until node.length()) {
+                        val candidate = search(node.opt(index))
+                        if (candidate.isNotBlank()) return candidate
+                    }
+                    ""
+                }
+                else -> ""
+            }
+        }
+        return search(value)
+    }
+
+    private fun openViewOnceMedia(message: JSONObject, attachmentIndex: Int, cachedUrl: String) {
+        if (cachedUrl.startsWith("https://", true)) {
+            openExternalInChrome(cachedUrl)
+            return
+        }
+        val messageId = findViewOnceMessageId(message)
+        if (messageId.isBlank() || selectedThreadId.isBlank()) {
+            toast("View-once media link is no longer available.")
+            return
+        }
+        val threadId = selectedThreadId
+        toast("Opening view-once media…")
+        io.execute {
+            try {
+                val result = FcaBridgeClient.call(
+                    "messageAction",
+                    JSONObject().put("action", "get").put("messageId", messageId).put("threadId", threadId),
+                    30000
+                )
+                val fresh = result.optJSONObject("message") ?: result
+                val attachments = fresh.optJSONArray("attachments") ?: JSONArray()
+                val attachment = attachments.optJSONObject(attachmentIndex)
+                    ?: attachments.optJSONObject(0)
+                val url = findViewOnceMediaUrl(attachment ?: fresh)
+                handler.post {
+                    if (selectedThreadId != threadId) return@post
+                    if (url.isNotBlank()) openExternalInChrome(url)
+                    else toast("Facebook no longer provides an available view-once link.")
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    if (selectedThreadId == threadId) toast("Could not open view-once media: ${safeMessage(error)}")
+                }
+            }
+        }
+    }
+
+    private fun isViewOnceMessage(message: JSONObject): Boolean {
+        val flagNames = setOf(
+            "isviewonce", "viewonce", "isoneview", "oneview", "isonetime",
+            "isephemeral", "ephemeral", "view_once", "is_view_once",
+            "viewoncemedia", "ephemeralmedia", "isviewonceattachment"
+        )
+        fun truthy(value: Any?): Boolean = when (value) {
+            is Boolean -> value
+            is Number -> value.toInt() != 0
+            is String -> value.equals("true", true) || value == "1"
+            else -> false
+        }
+        fun inspect(value: Any?, depth: Int = 0): Boolean {
+            if (depth > 7) return false
+            return when (value) {
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val item = value.opt(key)
+                        val normalized = key.replace(Regex("[^A-Za-z0-9_]"), "").lowercase()
+                        if (normalized in flagNames && truthy(item)) return true
+                        if (normalized == "type" && item is String &&
+                            (item.contains("view_once", true) || item.contains("view-once", true) ||
+                             item.contains("one_view", true) || item.contains("ephemeral", true))) return true
+                        if (inspect(item, depth + 1)) return true
+                    }
+                    false
+                }
+                is JSONArray -> (0 until value.length()).any { inspect(value.opt(it), depth + 1) }
+                else -> false
+            }
+        }
+        if (inspect(message)) return true
+        // Some history responses replace expired one-view payloads with this placeholder.
+        // Keep it tappable so an explicit open can request fresh metadata from the session.
+        // History/event wrappers sometimes nest the message ID and unavailable marker.
+        // Recognize those shapes too, without classifying unrelated unavailable rows as view-once.
+        return isUnavailableMessage(message) && findViewOnceMessageId(message).isNotBlank()
+    }
+
+    private fun showComposerEmojiPicker(anchor: View) {
+        val emojis = arrayOf(
+            "😀", "😁", "😂", "🤣", "😊", "🥰", "😍", "😘",
+            "😉", "🙃", "🥹", "😭", "😎", "🤔", "🤗", "🤭",
+            "😅", "😴", "😡", "❤️", "🫶", "👍", "👎", "🙏",
+            "🔥", "✨", "🎉", "💯", "🌹", "🥺", "😋", "🤍"
+        )
+        val popup = android.widget.PopupMenu(this, anchor)
+        emojis.forEachIndexed { index, emojiValue ->
+            popup.menu.add(0, index, index, emojiValue)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            val edit = composer ?: return@setOnMenuItemClickListener false
+            val start = edit.selectionStart.coerceAtLeast(0)
+            val end = edit.selectionEnd.coerceAtLeast(start)
+            edit.text.replace(start, end, emojis[item.itemId])
+            edit.requestFocus()
+            true
+        }
+        popup.show()
+    }
+
+    private fun saveMessageLocally(message: JSONObject) {
+        if (isViewOnceMessage(message)) {
+            toast("One-time media/messages are not added to Saved.")
+            return
+        }
+        try {
+            SavedItemsStore.save(this, sessionUserId, selectedThreadId, message)
+            toast("Message saved on this device")
+        } catch (error: Exception) {
+            toast("Could not save message: ${safeMessage(error)}")
+        }
+    }
+
+    private fun downloadMessageAttachments(message: JSONObject) {
+        if (isViewOnceMessage(message)) {
+            toast("One-time media cannot be downloaded.")
+            return
+        }
+        val attachments = message.optJSONArray("attachments") ?: JSONArray()
+        val downloadable = mutableListOf<Pair<String, String>>()
+        for (i in 0 until attachments.length()) {
+            val item = attachments.optJSONObject(i) ?: continue
+            val type = item.optString("type").lowercase()
+            val keys = if (type.contains("video") || type.contains("audio")) {
+                listOf("downloadUrl", "playableUrl", "url", "sourceUrl", "previewUrl")
+            } else {
+                listOf("downloadUrl", "url", "sourceUrl", "playableUrl", "largePreviewUrl", "previewUrl")
+            }
+            val url = keys.map { item.optString(it) }.firstOrNull {
+                it.startsWith("https://", ignoreCase = true)
+            }.orEmpty()
+            if (url.isBlank()) continue
+            val rawName = item.optString("filename").ifBlank { item.optString("name") }
+                .ifBlank { Uri.parse(url).lastPathSegment ?: "attachment_${i + 1}" }
+            val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+                .ifBlank { "attachment_${i + 1}" }
+            downloadable.add(url to safeName)
+        }
+        if (downloadable.isEmpty()) {
+            toast("No downloadable media URL was provided for this message.")
+            return
+        }
+        io.execute {
+            var completed = 0
+            try {
+                val session = SessionVault.load(this)
+                    ?: throw IOException("Your Facebook session is unavailable. Sign in again.")
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    throw IOException("Saving to the public Downloads folder requires Android 10 or newer.")
+                }
+                val resolver = contentResolver
+                for ((url, filename) in downloadable) {
+                    var savedUri: Uri? = null
+                    try {
+                        val mime = java.net.URLConnection.guessContentTypeFromName(filename) ?: "application/octet-stream"
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                            put(MediaStore.Downloads.MIME_TYPE, mime)
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OmegA Messenger")
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        savedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IOException("Android could not create the download file")
+                        val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 15_000
+                            readTimeout = 30_000
+                            instanceFollowRedirects = true
+                            setRequestProperty("Cookie", session.cookie)
+                            setRequestProperty("User-Agent", "Mozilla/5.0")
+                        }
+                        try {
+                            connection.connect()
+                            if (!connection.url.protocol.equals("https", true)) throw IOException("Media redirect was not HTTPS")
+                            val status = connection.responseCode
+                            if (status !in 200..299) throw IOException("Media server returned HTTP $status")
+                            val length = connection.contentLengthLong
+                            if (length > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
+                            val output = resolver.openOutputStream(savedUri, "w")
+                                ?: throw IOException("Could not open the destination file")
+                            connection.inputStream.use { input ->
+                                output.use { out ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    var total = 0L
+                                    while (true) {
+                                        val count = input.read(buffer)
+                                        if (count < 0) break
+                                        total += count
+                                        if (total > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
+                                        out.write(buffer, 0, count)
+                                    }
+                                    out.flush()
+                                    buffer.fill(0)
+                                }
+                            }
+                            resolver.update(savedUri, ContentValues().apply {
+                                put(MediaStore.Downloads.IS_PENDING, 0)
+                            }, null, null)
+                            completed++
+                        } finally { connection.disconnect() }
+                    } catch (error: Exception) {
+                        savedUri?.let { try { resolver.delete(it, null, null) } catch (_: Exception) { } }
+                        throw error
+                    }
+                }
+                handler.post { toast("$completed file(s) saved to Downloads/OmegA Messenger") }
+            } catch (error: Exception) {
+                handler.post { toast(if (completed > 0) "$completed file(s) saved; download stopped: ${safeMessage(error)}" else "Download failed: ${safeMessage(error)}") }
+            }
+        }
+    }
+
+    private fun showSavedItems() {
+        if (sessionUserId.isBlank()) return
+        val saved = try { SavedItemsStore.list(this, sessionUserId) }
+        catch (error: Exception) {
+            toast("Could not open Saved: ${safeMessage(error)}")
+            return
+        }
+        currentScreen = "saved"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        val back = actionButton("‹")
+        top.addView(back, LinearLayout.LayoutParams(dp(42), dp(42)))
+        back.setOnClickListener { showChats(currentFolder) }
+        top.addView(label("Saved", 22, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(top)
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(16))
+        }
+        if (saved.length() == 0) {
+            list.addView(label("No saved messages yet. Long-press a message and choose Save message.", 14, muted, false).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(36), dp(18), dp(36))
+            })
+        }
+        for (i in saved.length() - 1 downTo 0) {
+            val item = saved.optJSONObject(i) ?: continue
+            val threadId = item.optString("_savedThreadId")
+            val messageId = item.optString("messageID")
+            val body = item.optString("body").takeIf { it != "null" }.orEmpty()
+            val sender = item.optString("senderName").ifBlank { item.optString("authorName") }.ifBlank { "Facebook user" }
+            val attachments = item.optJSONArray("attachments") ?: JSONArray()
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = selectableBackground(rounded(surface, 14), 14)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val content = body.ifBlank { if (attachments.length() > 0) "Saved message with ${attachments.length()} attachment(s)." else "No message text." }
+                    dialogBuilder().setTitle(sender).setMessage(content)
+                        .setPositiveButton("Copy") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Saved message", body))
+                            toast("Copied")
+                        }
+                        .setNeutralButton("Remove from Saved") { _, _ ->
+                            SavedItemsStore.remove(this@MainActivity, sessionUserId, threadId, messageId)
+                            showSavedItems()
+                        }
+                        .setNegativeButton("Close", null).show()
+                }
+            }
+            row.addView(label(sender, 13, if (themeMode == "LIGHT") Color.rgb(0, 92, 170) else Color.rgb(120, 180, 255), true))
+            row.addView(label(body.ifBlank { "Attachment message" }, 14, ink, false).apply {
+                maxLines = 4
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(5), 0, dp(5))
+            })
+            row.addView(label("${attachments.length()} attachment(s) · ${formatTimestamp(item.optString("timestamp"))}", 10, muted, false))
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) })
+        }
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun saveMessageEvidence(message: JSONObject) {
+        try {
+            val record = EvidenceCache.save(this, sessionUserId, selectedThreadId, message)
+            toast("Evidence saved securely on this device")
+            dialogBuilder()
+                .setTitle("Evidence saved")
+                .setMessage("Sender: ${record.optString("senderName")}\nDate: ${formatTimestamp(record.optString("timestamp"))}\nMessage ID: ${record.optString("messageID")}\nAttachment details: ${record.optJSONArray("attachments")?.length() ?: 0}")
+                .setPositiveButton("OK", null)
+                .show()
+        } catch (error: Exception) {
+            toast("Could not save evidence: ${safeMessage(error)}")
+        }
+    }
+
+    private fun toggleMessageSelection(messageId: String) {
+        if (messageId.isBlank()) return
+        if (!selectedMessageIds.add(messageId)) selectedMessageIds.remove(messageId)
+        if (selectedMessageIds.isEmpty()) selectionMode = false
+        updateSelectionBar()
+        renderMessages(currentMessages)
+    }
+
+    private fun updateSelectionBar() {
+        val bar = selectionBar ?: return
+        bar.removeAllViews()
+        bar.visibility = if (selectionMode) View.VISIBLE else View.GONE
+        if (!selectionMode) return
+        bar.addView(label(selectedMessageIds.size.toString() + " selected", 13, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val copy = actionButton("Copy").apply { textSize = 11f }
+        val delete = actionButton("Delete").apply { textSize = 11f; background = rounded(Color.rgb(190, 55, 55), 20) }
+        val cancel = actionButton("Cancel").apply { textSize = 11f; background = rounded(muted, 20) }
+        bar.addView(copy); bar.addView(delete); bar.addView(cancel)
+        copy.setOnClickListener {
+            val selected = mutableListOf<String>()
+            for (i in 0 until currentMessages.length()) {
+                val item = currentMessages.optJSONObject(i) ?: continue
+                if (item.optString("messageID") in selectedMessageIds) {
+                    val body = item.optString("body").takeIf { it != "null" }.orEmpty()
+                    if (body.isNotBlank()) selected.add(body)
+                }
+            }
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Messages", selected.joinToString("\\n")))
+            exitSelectionMode()
+            toast("Selected messages copied")
+        }
+        delete.setOnClickListener {
+            dialogBuilder().setMessage("Delete " + selectedMessageIds.size + " selected messages?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ -> deleteSelectedMessages() }.show()
+        }
+        cancel.setOnClickListener { exitSelectionMode() }
+    }
+
+    private fun exitSelectionMode() {
+        selectionMode = false
+        selectedMessageIds.clear()
+        updateSelectionBar()
+        renderMessages(currentMessages)
+    }
+
+    private fun deleteSelectedMessages() {
+        val ids = selectedMessageIds.toList()
+        io.execute {
+            try {
+                FcaBridgeClient.call("messageAction", JSONObject().put("action", "delete").put("messageIds", JSONArray(ids)).put("threadId", selectedThreadId), 60000)
+                handler.post { exitSelectionMode(); toast("Selected messages deleted"); refreshMessages(selectedThreadId) }
+            } catch (error: Exception) {
+                handler.post { toast("Bulk delete failed: " + safeMessage(error)) }
+            }
+        }
+    }
+
+    private fun showReactionDialog(messageId: String) {
+        val reactions = arrayOf("👍", "❤️", "😂", "😮", "😢", "😡", "👎")
+        val dialog = android.app.Dialog(this)
+        val picker = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = rounded(surface, 26)
+        }
+        reactions.forEach { emoji ->
+            picker.addView(TextView(this).apply {
+                text = emoji
+                textSize = 27f
+                gravity = Gravity.CENTER
+                background = selectableBackground()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dialog.dismiss()
+                    runMessageAction(messageId, "react", JSONObject().put("reaction", emoji))
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(52)))
+        }
+        dialog.setContentView(picker)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+            setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
+    private fun showEditDialog(messageId: String, oldText: String) {
+        val input = EditText(this).apply { setText(oldText); setSelection(text.length) }
+        dialogBuilder().setTitle("Edit message").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString()
+                if (value.isNotBlank()) runMessageAction(messageId, "edit", JSONObject().put("text", value))
+            }.show()
+    }
+
+    private fun showForwardDialog(messageId: String) {
+        val ids = mutableListOf<String>()
+        val names = mutableListOf<String>()
+        for (i in 0 until threadItems.length()) {
+            val thread = threadItems.optJSONObject(i) ?: continue
+            val id = thread.optString("threadID")
+            if (id.isBlank() || id == selectedThreadId) continue
+            ids.add(id)
+            names.add(thread.optString("name").ifBlank { participantTitle(thread.optJSONArray("participants") ?: JSONArray()) })
+        }
+        if (ids.isEmpty()) {
+            toast("No other conversations available to forward to.")
+            return
+        }
+        dialogBuilder().setTitle("Forward to…")
+            .setItems(names.toTypedArray()) { _, index ->
+                runMessageAction(messageId, "forward", JSONObject().put("targetThreadId", ids[index]))
+            }.show()
+    }
+
+    private fun confirmMessageAction(question: String, messageId: String, action: String) {
+        dialogBuilder().setMessage(question)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Confirm") { _, _ -> runMessageAction(messageId, action) }
+            .show()
+    }
+
+    private fun runMessageAction(messageId: String, action: String, extra: JSONObject = JSONObject()) {
+        val payload = JSONObject().put("action", action).put("messageId", messageId).put("threadId", selectedThreadId)
+        val keys = extra.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            payload.put(key, extra.opt(key))
+        }
+        io.execute {
+            try {
+                FcaBridgeClient.call("messageAction", payload, 60000)
+                handler.post {
+                    if (action == "unsend" && selectedThreadId == payload.optString("threadId")) {
+                        applyUnsendEvent(JSONObject()
+                            .put("type", "message_unsend")
+                            .put("threadID", selectedThreadId)
+                            .put("messageID", messageId))
+                    }
+                    toast(when (action) {
+                        "unsend" -> "Message unsent"
+                        "delete" -> "Message deleted"
+                        "edit" -> "Message updated"
+                        "react" -> "Reaction sent"
+                        "forward" -> "Message forwarded"
+                        else -> "Done"
+                    })
+                    refreshMessages(selectedThreadId)
+                }
+            } catch (error: Exception) {
+                handler.post { toast("Action failed: ${safeMessage(error)}") }
+            }
+        }
+    }
+
+    private fun showReactionDetails(message: JSONObject) {
+        val messageId = message.optString("messageID")
+        if (messageId.isBlank()) {
+            showReactionDetailsContent(message)
+            return
+        }
+        io.execute {
+            val detailed = try {
+                FcaBridgeClient.call("messageAction", JSONObject()
+                    .put("action", "get")
+                    .put("messageId", messageId)
+                    .put("threadId", selectedThreadId), 15000).optJSONObject("message") ?: message
+            } catch (_: Exception) { message }
+            handler.post { showReactionDetailsContent(detailed) }
+        }
+    }
+
+    private fun showReactionDetailsContent(message: JSONObject) {
+        val source = message.opt("reactions") ?: message.opt("messageReactions")
+            ?: message.opt("reactionSummary") ?: message.opt("reactionsSummary")
+        val participants = findThread(selectedThreadId)?.optJSONArray("participants") ?: JSONArray()
+        val lines = mutableListOf<String>()
+        fun addItem(item: JSONObject, fallbackEmoji: String = "") {
+            val user = item.optJSONObject("user") ?: item.optJSONObject("actor") ?: item.optJSONObject("participant")
+            val emoji = item.optString("emoji").ifBlank { item.optString("reaction") }
+                .ifBlank { item.optString("reactionType") }.ifBlank { fallbackEmoji }
+            val actorId = item.optString("actorID").ifBlank { item.optString("userID") }
+                .ifBlank { item.optString("userId") }.ifBlank { user?.optString("id").orEmpty() }
+                .ifBlank { user?.optString("userID").orEmpty() }
+            var actorName = item.optString("name").ifBlank { item.optString("userName") }
+                .ifBlank { user?.optString("name").orEmpty() }
+                .ifBlank { if (actorId == sessionUserId) "You" else "Facebook user" }
+            for (j in 0 until participants.length()) {
+                val member = participants.optJSONObject(j) ?: continue
+                val id = member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") }
+                if (id == actorId) {
+                    actorName = member.optString("name").ifBlank { member.optString("fullName") }.ifBlank { actorName }
+                    break
+                }
+            }
+            if (emoji.isNotBlank() && (actorId.isNotBlank() || actorName != "Facebook user")) lines.add("$emoji  $actorName")
+        }
+        when (source) {
+            is JSONArray -> for (i in 0 until source.length()) {
+                val item = source.optJSONObject(i) ?: continue
+                addItem(item)
+            }
+            is JSONObject -> {
+                val keys = source.keys()
+                while (keys.hasNext()) {
+                    val emoji = keys.next()
+                    when (val value = source.opt(emoji)) {
+                        is JSONObject -> {
+                            val users = value.optJSONArray("users") ?: value.optJSONArray("actors")
+                            if (users != null) {
+                                for (i in 0 until users.length()) users.optJSONObject(i)?.let { addItem(it, emoji) }
+                            } else addItem(value, emoji)
+                        }
+                        is JSONArray -> for (i in 0 until value.length()) value.optJSONObject(i)?.let { addItem(it, emoji) }
+                    }
+                }
+            }
+        }
+        dialogBuilder().setTitle("Reactions")
+            .setMessage(if (lines.isEmpty()) "Reaction counts are available, but Facebook did not return the people who reacted." else lines.distinct().joinToString("\n"))
+            .setPositiveButton("Close", null).show()
+    }
+
+    private fun showMessageDetails(message: JSONObject) {
+        val details = "Message ID: ${message.optString("messageID")}\\n" +
+            "Sender: ${message.optString("senderName")} (${message.optString("senderID")})\\n" +
+            "Sent: ${formatTimestamp(message.optString("timestamp"))}\\n" +
+            "Thread: ${message.optString("threadID")}"
+        dialogBuilder().setTitle("Message details")
+            .setMessage(details).setPositiveButton("Close", null).show()
+    }
+
+    private fun markRead(threadId: String, attempt: Int = 0) {
+        if (threadId.isBlank()) return
+        io.execute {
+            // A queued receipt must never mark a conversation after the user has left it.
+            if (currentScreen != "conversation" || selectedThreadId != threadId) return@execute
+            try {
+                val result = FcaBridgeClient.call("markRead", JSONObject().put("threadId", threadId))
+                if (!result.optBoolean("marked", false)) {
+                    throw IOException("FCA bridge did not confirm the read receipt")
+                }
+                AppDebugLog.record("INFO", "READ_RECEIPT", "Selected conversation read receipt confirmed")
+            } catch (error: Exception) {
+                AppDebugLog.record(
+                    "ERROR",
+                    "READ_RECEIPT",
+                    "Read receipt attempt ${attempt + 1} failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}"
+                )
+                if (attempt < 2) {
+                    handler.postDelayed({
+                        if (currentScreen == "conversation" && selectedThreadId == threadId) {
+                            markRead(threadId, attempt + 1)
+                        }
+                    }, 1_200L * (attempt + 1))
+                }
+            }
+        }
+    }
+
+    private fun chooseAttachment() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(Intent.createChooser(intent, "Choose a photo, video or file"), REQUEST_ATTACHMENT)
+    }
+
+    private fun renderAttachmentPreview() {
+        val row = attachmentPreviewRow ?: return
+        row.removeAllViews()
+        val uri = pendingAttachment
+        if (uri == null) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Attachment ready", 12, blue, true))
+            addView(label(pendingAttachmentName.ifBlank { "Selected file" }, 13, ink, false).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            })
+            if ((contentResolver.getType(uri) ?: "").startsWith("image/")) {
+                addView(CheckBox(this@MainActivity).apply {
+                    text = "Send original (no compression)"
+                    textSize = 12f
+                    setTextColor(ink)
+                    isChecked = sendOriginalImage
+                    setOnCheckedChangeListener { _, checked -> sendOriginalImage = checked }
+                    setPadding(0, 0, 0, 0)
+                })
+            }
+        }
+        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        val remove = actionButton("✕").apply {
+            textSize = 16f
+            setOnClickListener {
+                pendingAttachment = null
+                pendingAttachmentName = ""
+                sendOriginalImage = false
+                renderAttachmentPreview()
+            }
+        }
+        row.addView(remove, LinearLayout.LayoutParams(dp(40), dp(40)))
+    }
+
+    @Deprecated("Legacy activity result retained for the minimum dependency footprint")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_ATTACHMENT && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                try {
+                    val granted = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if (granted != 0) contentResolver.takePersistableUriPermission(uri, granted)
+                } catch (_: Exception) { }
+                pendingAttachment = uri
+                sendOriginalImage = false
+                pendingAttachmentName = contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    ?: "Selected file"
+                renderAttachmentPreview()
+            }
+        }
+    }
+
+    private fun startPolling() {
+        sendBackgroundServiceAction(BackgroundMessagingService.ACTION_START)
+        if (!foreground || polling) return
+        polling = true
+        handler.removeCallbacks(eventPoll)
+        handler.post(eventPoll)
+    }
+
+    private fun showIncomingNotifications(items: JSONArray) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val event = item.optJSONObject("event") ?: continue
+            if (event.optString("type") != "message") continue
+
+            val threadId = event.optString("threadID").ifBlank { event.optString("threadId") }
+            val senderId = event.optString("senderID").ifBlank { event.optString("senderId") }
+            if (senderId.isNotBlank() && senderId == sessionUserId) continue
+
+            val thread = findThread(threadId)
+            val participants = thread?.optJSONArray("participants") ?: JSONArray()
+            val conversationName = thread?.optString("name")
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?: participantTitle(participants).takeIf { it.isNotBlank() }
+                ?: "Messenger"
+            var senderName = event.optString("senderName").takeIf { it.isNotBlank() && it != "null" }
+            if (senderName == null && senderId.isNotBlank()) {
+                for (memberIndex in 0 until participants.length()) {
+                    val member = participants.optJSONObject(memberIndex) ?: continue
+                    val memberId = member.optString("userID").ifBlank { member.optString("id") }
+                    if (memberId == senderId) {
+                        senderName = member.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                        break
+                    }
+                }
+            }
+
+            val nestedMessage = event.optJSONObject("message")
+            val body = event.optString("body").takeIf { it.isNotBlank() && it != "null" }
+                ?: event.optString("text").takeIf { it.isNotBlank() && it != "null" }
+                ?: nestedMessage?.optString("body")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: nestedMessage?.optString("text")?.takeIf { it.isNotBlank() && it != "null" }
+            val attachments = event.optJSONArray("attachments") ?: nestedMessage?.optJSONArray("attachments")
+            val attachmentPreview = if (attachments != null && attachments.length() > 0) {
+                val attachment = attachments.optJSONObject(0)
+                when {
+                    attachment?.optString("type")?.contains("video", true) == true -> "🎥 Video"
+                    attachment?.optString("type")?.contains("audio", true) == true -> "🎵 Audio"
+                    attachment?.optString("type")?.contains("photo", true) == true ||
+                        attachment?.optString("type")?.contains("image", true) == true -> "📷 Photo"
+                    else -> "📎 Attachment"
+                }
+            } else null
+            val preview = body ?: attachmentPreview ?: "New message"
+            val content = if (!senderName.isNullOrBlank() && senderName != conversationName) {
+                "$senderName: $preview"
+            } else preview
+
+            val notification = if (Build.VERSION.SDK_INT >= 26) {
+                android.app.Notification.Builder(this, NOTIFICATION_CHANNEL)
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(this)
+            }
+            val pending = PendingIntent.getActivity(
+                this, threadId.hashCode(), Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            notification
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setContentTitle(conversationName)
+                .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+                .setContentText(content)
+                .setStyle(android.app.Notification.BigTextStyle().bigText(content))
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+            val notificationId = if (threadId.isNotBlank()) threadId.hashCode() else item.optLong("id").hashCode()
+            try { manager.notify(notificationId, notification.build()) }
+            catch (_: SecurityException) { return }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(
+                NOTIFICATION_CHANNEL,
+                "Messenger messages",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_NOTIFICATIONS) return
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) createNotificationChannel()
+        requestAllFilesAccessFromSystemSettings()
+    }
+
+    private fun showPermissionSetupDialogIfNeeded() {
+        val notificationNeeded = Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val storageNeeded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            !Environment.isExternalStorageManager()
+        if (!notificationNeeded && !storageNeeded) return
+
+        val dialog = android.app.Dialog(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(18))
+            background = rounded(surface, 26)
+        }
+        card.addView(label("OmegA messenger", 13, blue, true).apply {
+            letterSpacing = 0.04f
+        })
+        card.addView(label("A few permissions are needed", 22, ink, true).apply {
+            setPadding(0, dp(10), 0, dp(7))
+        })
+        card.addView(label(
+            "Allow these permissions to use Messenger features smoothly.",
+            13, muted, false
+        ).apply { setPadding(0, 0, 0, dp(16)) })
+
+        if (notificationNeeded) {
+            val notificationRow = permissionInfoRow(
+                "Notifications",
+                "Show alerts when new messages arrive.",
+                "notifications"
+            )
+            card.addView(notificationRow)
+        }
+        if (storageNeeded) {
+            val mediaRow = permissionInfoRow(
+                "Photos, videos & files",
+                "Allow OmegA Messenger to access and manage device files so photos and videos can be selected, saved and shared.",
+                "media"
+            )
+            val params = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = if (notificationNeeded) dp(10) else 0
+            }
+            card.addView(mediaRow, params)
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(20), 0, 0)
+        }
+        val later = TextView(this).apply {
+            text = "Not now"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), 0, dp(16), 0)
+            minHeight = dp(46)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val continueButton = actionButton("Continue").apply {
+            setOnClickListener {
+                dialog.dismiss()
+                if (notificationNeeded) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+                } else {
+                    requestAllFilesAccessFromSystemSettings()
+                }
+            }
+        }
+        actions.addView(later, LinearLayout.LayoutParams(0, dp(46), 1f))
+        actions.addView(continueButton, LinearLayout.LayoutParams(0, dp(46), 1.25f))
+        card.addView(actions)
+
+        dialog.setContentView(card)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setDimAmount(0.62f)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setLayout((resources.displayMetrics.widthPixels - dp(40)).coerceAtMost(dp(420)), -2)
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(40)).coerceAtMost(dp(420)), -2)
+    }
+
+    private fun permissionInfoRow(title: String, description: String, iconType: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(if (themeMode == "LIGHT") Color.rgb(241, 244, 249) else Color.rgb(39, 43, 53), 16)
+        }
+        val iconBackground = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (themeMode == "LIGHT") Color.rgb(229, 232, 237) else Color.rgb(55, 61, 71))
+        }
+        val iconView = object : View(this) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (themeMode == "LIGHT") Color.rgb(67, 73, 83) else Color.rgb(222, 226, 233)
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val scale = dp(1).toFloat()
+                canvas.save()
+                canvas.translate(cx - dp(12), cy - dp(12))
+                if (iconType == "notifications") {
+                    val bell = android.graphics.Path().apply {
+                        moveTo(12f * scale, 3f * scale)
+                        cubicTo(8.7f * scale, 3f * scale, 6.5f * scale, 5.5f * scale, 6.5f * scale, 9f * scale)
+                        lineTo(6.5f * scale, 14f * scale)
+                        lineTo(4f * scale, 17f * scale)
+                        lineTo(20f * scale, 17f * scale)
+                        lineTo(17.5f * scale, 14f * scale)
+                        lineTo(17.5f * scale, 9f * scale)
+                        cubicTo(17.5f * scale, 5.5f * scale, 15.3f * scale, 3f * scale, 12f * scale, 3f * scale)
+                    }
+                    canvas.drawPath(bell, paint)
+                    canvas.drawArc(9f * scale, 17f * scale, 15f * scale, 22f * scale, 0f, 180f, false, paint)
+                    canvas.drawCircle(12f * scale, 2.2f * scale, 1.2f * scale, paint)
+                } else {
+                    val frame = android.graphics.Path().apply {
+                        moveTo(4f * scale, 7f * scale)
+                        lineTo(9f * scale, 7f * scale)
+                        lineTo(11f * scale, 4f * scale)
+                        lineTo(20f * scale, 4f * scale)
+                        lineTo(20f * scale, 20f * scale)
+                        lineTo(4f * scale, 20f * scale)
+                        close()
+                    }
+                    canvas.drawPath(frame, paint)
+                    canvas.drawCircle(9f * scale, 11f * scale, 2f * scale, paint)
+                    val mountain = android.graphics.Path().apply {
+                        moveTo(5.5f * scale, 18f * scale)
+                        lineTo(11f * scale, 13f * scale)
+                        lineTo(14f * scale, 15.5f * scale)
+                        lineTo(16f * scale, 13.5f * scale)
+                        lineTo(19f * scale, 17f * scale)
+                    }
+                    canvas.drawPath(mountain, paint)
+                }
+                canvas.restore()
+            }
+        }.apply {
+            background = iconBackground
+            contentDescription = if (iconType == "notifications") "Notifications icon" else "Photos and files icon"
+        }
+        row.addView(iconView, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            rightMargin = dp(12)
+        })
+        val copy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        copy.addView(label(title, 14, ink, true))
+        copy.addView(label(description, 12, muted, false).apply {
+            setPadding(0, dp(3), 0, 0)
+        })
+        row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+        return row
+    }
+
+    private fun requestAllFilesAccessFromSystemSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            Environment.isExternalStorageManager() || allFilesAccessRequestStarted) return
+        allFilesAccessRequestStarted = true
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } catch (error: Exception) {
+                toast("Cannot open storage permission settings: ${safeMessage(error)}")
+            }
+        }
+    }
+
+    private fun handleRemoteSessionInvalidation(reason: String) {
+        if (sessionUserId.isBlank() && currentScreen == "login") return
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        try { stopService(Intent(this, BackgroundMessagingService::class.java)) } catch (_: Exception) { }
+        sessionUserId = ""
+        selectedThreadId = ""
+        latestEventId = 0L
+        notificationEvents.clear()
+        currentMessages = JSONArray()
+        messageMemoryCache.clear()
+        io.execute {
+            try { FcaBridgeClient.call("logout") } catch (_: Exception) { }
+            try { SessionVault.clear(this) } catch (_: Exception) { }
+            handler.post {
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    WebStorage.getInstance().deleteAllData()
+                    loginWebView?.let { view ->
+                        view.stopLoading()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.destroy()
+                    }
+                    loginWebView = null
+                    inAppWebView?.let { view ->
+                        view.stopLoading()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.destroy()
+                    }
+                    inAppWebView = null
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+                    showLogin(reason)
+                }
+            }
+        }
+    }
+
+    private fun logout() {
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        stopService(Intent(this, BackgroundMessagingService::class.java))
+        val oldUserId = sessionUserId
+        sessionUserId = ""
+        selectedThreadId = ""
+        latestEventId = 0L
+        notificationEvents.clear()
+        io.execute {
+            try { FcaBridgeClient.call("logout") } catch (_: Exception) { }
+            try { ThreadCache.clear(this, oldUserId) } catch (_: Exception) { }
+            try { MessageCache.clear(this, oldUserId) } catch (_: Exception) { }
+            try { SessionVault.clear(this) } catch (_: Exception) { }
+            handler.post {
+                val cookieManager = CookieManager.getInstance()
+                cookieManager.removeAllCookies {
+                    cookieManager.flush()
+                    WebStorage.getInstance().deleteAllData()
+                    loginWebView?.let { view ->
+                        view.stopLoading()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.clearHistory()
+                        view.clearCache(true)
+                        view.destroy()
+                    }
+                    loginWebView = null
+                    inAppWebView?.let { view ->
+                        view.stopLoading()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.clearHistory()
+                        view.clearCache(true)
+                        view.destroy()
+                    }
+                    inAppWebView = null
+                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+                    showLogin(null)
+                }
+            }
+        }
+    }
+
+    private fun header(title: String, action: String?, onAction: (() -> Unit)? = null): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(14), dp(8))
+            setBackgroundColor(page)
+        }
+        row.addView(label(title, 22, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        if (action != null) {
+            val button = label(action, 25, ink, true).apply { gravity = Gravity.CENTER; background = rounded(surface, 22) }
+            row.addView(button, LinearLayout.LayoutParams(dp(44), dp(42)))
+            button.setOnClickListener { onAction?.invoke() }
+        } else if (sessionUserId.isNotBlank()) {
+            val button = label("⋮", 25, ink, true).apply { gravity = Gravity.CENTER }
+            row.addView(button, LinearLayout.LayoutParams(dp(44), dp(42)))
+            button.setOnClickListener { logout() }
+        }
+        return row
+    }
+
+    private fun sectionTitle(value: String): View =
+        label(value, 18, ink, true).apply {
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+
+    private fun chatRow(
+        name: String,
+        preview: String,
+        unreadCount: Int,
+        timestamp: String,
+        avatarUrl: String,
+        isGroup: Boolean,
+        onClick: () -> Unit,
+        onLongClick: (() -> Unit)? = null
+    ): View {
+        val unread = unreadCount > 0
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(10), dp(7), dp(10))
+            minimumHeight = dp(76)
+            isClickable = true
+            isFocusable = true
+            background = selectableBackground()
+            setOnClickListener {
+                animate().alpha(0.88f).setDuration(70).withEndAction { alpha = 1f; onClick() }.start()
+            }
+            isLongClickable = onLongClick != null
+            setOnLongClickListener {
+                val action = onLongClick
+                if (action == null) false else { action(); true }
+            }
+        }
+        row.addView(avatarView(avatarUrl, name, 56), LinearLayout.LayoutParams(dp(56), dp(56)))
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), 0, dp(7), 0)
+        }
+        val titleLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleLine.addView(label(name, 15, ink, unread).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (timestamp.isNotBlank()) titleLine.addView(label(timestamp, 10, if (unread) blue else muted, unread).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), 0, 0, 0)
+        })
+        textColumn.addView(titleLine)
+        val previewLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        previewLine.addView(label(preview, 13, if (unread) ink else muted, unread).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (unread) {
+            val countText = if (unreadCount > 99) "99+" else unreadCount.toString()
+            previewLine.addView(TextView(this).apply {
+                text = countText
+                textSize = 10f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(Color.WHITE)
+                setPadding(dp(6), dp(3), dp(6), dp(3))
+                background = rounded(blue, 14)
+                minWidth = dp(20)
+            }, LinearLayout.LayoutParams(-2, dp(20)).apply { leftMargin = dp(6) })
+        }
+        textColumn.addView(previewLine.apply { setPadding(0, dp(4), 0, 0) })
+        if (isGroup) textColumn.addView(label("GROUP", 9, muted, true).apply {
+            letterSpacing = 0.06f
+            setPadding(0, dp(3), 0, 0)
+        })
+        row.addView(textColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        return row
+    }
+
+    private fun participantTitle(participants: JSONArray): String {
+        val names = mutableListOf<String>()
+        for (index in 0 until participants.length()) {
+            val participant = participants.optJSONObject(index) ?: continue
+            val name = participant.optString("name")
+            if (name.isNotBlank() && name != "null" && participant.optString("userID") != sessionUserId) names.add(name)
+        }
+        return names.take(3).joinToString(", ").ifBlank { "Messenger conversation" }
+    }
+
+    private fun bottomBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            elevation = dp(12).toFloat()
+            setBackgroundColor(if (themeMode == "LIGHT") Color.WHITE else Color.BLACK)
+            // Explicit full-width layout prevents weighted tabs from collapsing
+            // into content-sized columns on different Android display densities.
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(64)
+            )
+        }
+        val items = listOf("Chats", "People", "Notifications", "Menu")
+        val active = when (currentScreen) {
+            "people" -> 1
+            "notifications" -> 2
+            "settings" -> 3
+            else -> 0
+        }
+        items.forEachIndexed { index, item ->
+            val selected = index == active
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                contentDescription = item
+                minimumWidth = 0
+                setPadding(dp(2), dp(3), dp(2), dp(3))
+                background = selectableBackground()
+                setOnClickListener {
+                    when (item) {
+                        "Chats" -> showChats("INBOX")
+                        "People" -> showPeople()
+                        "Notifications" -> showNotifications()
+                        "Menu" -> showSettings()
+                    }
+                }
+            }
+            col.addView(navigationIcon(index, if (selected) blue else muted),
+                LinearLayout.LayoutParams(dp(26), dp(26)))
+            col.addView(label(item, 10, if (selected) blue else muted, selected).apply {
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                maxLines = 1
+                setSingleLine(true)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(-1, dp(18)))
+            bar.addView(col, LinearLayout.LayoutParams(0, dp(52), 1f))
+        }
+        return bar
+    }
+
+    private fun showPeople() {
+        currentScreen = "people"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("People", "↻") { showPeople() })
+        root.addView(runtimeStatus)
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        list.addView(label("Friends", 18, ink, true).apply { setPadding(0, dp(8), 0, dp(12)) })
+        list.addView(label("Loading your Facebook friends…", 13, muted, false))
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(bottomBar())
+        io.execute {
+            try {
+                val response = FcaBridgeClient.call("friends", JSONObject(), 60000)
+                val friends = response.optJSONArray("friends") ?: JSONArray()
+                handler.post {
+                    list.removeAllViews()
+                    list.addView(label("Friends · " + friends.length(), 18, ink, true).apply { setPadding(0, dp(8), 0, dp(12)) })
+                    for (i in 0 until friends.length()) {
+                        val person = friends.optJSONObject(i) ?: continue
+                        val id = person.optString("userID").ifBlank { person.optString("id") }
+                        val name = person.optString("name").ifBlank { person.optString("fullName").ifBlank { "Facebook user" } }
+                        val photo = person.optString("profilePicture").ifBlank { person.optString("thumbSrc") }
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, dp(8), 0, dp(8))
+                            setOnClickListener {
+                                if (id.isNotBlank()) {
+                                    val known = findThread(id)
+                                    openConversation(known?.optString("threadID")?.takeIf { !it.isNullOrBlank() } ?: id, name)
+                                }
+                            }
+                        }
+                        row.addView(avatarView(photo, name, 44), LinearLayout.LayoutParams(dp(44), dp(44)))
+                        row.addView(label(name + if (id.isNotBlank()) "\\n" + id else "", 14, ink, true).apply { setPadding(dp(12), 0, 0, 0) },
+                            LinearLayout.LayoutParams(0, -2, 1f))
+                        list.addView(row)
+                    }
+                    if (friends.length() == 0) list.addView(label("No friends were found.", 13, muted, false))
+                }
+            } catch (error: Exception) {
+                handler.post { list.removeAllViews(); list.addView(label("Could not load friends: " + safeMessage(error), 13, Color.rgb(190, 55, 55), false)) }
+            }
+        }
+    }
+
+    private fun findThread(id: String): JSONObject? {
+        for (i in 0 until threadItems.length()) {
+            val item = threadItems.optJSONObject(i) ?: continue
+            if (item.optString("threadID") == id) return item
+        }
+        return null
+    }
+
+    private fun showNewMessageDialog() {
+        val query = EditText(this).apply { hint = "Facebook name or numeric user ID" }
+        dialogBuilder().setTitle("New message").setView(query)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Search") { _, _ ->
+                val value = query.text.toString().trim()
+                if (value.isBlank()) return@setPositiveButton
+                io.execute {
+                    try {
+                        val result = FcaBridgeClient.call("resolveUser", JSONObject().put("query", value), 60000)
+                        val users = result.optJSONArray("users") ?: JSONArray()
+                        handler.post {
+                            if (users.length() == 0) { toast("No matching Facebook user found"); return@post }
+                            val ids = mutableListOf<String>()
+                            val names = mutableListOf<String>()
+                            for (i in 0 until users.length()) {
+                                val user = users.optJSONObject(i) ?: continue
+                                val id = user.optString("userID")
+                                if (id.isBlank()) continue
+                                ids.add(id)
+                                names.add(user.optString("name").ifBlank { id })
+                            }
+                            if (ids.isEmpty()) { toast("No usable Facebook user ID returned"); return@post }
+                            dialogBuilder().setTitle("Choose person")
+                                .setItems(names.toTypedArray()) { _, index ->
+                                    val id = ids[index]
+                                    val name = names[index]
+                                    openConversation(id, name)
+                                }.show()
+                        }
+                    } catch (error: Exception) {
+                        handler.post { toast("User search failed: " + safeMessage(error)) }
+                    }
+                }
+            }.show()
+    }
+
+    private fun showNewGroupDialog() {
+        val title = EditText(this).apply { hint = "Group name" }
+        val members = EditText(this).apply { hint = "At least 2 Facebook user IDs, comma separated" }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(title); addView(members)
+        }
+        dialogBuilder().setTitle("Create group chat").setView(layout)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val ids = members.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                if (ids.size < 2) {
+                    toast("Enter at least two member IDs.")
+                    return@setPositiveButton
+                }
+                val payload = JSONObject().put("action", "createGroup")
+                    .put("title", title.text.toString().trim())
+                    .put("userIds", JSONArray(ids))
+                io.execute {
+                    try {
+                        val result = FcaBridgeClient.call("threadAction", payload, 60000)
+                        handler.post {
+                            toast("Group created")
+                            refreshThreads()
+                            val id = result.optString("threadId")
+                            if (id.isNotBlank()) openConversation(id, title.text.toString().ifBlank { "New group" })
+                        }
+                    } catch (error: Exception) {
+                        handler.post { toast("Could not create group: ${safeMessage(error)}") }
+                    }
+                }
+            }.show()
+    }
+
+    private fun showChatHeadRestrictedSettingsGuide() {
+        val prefs = ExternalPreferences.get(this, "omega_chat_heads")
+        val stage = prefs.getInt("permission_guide_stage", 0)
+        if (stage == 1) {
+            dialogBuilder()
+                .setTitle("Chat Heads চালু করার পরের ধাপ")
+                .setMessage("এখন Android-এর অনুমতি দিতে হবে। নিচের বোতাম চাপলে Display over other apps সেটিংস খুলবে। সেখানে OmegA Messenger নির্বাচন করে অনুমতিটি চালু করুন।")
+                .setNegativeButton("পরে করব") { _, _ -> prefs.edit().putInt("permission_guide_stage", 0).apply() }
+                .setOnCancelListener { prefs.edit().putInt("permission_guide_stage", 0).apply() }
+                .setPositiveButton("অনুমতি সেটিংস খুলুন") { _, _ ->
+                    prefs.edit().putInt("permission_guide_stage", 0).putBoolean("permission_pending", true).apply()
+                    openChatHeadOverlaySettings()
+                }
+                .show()
+            return
+        }
+        dialogBuilder()
+            .setTitle("Chat Heads-এর অনুমতি চালু করুন")
+            .setMessage("Android নিরাপত্তার কারণে এই অ্যাপের বিশেষ অনুমতি বন্ধ রাখতে পারে। অনুমতি দিতে:\n\n১. App Info খুলুন।\n২. উপরের ডান পাশের ⋮ মেনু চাপুন।\n৩. Allow restricted settings নির্বাচন করুন।\n৪. অনুমতি চালু করে OmegA Messenger-এ ফিরে আসুন।\n\nএরপর আবার Chat Heads চালু করুন।")
+            .setNegativeButton("বাতিল", null)
+            .setPositiveButton("App Info খুলুন") { _, _ ->
+                prefs.edit().putInt("permission_guide_stage", 1).apply()
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    prefs.edit().putInt("permission_guide_stage", 0).apply()
+                    toast("Could not open App Info. Open OmegA Messenger App Info from your phone Settings.")
+                }
+            }
+            .show()
+    }
+
+    private fun openChatHeadOverlaySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            ExternalPreferences.get(this, "omega_chat_heads").edit().putBoolean("permission_pending", false).apply()
+            toast("Could not open permission settings. Enable Display over other apps from your phone Settings.")
+        }
+    }
+
+    private fun startChatHead(threadId: String, title: String, avatarUrl: String = "") {
+        if (threadId.isBlank()) return
+        val prefs = ExternalPreferences.get(this, "omega_chat_heads")
+        if (!prefs.getBoolean("enabled", false)) { toast("Enable Chat Heads in Menu first."); return }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean("enabled", false)
+                .putString("pending_thread_id", threadId).putString("pending_thread_name", title)
+                .putString("pending_thread_avatar", avatarUrl).apply()
+            showChatHeadRestrictedSettingsGuide()
+            return
+        }
+        try {
+            startService(Intent(this, ChatHeadService::class.java).setAction(ChatHeadService.ACTION_SHOW)
+                .putExtra(ChatHeadService.EXTRA_THREAD_ID, threadId).putExtra(ChatHeadService.EXTRA_THREAD_NAME, title)
+                .putExtra(ChatHeadService.EXTRA_AVATAR_URL, avatarUrl))
+        } catch (error: Exception) { toast("Could not open Chat Head: " + safeMessage(error)) }
+    }
+
+    private fun showConversationListMenu(thread: JSONObject) {
+        val threadId = thread.optString("threadID")
+        if (threadId.isBlank() || threadId == "null") return
+        val title = thread.optString("name").takeIf { it.isNotBlank() && it != "null" }
+            ?: participantTitle(thread.optJSONArray("participants") ?: JSONArray())
+        val archived = currentFolder == "ARCHIVED"
+        val options: List<Triple<String, String, () -> Unit>> = listOf(
+            Triple("✉", "Open conversation", { openConversation(threadId, title) }),
+            Triple("◉", "Open Chat Head", {
+                val participants = thread.optJSONArray("participants") ?: JSONArray()
+                val avatar = thread.optString("imageSrc").takeIf { it.startsWith("http") } ?: participantAvatar(participants)
+                startChatHead(threadId, title, avatar)
+            }),
+            Triple("ⓘ", "Conversation details", { showConversationInfo(thread) }),
+            Triple("◷", "Mute notifications", { showThreadMuteDialog(threadId) }),
+            Triple("▣", if (archived) "Unarchive conversation" else "Archive conversation", {
+                runThreadActionFor(threadId, "archive", JSONObject().put("enabled", !archived))
+            }),
+            Triple("▤", "Delete conversation", {
+                dialogBuilder().setMessage("Delete this conversation from your inbox?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ ->
+                        runThreadActionFor(threadId, "delete", JSONObject(), returnToChats = true)
+                    }.show()
+            })
+        )
+        showMessengerSheet(title, options)
+    }
+
+    private fun showThreadMuteDialog(threadId: String) {
+        val labels = arrayOf("1 hour", "8 hours", "24 hours", "Until I turn it back on")
+        val seconds = intArrayOf(3600, 28800, 86400, 31536000)
+        dialogBuilder().setTitle("Mute notifications")
+            .setItems(labels) { _, index ->
+                runThreadActionFor(threadId, "mute", JSONObject().put("seconds", seconds[index]))
+            }.show()
+    }
+
+    private fun showConversationMenu(thread: JSONObject?) {
+        if (thread == null) return
+        val options: List<Triple<String, String, () -> Unit>> = listOf(
+            Triple("♙", "View members & details", { showConversationInfo(thread) }),
+            Triple("✎", "Rename group", { inputDialog("Rename group", thread.optString("name"), "Save") { value -> runThreadAction("rename", JSONObject().put("title", value)) } }),
+            Triple("☺", "Change chat emoji", { inputDialog("Chat emoji", "❤️", "Apply") { value -> runThreadAction("emoji", JSONObject().put("emoji", value)) } }),
+            Triple("◉", "Change chat color", { showThreadColorDialog() }),
+            Triple("◷", "Mute notifications", { showMuteDialog() }),
+            Triple("▣", if (currentFolder == "ARCHIVED") "Unarchive conversation" else "Archive conversation", { runThreadAction("archive", JSONObject().put("enabled", currentFolder != "ARCHIVED")) }),
+            Triple("☷", "Create poll", { showPollDialog() }),
+            Triple("＋", "Add members", { inputDialog("Member Facebook IDs (comma separated)", "", "Add") { value ->
+                val ids = value.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                runThreadAction("addMembers", JSONObject().put("userIds", JSONArray(ids)))
+            } }),
+            Triple("✦", "Change member nickname", { showNicknameDialog(thread) }),
+            Triple("♙", "Make/remove admin", { showAdminDialog(thread) }),
+            Triple("−", "Remove member", { showRemoveMemberDialog(thread) }),
+            Triple("▤", "Delete conversation", {
+                dialogBuilder().setMessage("Delete this conversation from your inbox?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ -> runThreadAction("delete", JSONObject(), returnToChats = true) }.show()
+            })
+        )
+        showMessengerSheet("Conversation", options)
+    }
+
+    private fun showConversationInfo(thread: JSONObject?) {
+        if (thread == null) return
+        val participants = thread.optJSONArray("participants") ?: JSONArray()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        content.addView(label("Conversation ID: ${thread.optString("threadID")}", 11, muted, false))
+        content.addView(label("${participants.length()} members · Tap a person to open their inbox", 13, muted, false).apply {
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        val memberScroll = ScrollView(this)
+        val memberList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (i in 0 until participants.length()) {
+            val person = participants.optJSONObject(i) ?: continue
+            val userId = person.optString("userID").takeIf { it.isNotBlank() && it != "null" } ?: continue
+            val name = person.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: "Facebook user"
+            val photoUrl = person.optString("profilePicture").takeIf { it.startsWith("http") }
+                ?: person.optString("thumbSrc").takeIf { it.startsWith("http") }.orEmpty()
+            val memberRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                isClickable = true
+                isFocusable = true
+                background = selectableBackground()
+            }
+            memberRow.addView(avatarView(photoUrl, name, 42), LinearLayout.LayoutParams(dp(42), dp(42)))
+            memberRow.addView(label(name, 15, ink, true).apply {
+                setPadding(dp(12), 0, 0, 0)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            memberRow.addView(label("Message", 12, blue, true))
+            memberRow.setOnClickListener { openConversation(userId, name) }
+            memberList.addView(memberRow)
+        }
+        memberScroll.addView(memberList)
+        content.addView(memberScroll, LinearLayout.LayoutParams(-1, dp(420)))
+        dialogBuilder().setTitle(thread.optString("name", "Group members"))
+            .setView(content).setPositiveButton("Close", null).show()
+    }
+
+    private fun inputDialog(title: String, hint: String, positive: String, onValue: (String) -> Unit) {
+        val input = EditText(this).apply { setText(hint); setSelection(text.length) }
+        dialogBuilder().setTitle(title).setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(positive) { _, _ -> onValue(input.text.toString().trim()) }.show()
+    }
+
+    private fun showThreadColorDialog() {
+        // IDs are taken from this FCA build's THREAD_COLORS map.
+        val colors = arrayOf("Messenger Blue", "Viking", "Golden Poppy", "Radical Red", "Shocking", "Free Speech Green", "Pumpkin", "Light Coral", "Medium Slate Blue", "Deep Sky Blue", "Brilliant Rose")
+        val ids = arrayOf("196241301102133", "1928399724138152", "174636906462322", "2129984390566328", "2058653964378557", "2136751179887052", "175615189761153", "980963458735625", "234137870477637", "2442142322678320", "169463077092846")
+        dialogBuilder().setTitle("Chat color")
+            .setItems(colors) { _, index ->
+                runThreadAction("color", JSONObject().put("color", ids[index]))
+            }.show()
+    }
+
+    private fun showMuteDialog() {
+        val labels = arrayOf("1 hour", "8 hours", "24 hours", "Until I turn it back on")
+        val seconds = intArrayOf(3600, 28800, 86400, 31536000)
+        dialogBuilder().setTitle("Mute notifications")
+            .setItems(labels) { _, index ->
+                runThreadAction("mute", JSONObject().put("seconds", seconds[index]))
+            }.show()
+    }
+
+    private fun showPollDialog() {
+        val question = EditText(this).apply { hint = "Ask a question" }
+        val first = EditText(this).apply { hint = "Option 1" }
+        val second = EditText(this).apply { hint = "Option 2" }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(question); addView(first); addView(second)
+        }
+        dialogBuilder().setTitle("Create poll").setView(layout)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val q = question.text.toString().trim()
+                val a = first.text.toString().trim()
+                val b = second.text.toString().trim()
+                if (q.isNotBlank() && a.isNotBlank() && b.isNotBlank()) {
+                    runThreadAction("poll", JSONObject().put("question", q).put("options", JSONArray(listOf(a, b))))
+                }
+            }.show()
+    }
+
+    private fun showNicknameDialog(thread: JSONObject) {
+        val members = thread.optJSONArray("participants") ?: JSONArray()
+        val ids = mutableListOf<String>()
+        val names = mutableListOf<String>()
+        for (i in 0 until members.length()) {
+            val member = members.optJSONObject(i) ?: continue
+            val id = member.optString("userID")
+            if (id.isNotBlank() && id != sessionUserId) {
+                ids.add(id); names.add(member.optString("name").ifBlank { id })
+            }
+        }
+        if (ids.isEmpty()) return
+        dialogBuilder().setTitle("Choose member").setItems(names.toTypedArray()) { _, index ->
+            inputDialog("Set nickname", names[index], "Save") { nickname ->
+                runThreadAction("nickname", JSONObject().put("userId", ids[index]).put("nickname", nickname))
+            }
+        }.show()
+    }
+
+    private fun showAdminDialog(thread: JSONObject) {
+        val members = thread.optJSONArray("participants") ?: JSONArray()
+        val ids = mutableListOf<String>()
+        val names = mutableListOf<String>()
+        for (i in 0 until members.length()) {
+            val member = members.optJSONObject(i) ?: continue
+            val id = member.optString("userID")
+            if (id.isNotBlank() && id != sessionUserId) {
+                ids.add(id); names.add(member.optString("name").ifBlank { id })
+            }
+        }
+        if (ids.isEmpty()) return
+        dialogBuilder().setTitle("Choose member")
+            .setItems(names.toTypedArray()) { _, index ->
+                val choices = arrayOf("Make admin", "Remove admin")
+                dialogBuilder().setItems(choices) { _, action ->
+                    runThreadAction("admin", JSONObject().put("userId", ids[index]).put("enabled", action == 0))
+                }.show()
+            }.show()
+    }
+
+    private fun showRemoveMemberDialog(thread: JSONObject) {
+        val members = thread.optJSONArray("participants") ?: JSONArray()
+        val ids = mutableListOf<String>()
+        val names = mutableListOf<String>()
+        for (i in 0 until members.length()) {
+            val member = members.optJSONObject(i) ?: continue
+            val id = member.optString("userID")
+            if (id.isNotBlank() && id != sessionUserId) {
+                ids.add(id); names.add(member.optString("name").ifBlank { id })
+            }
+        }
+        if (ids.isEmpty()) return
+        dialogBuilder().setTitle("Remove member")
+            .setItems(names.toTypedArray()) { _, index ->
+                dialogBuilder().setMessage("Remove ${names[index]} from this group?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove") { _, _ ->
+                        runThreadAction("removeMember", JSONObject().put("userId", ids[index]))
+                    }.show()
+            }.show()
+    }
+
+    private fun runThreadAction(action: String, extra: JSONObject = JSONObject(), returnToChats: Boolean = false) {
+        runThreadActionFor(selectedThreadId, action, extra, returnToChats)
+    }
+
+    private fun runThreadActionFor(
+        threadId: String,
+        action: String,
+        extra: JSONObject = JSONObject(),
+        returnToChats: Boolean = false
+    ) {
+        if (threadId.isBlank()) return
+        val payload = JSONObject().put("action", action).put("threadId", threadId)
+        val keys = extra.keys()
+        while (keys.hasNext()) { val key = keys.next(); payload.put(key, extra.opt(key)) }
+        io.execute {
+            try {
+                FcaBridgeClient.call("threadAction", payload, 60000)
+                handler.post {
+                    toast("Conversation updated")
+                    if (returnToChats) showChats()
+                    else {
+                        refreshThreads()
+                        if (currentScreen == "conversation" && selectedThreadId == threadId) {
+                            openConversation(threadId, selectedThreadName)
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                handler.post { toast("Conversation action failed: ${safeMessage(error)}") }
+            }
+        }
+    }
+
+    private fun showNotifications() {
+        currentScreen = "notifications"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("Notifications", "↻") { showNotifications() })
+        root.addView(runtimeStatus)
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        if (notificationEvents.isEmpty()) {
+            list.addView(label("No recent activity. New messages will appear here while connected.", 14, muted, false).apply { setPadding(0, dp(18), 0, dp(18)) })
+        } else {
+            list.addView(label("Recent activity", 18, ink, true).apply { setPadding(0, dp(8), 0, dp(12)) })
+            notificationEvents.forEach { item ->
+                val event = item.optJSONObject("event") ?: item
+                val threadId = event.optString("threadID")
+                val sender = event.optString("senderName").ifBlank { event.optString("senderID").ifBlank { "Messenger" } }
+                val eventType = event.optString("type").lowercase()
+                val body = event.optString("body").takeIf { it.isNotBlank() && it != "null" }
+                    ?: if (eventType == "event" || event.has("logMessageType")) systemEventText(event)
+                    else when {
+                        eventType.contains("unsend") || eventType.contains("message_deleted") -> "Message unsent"
+                        eventType.contains("reaction") -> "Reacted to a message"
+                        eventType.contains("reply") -> "Replied to a message"
+                        eventType == "error" -> event.optString("message", "Realtime error")
+                        else -> "New message activity"
+                    }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                    isClickable = threadId.isNotBlank()
+                    isFocusable = true
+                    background = selectableBackground()
+                    setOnClickListener {
+                        if (threadId.isNotBlank()) {
+                            val thread = findThread(threadId)
+                            openConversation(threadId, thread?.optString("name")?.takeIf { !it.isNullOrBlank() } ?: sender)
+                        }
+                    }
+                }
+                row.addView(label(sender, 14, ink, true))
+                row.addView(label(body, 13, muted, false).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
+                list.addView(row)
+                list.addView(View(this).apply { setBackgroundColor(separator) }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(bottomBar())
+    }
+    private fun updateSystemBarAppearance() {
+        var flags = 0
+        if (themeMode == "LIGHT" && Build.VERSION.SDK_INT >= 23) {
+            flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        if (themeMode == "LIGHT" && Build.VERSION.SDK_INT >= 26) {
+            flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        window.decorView.systemUiVisibility = flags
+    }
+
+    private fun applyTheme(mode: String, persist: Boolean = true) {
+        themeMode = if (mode.equals("LIGHT", true)) "LIGHT" else "DARK"
+        if (themeMode == "LIGHT") {
+            ink = Color.rgb(20, 25, 34)
+            muted = Color.rgb(105, 112, 124)
+            blue = Color.rgb(0, 132, 255)
+            page = Color.rgb(247, 248, 250)
+            surface = Color.rgb(235, 238, 243)
+            separator = Color.rgb(220, 224, 230)
+        } else {
+            ink = Color.rgb(245, 245, 245)
+            muted = Color.rgb(170, 170, 175)
+            blue = Color.rgb(0, 132, 255)
+            page = Color.BLACK
+            surface = Color.rgb(28, 28, 30)
+            separator = Color.rgb(42, 42, 45)
+        }
+        if (persist) ExternalPreferences.get(this@MainActivity, "omega_ui").edit().putString("theme", themeMode).apply()
+        window.statusBarColor = page
+        window.navigationBarColor = page
+        updateSystemBarAppearance()
+        if (::root.isInitialized) root.setBackgroundColor(page)
+    }
+
+    private fun showInAppBrowser(url: String, title: String) {
+        if (url.isNotBlank() && !url.startsWith("https://")) {
+            toast("Only secure HTTPS pages can be opened in the in-app browser.")
+            return
+        }
+        currentScreen = "in-app-browser"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header(title, "‹") {
+            val originId = browserOriginConversationId
+            val originName = browserOriginConversationName
+            browserOriginConversationId = ""
+            browserOriginConversationName = ""
+            if (originId.isNotBlank()) openConversation(originId, originName.ifBlank { "Conversation" })
+            else showSettings()
+        })
+        val browserActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        val browser = inAppWebView ?: WebView(this).also { inAppWebView = it }
+        (browser.parent as? ViewGroup)?.removeView(browser)
+        CookieManager.getInstance().setAcceptCookie(true)
+        browser.settings.javaScriptEnabled = true
+        browser.settings.domStorageEnabled = true
+        browser.settings.loadsImagesAutomatically = true
+        browser.settings.allowFileAccess = false
+        browser.settings.allowContentAccess = false
+        browser.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progress.max = 100
+        browser.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress.progress = newProgress
+                progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+        }
+        browser.webViewClient = object : WebViewClient() {
+            private fun openInbox(uri: Uri): Boolean {
+                val pathMatch = Regex("^/(?:messages/t|messenger/t|t)/([0-9]+)").find(uri.path.orEmpty())
+                val id = pathMatch?.groupValues?.get(1)
+                    ?: uri.getQueryParameter("ids")?.split(",")?.firstOrNull()
+                    ?: uri.getQueryParameter("to")
+                    ?: if (uri.scheme.equals("fb-messenger", true)) uri.path.orEmpty().trim('/').takeIf { it.matches(Regex("^\\d+$")) } else null
+                if (id.isNullOrBlank() || !id.matches(Regex("^\\d+$"))) return false
+                returnBrowserToConversation(id)
+                return true
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                val uri = request.url
+                if (openInbox(uri)) return true
+                return uri.scheme != "https"
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                val uri = Uri.parse(url)
+                if (openInbox(uri)) return true
+                return uri.scheme != "https"
+            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                val uri = Uri.parse(url)
+                if (uri.path.orEmpty().matches(Regex("^/(?:messages/t|messenger/t)/[0-9]+/?$")) && currentScreen == "in-app-browser") {
+                    val id = uri.lastPathSegment.orEmpty()
+                    if (id.isNotBlank()) returnBrowserToConversation(id)
+                }
+            }
+        }
+        fun browserButton(text: String, action: () -> Unit) {
+            val button = actionButton(text)
+            browserActions.addView(button, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            })
+            button.setOnClickListener { action() }
+        }
+        browserButton("Back") { if (browser.canGoBack()) browser.goBack() }
+        browserButton("Forward") { if (browser.canGoForward()) browser.goForward() }
+        browserButton("Reload") { browser.reload() }
+        browserButton("Copy Link") {
+            val currentUrl = browser.url.orEmpty()
+            if (currentUrl.startsWith("https://")) {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Facebook page link", currentUrl))
+                toast("Page link copied")
+            } else toast("No secure page link to copy")
+        }
+        browserButton("Open in Browser") {
+            val currentUrl = browser.url.orEmpty()
+            if (currentUrl.startsWith("https://")) openExternalInChrome(currentUrl)
+            else toast("No secure page link to open")
+        }
+        root.addView(browserActions)
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
+        root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (url.isNotBlank() && browser.url != url) browser.loadUrl(url)
+    }
+
+    private fun returnBrowserToConversation(threadId: String) {
+        if (threadId.isBlank()) return
+        returnToBrowserAfterConversation = true
+        val thread = findThread(threadId)
+        openConversation(threadId, thread?.optString("name")?.takeIf { it.isNotBlank() && it != "null" } ?: "Facebook user")
+    }
+
+    private fun copyContactLink(title: String, url: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("$title link", url))
+    }
+
+    private fun openFacebookProfileInApp(userId: String) {
+        if (!userId.matches(Regex("^\\d+$"))) { toast("Invalid Facebook profile ID"); return }
+        if (currentScreen == "conversation") {
+            browserOriginConversationId = selectedThreadId
+            browserOriginConversationName = selectedThreadName
+        } else {
+            browserOriginConversationId = ""
+            browserOriginConversationName = ""
+        }
+        showInAppBrowser("https://www.facebook.com/profile.php?id=$userId", "Facebook Profile")
+    }
+
+    private fun openFacebookProfile(userId: String) {
+        if (!userId.matches(Regex("^\\d+$"))) { toast("Invalid Facebook profile ID"); return }
+        val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("fb://profile/$userId")).setPackage("com.facebook.katana")
+        try { startActivity(appIntent) }
+        catch (_: Exception) { openExternalInChrome("https://www.facebook.com/profile.php?id=$userId") }
+    }
+
+    private fun openExternalInChrome(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.android.chrome")
+        try { startActivity(intent) }
+        catch (_: Exception) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            catch (_: Exception) { toast("Cannot open this link.") }
+        }
+    }
+
+    private fun showSettings() {
+        currentScreen = "settings"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("Menu", "‹") { showChats() })
+        root.addView(runtimeStatus)
+
+        val settingsScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val settingsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(16))
+        }
+        settingsScroll.addView(settingsContent)
+        root.addView(settingsScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        settingsContent.addView(label("Account", 18, ink, true).apply { setPadding(dp(18), dp(18), dp(18), dp(6)) })
+        settingsContent.addView(label("Facebook ID: $sessionUserId", 14, muted, false).apply {
+            setPadding(dp(18), dp(4), dp(18), dp(18))
+        })
+        settingsContent.addView(label("Session cookies are encrypted with Android Keystore. Passwords are not saved.", 13, muted, false).apply {
+            setPadding(dp(18), dp(4), dp(18), dp(18))
+        })
+        settingsContent.addView(label("End-to-end encryption is not yet integrated into this Android build.", 13, muted, false).apply {
+            setPadding(dp(18), dp(4), dp(18), dp(18))
+        })
+        settingsContent.addView(label("Diagnostics", 18, ink, true).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        })
+        val logsButton = actionButton("Open Debug Logs")
+        settingsContent.addView(logsButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(18), dp(2), dp(18), dp(14))
+        })
+        logsButton.setOnClickListener { showDebugLogs() }
+        settingsContent.addView(label("Storage Access", 18, ink, true).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        })
+        allFilesAccessButton = actionButton(if (Environment.isExternalStorageManager()) "All Files Access: Granted" else "Grant All Files Access")
+        settingsContent.addView(allFilesAccessButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(18), dp(2), dp(18), dp(4))
+        })
+        allFilesAccessButton?.setOnClickListener {
+            if (Environment.isExternalStorageManager()) {
+                toast("All Files Access is already enabled.")
+            } else {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                    catch (error: Exception) { toast("Cannot open storage permission settings: ${safeMessage(error)}") }
+                }
+            }
+        }
+        settingsContent.addView(label("Android will ask you to allow this special access in system Settings. App-specific OmegA data works without it; full access is provided only after you enable it.", 12, muted, false).apply {
+            setPadding(dp(18), dp(0), dp(18), dp(10))
+        })
+        settingsContent.addView(label("Chat Heads", 18, ink, true).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(6))
+        })
+        val chatHeadPrefs = ExternalPreferences.get(this, "omega_chat_heads")
+        val chatHeadRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(4), dp(18), dp(4))
+        }
+        chatHeadRow.addView(label("Floating Chat Heads", 14, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val chatHeadsSwitch = android.widget.Switch(this).apply {
+            isChecked = chatHeadPrefs.getBoolean("enabled", false)
+            textOn = "ON"
+            textOff = "OFF"
+            showText = true
+            setOnCheckedChangeListener { _, checked ->
+                if (!checked) {
+                    chatHeadPrefs.edit().putBoolean("enabled", false).putBoolean("permission_pending", false).apply()
+                    stopService(Intent(this@MainActivity, ChatHeadService::class.java))
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this@MainActivity)) {
+                    chatHeadPrefs.edit().putBoolean("enabled", false).apply()
+                    isChecked = false
+                    showChatHeadRestrictedSettingsGuide()
+                } else {
+                    chatHeadPrefs.edit().putBoolean("enabled", true).apply()
+                }
+            }
+        }
+        chatHeadRow.addView(chatHeadsSwitch, LinearLayout.LayoutParams(-2, dp(48)))
+        settingsContent.addView(chatHeadRow, LinearLayout.LayoutParams(-1, dp(54)))
+        settingsContent.addView(label("Off by default. Turn it on and grant Android Display over other apps permission. Long-press a conversation and choose Open Chat Head to show its bubble.", 12, muted, false).apply {
+            setPadding(dp(18), 0, dp(18), dp(8))
+        })
+        settingsContent.addView(label("Appearance", 18, ink, true).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        })
+        val themeChoices = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14), dp(2), dp(14), dp(10))
+        }
+        listOf("LIGHT" to "Light", "DARK" to "Dark").forEach { (mode, title) ->
+            val choice = Button(this).apply {
+                text = title
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = rounded(if (themeMode == mode) blue else surface, 22)
+                setOnClickListener {
+                    applyTheme(mode)
+                    showSettings()
+                }
+            }
+            themeChoices.addView(choice, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                setMargins(dp(4), 0, dp(4), 0)
+            })
+        }
+        settingsContent.addView(themeChoices)
+        settingsContent.addView(label("App Updates", 18, ink, true).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        })
+        val updatePrefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val installBeta = updatePrefs.getString("channel", "stable") == "beta"
+        val updateButton = actionButton(if (getSavedMessengerDownload() != null) "Downloading" else "Check for Updates")
+        updateSettingsButton = updateButton
+        settingsContent.addView(updateButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(18), dp(2), dp(18), dp(2))
+        })
+        updateButton.setOnClickListener {
+            if (getSavedMessengerDownload() != null) showSavedMessengerDownload()
+            else checkForMessengerUpdate(updateButton)
+        }
+        val betaOption = android.widget.CheckBox(this).apply {
+            text = "Install Beta Version"
+            isChecked = installBeta
+            textSize = 12f
+            setTextColor(ink)
+            buttonTintList = android.content.res.ColorStateList.valueOf(blue)
+            setPadding(0, 0, 0, 0)
+            minHeight = 0
+            setOnCheckedChangeListener { _, checked ->
+                updatePrefs.edit().putString("channel", if (checked) "beta" else "stable").apply()
+                showSettings()
+            }
+        }
+        settingsContent.addView(betaOption, LinearLayout.LayoutParams(-2, dp(34)).apply {
+            gravity = Gravity.START
+            setMargins(dp(18), 0, dp(18), dp(2))
+        })
+        if (installBeta) {
+            settingsContent.addView(label(
+                "Beta is a preview build. The first time you open an installed Beta version, enter the one-time password from Developer Contact.",
+                12, muted, false
+            ).apply { setPadding(dp(18), 0, dp(18), dp(10)) })
+        }
+        settingsContent.addView(label("Channel: ${if (installBeta) "Beta" else "Stable"} · Stable is the default update channel.", 12, muted, false).apply {
+            setPadding(dp(18), dp(0), dp(18), dp(12))
+        })
+        settingsContent.addView(label("Facebook", 18, ink, true).apply {
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        })
+        val facebookSettings = actionButton("Open Facebook Settings")
+        settingsContent.addView(facebookSettings, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(18), dp(2), dp(18), dp(8))
+        })
+        facebookSettings.setOnClickListener {
+            showInAppBrowser("https://www.facebook.com/settings/", "Facebook Settings")
+        }
+        val logoutButton = actionButton("Log out")
+        settingsContent.addView(logoutButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(18), dp(12), dp(18), dp(8))
+        })
+        logoutButton.setOnClickListener { logout() }
+
+        // Secondary, compact developer contacts stay separate from primary settings.
+        val developerContacts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(8))
+            background = rounded(surface, 12)
+        }
+        developerContacts.addView(label("CONTACT DEVELOPER", 10, muted, true).apply {
+            setPadding(dp(3), 0, 0, dp(5))
+        })
+        val developerContactRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        developerContactRow.addView(contactButton("f", "Facebook", Color.rgb(24, 119, 242),
+            "https://www.facebook.com/61561645647195"))
+        developerContactRow.addView(contactButton("➤", "Telegram", Color.rgb(34, 158, 217),
+            "https://t.me/dark_shades1"))
+        developerContacts.addView(developerContactRow, LinearLayout.LayoutParams(-1, dp(36)))
+        developerContacts.addView(label("Md SalmaN (NirZon)", 10, muted, false).apply {
+            setPadding(dp(3), dp(5), 0, 0)
+        })
+        settingsContent.addView(developerContacts, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(18), dp(8), dp(18), dp(8))
+        })
+        root.addView(bottomBar())
+    }
+
+    private fun checkForMessengerUpdate(button: Button) {
+        val channel = ExternalPreferences.get(this@MainActivity, "omega_updates")
+            .getString("channel", "stable")?.lowercase(java.util.Locale.ROOT)
+            ?.takeIf { it == "beta" } ?: "stable"
+        AppDebugLog.record("INFO", "UPDATES", "Manual $channel update check started")
+        button.isEnabled = false
+        button.text = "Checking…"
+        io.execute {
+            try {
+                val release = MessengerUpdates.latest(channel)
+                val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                val installed = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode
+                    else {
+                        @Suppress("DEPRECATION")
+                        packageInfo.versionCode.toLong()
+                    }
+                val installedName = packageInfo.versionName.orEmpty()
+                handler.post {
+                    button.isEnabled = true
+                    refreshUpdateSettingsButton()
+                    if (release.versionCode <= installed && release.versionName == installedName) {
+                        AppDebugLog.record("INFO", "UPDATES", "Manual $channel check: installed release matches selected channel (version=$installedName, code=$installed)")
+                        toast("You're using the latest ${channel} version.")
+                    } else if (release.versionCode <= installed) {
+                        AppDebugLog.record("WARN", "UPDATES", "Manual $channel channel switch unavailable: target=${release.versionName} code=${release.versionCode}, installed=$installedName code=$installed")
+                        dialogBuilder().setTitle("Newer ${channel.replaceFirstChar { it.uppercase() }} release required")
+                            .setMessage(
+                                "The latest ${channel} release (${release.versionName}) is older than the installed package ($installedName). Android blocks installing an older version over a newer one. Once a newer ${channel} build is published, you can switch channels here without uninstalling or losing app data."
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else {
+                        AppDebugLog.record("INFO", "UPDATES", "Manual $channel check found version ${release.versionName}")
+                        showMessengerUpdateDialog(release, channel)
+                    }
+                }
+            } catch (error: Exception) {
+                AppDebugLog.record("ERROR", "UPDATES", "Manual $channel check failed: ${safeMessage(error)}")
+                handler.post {
+                    button.isEnabled = true
+                    refreshUpdateSettingsButton()
+                    toast("Update check temporarily unavailable. Try again later.")
+                }
+            }
+        }
+    }
+
+    private fun showMessengerUpdateDialog(release: MessengerRelease, channel: String) {
+        val cleanNotes = release.notes
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .filterNot { it.startsWith("OOMEGA_VERSION_CODE:", true) }
+            .filterNot { it.startsWith("Automated OmegA Messenger", true) }
+            .filterNot { it.equals("Stable", true) || it.equals("Beta", true) }
+            .joinToString("\n")
+            .ifBlank { "This update includes the latest improvements and fixes." }
+
+        val dialog = android.app.Dialog(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(18))
+            background = rounded(surface, 24)
+        }
+        val topLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = label("OmegA messenger", 17, ink, true)
+        topLine.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val channelBadge = TextView(this).apply {
+            text = channel.uppercase(java.util.Locale.ROOT)
+            textSize = 10f
+            letterSpacing = 0.08f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = rounded(if (channel.equals("beta", true)) Color.rgb(122, 92, 220) else Color.rgb(35, 160, 105), 18)
+        }
+        topLine.addView(channelBadge)
+        card.addView(topLine)
+
+        card.addView(label("A new update is ready", 23, ink, true).apply {
+            setPadding(0, dp(18), 0, dp(4))
+        })
+        card.addView(label("Version ${release.versionName}", 14, blue, true))
+        card.addView(label(
+            if (channel.equals("beta", true))
+                "A newer Beta version is available. Beta installation requires a one-time password the first time you open the app. If you don't know it, contact the developer."
+            else "A newer Stable version of OmegA messenger is available. Update to get the latest improvements.",
+            13, muted, false
+        ).apply { setPadding(0, dp(8), 0, dp(18)) })
+
+        val notesPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(page, 16)
+        }
+        notesPanel.addView(label("WHAT'S NEW", 10, muted, true))
+        val noteTagStyles = mapOf(
+            "FEATURE" to (Color.rgb(39, 145, 116) to "FEATURE"),
+            "FIX" to (Color.rgb(210, 92, 83) to "FIX"),
+            "IMPROVEMENT" to (Color.rgb(65, 125, 205) to "IMPROVEMENT"),
+            "UI" to (Color.rgb(135, 100, 205) to "UI"),
+            "SECURITY" to (Color.rgb(190, 125, 45) to "SECURITY"),
+            "PERFORMANCE" to (Color.rgb(35, 145, 155) to "PERFORMANCE"),
+            "IMPORTANT" to (Color.rgb(205, 105, 45) to "IMPORTANT"),
+            "NOTE" to (Color.rgb(105, 120, 140) to "NOTE"),
+            "DEBUG" to (Color.rgb(105, 120, 140) to "DEBUG")
+        )
+        // Parse tags by locating the closing bracket instead of relying on a
+        // whole-line regex. This also tolerates CRLF, BOMs and leading whitespace
+        // in release bodies returned by GitHub.
+        val noteRows = cleanNotes
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .lineSequence()
+            .map { it.trim().removePrefix("\uFEFF").trim() }
+            .filter { it.isNotBlank() }
+            .take(12)
+        noteRows.forEach { line ->
+            val closingBracket = if (line.startsWith("[")) line.indexOf(']') else -1
+            val validTag = closingBracket in 2..24
+            val tag = if (validTag) line.substring(1, closingBracket).trim()
+                .uppercase(java.util.Locale.ROOT) else null
+            val message = if (validTag) line.substring(closingBracket + 1).trim() else line
+            val style = tag?.let { noteTagStyles[it] }
+            if (style != null && message.isNotBlank()) {
+                val noteRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    setPadding(0, dp(7), 0, dp(3))
+                }
+                val tagView = TextView(this).apply {
+                    text = style.second
+                    textSize = 9f
+                    letterSpacing = 0.035f
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(5), dp(8), dp(5))
+                    background = rounded(style.first, 9)
+                }
+                noteRow.addView(tagView, LinearLayout.LayoutParams(-2, -2).apply {
+                    setMargins(0, dp(1), dp(9), 0)
+                })
+                noteRow.addView(label(message, 13, ink, false), LinearLayout.LayoutParams(0, -2, 1f))
+                notesPanel.addView(noteRow)
+            } else {
+                notesPanel.addView(label(line, 13, ink, false).apply {
+                    setPadding(0, dp(7), 0, dp(3))
+                })
+            }
+        }
+        card.addView(notesPanel, LinearLayout.LayoutParams(-1, -2))
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(18), 0, 0)
+        }
+        val later = TextView(this).apply {
+            text = "Later"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            background = rounded(page, 18)
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(18), dp(13), dp(18), dp(13))
+            setOnClickListener { dialog.dismiss() }
+        }
+        actions.addView(later, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(0, 0, dp(9), 0) })
+        val download = TextView(this).apply {
+            text = "Download update  ↓"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            background = rounded(blue, 18)
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(15), dp(13), dp(15), dp(13))
+            setOnClickListener {
+                dialog.dismiss()
+                downloadMessengerUpdate(release)
+            }
+        }
+        actions.addView(download, LinearLayout.LayoutParams(0, dp(48), 1f))
+        card.addView(actions)
+
+        dialog.setContentView(card)
+        dialog.setCancelable(true)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)), -2)
+    }
+
+    private fun clearPendingMessengerDownload() {
+        ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+            .remove("pending_download_id")
+            .remove("pending_download_version")
+            .remove("pending_download_channel")
+            .remove("pending_download_url")
+            .apply()
+    }
+
+    private fun getSavedMessengerDownload(): Pair<MessengerRelease, Long>? {
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val downloadId = prefs.getLong("pending_download_id", -1L)
+        val version = prefs.getString("pending_download_version", "").orEmpty()
+        val channel = prefs.getString("pending_download_channel", "").orEmpty()
+        val url = prefs.getString("pending_download_url", "").orEmpty()
+        if (downloadId <= 0L || version.isBlank() || url.isBlank() || (channel != "stable" && channel != "beta")) {
+            return null
+        }
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val cursor = try {
+            manager.query(android.app.DownloadManager.Query().setFilterById(downloadId))
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        cursor.use {
+            if (!it.moveToFirst()) {
+                clearPendingMessengerDownload()
+                return null
+            }
+            val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+            if (status == android.app.DownloadManager.STATUS_FAILED) {
+                clearPendingMessengerDownload()
+                return null
+            }
+            val active = status == android.app.DownloadManager.STATUS_PENDING ||
+                status == android.app.DownloadManager.STATUS_RUNNING ||
+                status == android.app.DownloadManager.STATUS_PAUSED ||
+                status == android.app.DownloadManager.STATUS_SUCCESSFUL
+            if (!active) {
+                clearPendingMessengerDownload()
+                return null
+            }
+        }
+        return MessengerRelease(version, 0L, "", url, channel, 0L, 0L) to downloadId
+    }
+
+    private fun showSavedMessengerDownload() {
+        val saved = getSavedMessengerDownload()
+        if (saved == null) {
+            refreshUpdateSettingsButton()
+            toast("No active update download.")
+            return
+        }
+        showMessengerDownloadProgress(saved.first, saved.second)
+    }
+
+    private fun refreshUpdateSettingsButton() {
+        updateSettingsButton?.let { button ->
+            button.text = if (getSavedMessengerDownload() != null) "Downloading" else "Check for Updates"
+        }
+    }
+
+    private fun downloadMessengerUpdate(release: MessengerRelease) {
+        try {
+            val downloadId = MessengerUpdates.enqueueDownload(this, release)
+            ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                .putLong("pending_download_id", downloadId)
+                .putString("pending_download_version", release.versionName)
+                .putString("pending_download_channel", release.channel)
+                .putString("pending_download_url", release.apkUrl)
+                .apply()
+            refreshUpdateSettingsButton()
+            showMessengerDownloadProgress(release, downloadId)
+        } catch (error: Exception) {
+            toast("Could not start download: ${safeMessage(error)}")
+        }
+    }
+
+    private fun showMessengerDownloadProgress(release: MessengerRelease, downloadId: Long) {
+        val dialog = android.app.Dialog(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(18))
+            background = rounded(surface, 24)
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(circle("↓", if (themeMode == "LIGHT") Color.rgb(224, 239, 255) else Color.rgb(42, 67, 96), 48, 27).apply {
+            setTextColor(if (themeMode == "LIGHT") Color.rgb(35, 105, 180) else Color.rgb(220, 235, 255))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), 0, 0, 0)
+            addView(label("Downloading OmegA Messenger", 16, ink, true))
+            addView(label("Version ${release.versionName} · ${release.channel.uppercase()}", 12, muted, false).apply {
+                setPadding(0, dp(4), 0, 0)
+            })
+        }
+        top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(top)
+
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 10000
+            progress = 0
+            if (Build.VERSION.SDK_INT >= 21) {
+                progressTintList = android.content.res.ColorStateList.valueOf(blue)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(separator)
+            }
+        }
+        card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply {
+            topMargin = dp(24)
+            bottomMargin = dp(12)
+        })
+        val detail = label("Preparing download…", 12, muted, false)
+        card.addView(detail)
+        val hint = label(
+            if (release.channel == "beta") "Beta requires a one-time password on first launch." else "Your update will be saved in the phone's Downloads folder.",
+            12, muted, false
+        ).apply { setPadding(0, dp(12), 0, dp(18)) }
+        card.addView(hint)
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val hide = actionButton("Hide").apply {
+            setTextColor(ink)
+            background = selectableBackground(rounded(separator, 22), 22)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val cancelDownload = actionButton("Cancel download").apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(190, 55, 55), 22)
+            setOnClickListener {
+                dialogBuilder()
+                    .setTitle("Cancel download?")
+                    .setMessage("The update download will stop and the incomplete APK will be removed.")
+                    .setNegativeButton("Keep downloading", null)
+                    .setPositiveButton("Cancel download") { _, _ ->
+                        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        val removed = manager.remove(downloadId)
+                        clearPendingMessengerDownload()
+                        dialog.dismiss()
+                        refreshUpdateSettingsButton()
+                        if (removed > 0) toast("Update download cancelled.")
+                        else toast("Download is no longer active.")
+                    }
+                    .show()
+            }
+        }
+        actions.addView(hide, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) })
+        actions.addView(cancelDownload, LinearLayout.LayoutParams(0, dp(44), 1.35f).apply { leftMargin = dp(6) })
+        card.addView(actions)
+        dialog.setContentView(card)
+        dialog.setCancelable(false)
+        dialog.setOnDismissListener { refreshUpdateSettingsButton() }
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(420)), -2)
+        monitorMessengerDownload(downloadId, dialog, progress, detail)
+    }
+
+    private fun monitorMessengerDownload(
+        downloadId: Long,
+        dialog: android.app.Dialog,
+        progressBar: ProgressBar,
+        detail: TextView
+    ) {
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val query = android.app.DownloadManager.Query().setFilterById(downloadId)
+        var lastDiagnostic = ""
+        var lastBytes = -1L
+        var lastProgressAt = System.currentTimeMillis()
+        val task = object : Runnable {
+            override fun run() {
+                try {
+                    val cursor = manager.query(query)
+                    if (cursor == null) {
+                        detail.text = "Android download service did not return a status. Reopen Check for Updates to inspect again."
+                        AppDebugLog.record("ERROR", "UPDATES", "DownloadManager query returned null (downloadId=$downloadId)")
+                        return
+                    }
+                    cursor.use {
+                        if (!it.moveToFirst()) {
+                            clearPendingMessengerDownload()
+                            detail.text = "Download record is no longer available. Check for Updates to start again."
+                            AppDebugLog.record("WARN", "UPDATES", "DownloadManager record missing (downloadId=$downloadId)")
+                            return
+                        }
+                        val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                        val reason = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON))
+                        val downloaded = it.getLong(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        val total = it.getLong(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        if (downloaded != lastBytes) {
+                            lastBytes = downloaded
+                            lastProgressAt = System.currentTimeMillis()
+                        }
+                        val statusText = updateDownloadStatus(status, reason)
+                        val progressText = if (total > 0L) {
+                            val percent = (downloaded * 100L / total).toInt().coerceIn(0, 100)
+                            progressBar.progress = ((downloaded * 10000L) / total).toInt().coerceIn(0, 10000)
+                            "${formatUpdateBytes(downloaded)} of ${formatUpdateBytes(total)} · $percent%"
+                        } else "${formatUpdateBytes(downloaded)} downloaded"
+                        val stalled = downloaded == 0L && System.currentTimeMillis() - lastProgressAt >= 45_000L
+                        detail.text = when {
+                            status == android.app.DownloadManager.STATUS_SUCCESSFUL -> "Download complete · $progressText"
+                            status == android.app.DownloadManager.STATUS_FAILED -> "Download failed: $statusText"
+                            stalled -> "$statusText · Still at 0 B for 45 seconds. Check network or retry after cancelling this request."
+                            else -> "$statusText · $progressText"
+                        }
+                        val diagnostic = "DownloadManager status=$status reason=$reason bytes=$downloaded total=$total"
+                        if (diagnostic != lastDiagnostic) {
+                            lastDiagnostic = diagnostic
+                            AppDebugLog.record(
+                                if (status == android.app.DownloadManager.STATUS_FAILED) "ERROR" else "INFO",
+                                "UPDATES",
+                                "$diagnostic ($statusText)"
+                            )
+                            android.util.Log.i("OmegAUpdates", diagnostic)
+                        }
+                        when (status) {
+                            android.app.DownloadManager.STATUS_SUCCESSFUL -> {
+                                clearPendingMessengerDownload()
+                                dialog.dismiss()
+                                refreshUpdateSettingsButton()
+                                installDownloadedMessengerUpdate(downloadId)
+                            }
+                            android.app.DownloadManager.STATUS_FAILED -> {
+                                clearPendingMessengerDownload()
+                                dialog.dismiss()
+                                refreshUpdateSettingsButton()
+                                toast("Update download failed: $statusText")
+                            }
+                            else -> handler.postDelayed(this, 900)
+                        }
+                    }
+                } catch (error: Exception) {
+                    val message = "Could not read download status: ${safeMessage(error)}"
+                    detail.text = message
+                    AppDebugLog.record("ERROR", "UPDATES", "DownloadManager status query failed: ${safeMessage(error)}")
+                    android.util.Log.e("OmegAUpdates", message, error)
+                    handler.postDelayed(this, 2_000)
+                }
+            }
+        }
+        handler.post(task)
+    }
+
+    private fun updateDownloadStatus(status: Int, reason: Int): String {
+        return when (status) {
+            android.app.DownloadManager.STATUS_PENDING -> "Waiting for Android DownloadManager to start"
+            android.app.DownloadManager.STATUS_RUNNING -> "Downloading"
+            android.app.DownloadManager.STATUS_PAUSED -> when (reason) {
+                android.app.DownloadManager.PAUSED_WAITING_TO_RETRY -> "Connection interrupted; Android is waiting to retry"
+                android.app.DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Waiting for an available network"
+                android.app.DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi"
+                android.app.DownloadManager.PAUSED_UNKNOWN -> "Paused by Android (reason unknown)"
+                else -> "Paused by Android (reason $reason)"
+            }
+            android.app.DownloadManager.STATUS_FAILED -> when (reason) {
+                android.app.DownloadManager.ERROR_CANNOT_RESUME -> "Download cannot resume"
+                android.app.DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Download storage device not found"
+                android.app.DownloadManager.ERROR_FILE_ERROR -> "Storage file error"
+                android.app.DownloadManager.ERROR_HTTP_DATA_ERROR -> "Network data error"
+                android.app.DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough free storage"
+                android.app.DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Too many server redirects"
+                android.app.DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Server returned HTTP error code $reason"
+                android.app.DownloadManager.ERROR_UNKNOWN -> "Unknown download error"
+                android.app.DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "Download file already exists"
+                else -> "Android download error (code $reason)"
+            }
+            android.app.DownloadManager.STATUS_SUCCESSFUL -> "Download complete"
+            else -> "Download status unavailable (status=$status, reason=$reason)"
+        }
+    }
+
+    private fun formatUpdateBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return String.format(java.util.Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+    }
+
+    private fun installDownloadedMessengerUpdate(downloadId: Long) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
+                .putLong("install_download_id", downloadId).apply()
+            toast("Allow OmegA Messenger to install updates, then return to the app.")
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")))
+            return
+        }
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val apkUri = manager.getUriForDownloadedFile(downloadId)
+        if (apkUri == null) {
+            toast("Downloaded APK could not be opened.")
+            return
+        }
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(installIntent)
+        } catch (error: Exception) {
+            toast("Could not open Android installer: ${safeMessage(error)}")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val chatPrefs = ExternalPreferences.get(this, "omega_chat_heads")
+        if (chatPrefs.getInt("permission_guide_stage", 0) == 1) {
+            handler.post { if (!isFinishing) showChatHeadRestrictedSettingsGuide() }
+        }
+        if (chatPrefs.getBoolean("permission_pending", false)) {
+            val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+            chatPrefs.edit().putBoolean("permission_pending", false).putBoolean("enabled", granted).apply()
+            val id = chatPrefs.getString("pending_thread_id", "").orEmpty()
+            val name = chatPrefs.getString("pending_thread_name", "").orEmpty()
+            val avatar = chatPrefs.getString("pending_thread_avatar", "").orEmpty()
+            chatPrefs.edit().remove("pending_thread_id").remove("pending_thread_name").remove("pending_thread_avatar").apply()
+            if (granted && id.isNotBlank()) startChatHead(id, name, avatar)
+            if (currentScreen == "settings") showSettings()
+            toast(if (granted) "Chat Heads enabled." else "Display over other apps permission was not granted.")
+        }
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val pending = prefs.getLong("install_download_id", -1L)
+        if (pending >= 0L && (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
+            prefs.edit().remove("install_download_id").apply()
+            handler.post { installDownloadedMessengerUpdate(pending) }
+        }
+        allFilesAccessButton?.text = if (Environment.isExternalStorageManager()) "All Files Access: Granted" else "Grant All Files Access"
+    }
+
+    private fun dialogBuilder(): android.app.AlertDialog.Builder {
+        val style = if (themeMode == "LIGHT") R.style.OmegaDialogLight else R.style.OmegaDialogDark
+        return android.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, style))
+    }
+
+    private fun showDebugLogs() {
+        currentScreen = "debug-logs"
+        root.animate().cancel()
+        root.removeAllViews()
+        root.alpha = 0.94f
+        root.animate().alpha(1f).setDuration(170).start()
+        root.addView(header("Debug Logs", "‹") { showSettings() })
+        root.addView(label("Private on-device diagnostics. Credentials and request payloads are not intentionally recorded.", 12, muted, false).apply {
+            setPadding(dp(18), dp(2), dp(18), dp(10))
+        })
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
+        fun smallAction(title: String, action: () -> Unit): Button {
+            val button = actionButton(title)
+            button.textSize = 12f
+            button.setOnClickListener { action() }
+            actions.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                setMargins(dp(4), 0, dp(4), 0)
+            })
+            return button
+        }
+        val logText = label("", 11, ink, false).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(12), dp(10), dp(12), dp(16))
+        }
+        fun refresh() {
+            val content = AppDebugLog.read(this)
+            logText.text = if (content.isBlank()) "No diagnostic entries yet. Reproduce the issue, then refresh." else content
+        }
+        smallAction("Refresh") { refresh() }
+        smallAction("Copy") {
+            val content = AppDebugLog.read(this)
+            if (content.isBlank()) toast("No logs to copy.")
+            else {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("OmegA Debug Logs", content))
+                toast("Logs copied")
+            }
+        }
+        smallAction("Share") {
+            val content = AppDebugLog.read(this)
+            if (content.isBlank()) toast("No logs to share.")
+            else {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "OmegA Messenger Debug Logs")
+                    putExtra(Intent.EXTRA_TEXT, content)
+                }
+                startActivity(Intent.createChooser(intent, "Share diagnostic logs"))
+            }
+        }
+        val clearButton = actionButton("Clear Logs")
+        clearButton.textSize = 12f
+        clearButton.setOnClickListener {
+            dialogBuilder()
+                .setTitle("Clear diagnostic logs?")
+                .setMessage("This only clears the local debug log. It does not delete messages or account data.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear") { _, _ ->
+                    AppDebugLog.clear(this)
+                    refresh()
+                    toast("Diagnostic logs cleared")
+                }.show()
+        }
+        actions.addView(clearButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            setMargins(dp(4), 0, dp(4), 0)
+        })
+        root.addView(actions)
+        val scroll = ScrollView(this)
+        scroll.addView(logText)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        refresh()
+    }
+
+    private fun contactButton(mark: String, title: String, brandColor: Int, url: String, openInApp: Boolean = false): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(4), 0)
+            background = selectableBackground(rounded(surface, 9), 9)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                copyContactLink(title, url)
+                toast("$title link copied")
+                when {
+                    openInApp -> {
+                        val id = Uri.parse(url).lastPathSegment.orEmpty()
+                        if (id.isNotBlank()) openConversation(id, title) else showInAppBrowser(url, title)
+                    }
+                    title.equals("Facebook", true) -> openFacebookProfile(Uri.parse(url).lastPathSegment.orEmpty())
+                    else -> openExternalInChrome(url)
+                }
+            }
+        }
+        val logo = TextView(this).apply {
+            text = mark
+            textSize = if (mark == "f") 15f else 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(brandColor)
+            }
+            includeFontPadding = false
+            contentDescription = "$title logo"
+        }
+        row.addView(logo, LinearLayout.LayoutParams(dp(21), dp(21)))
+        row.addView(label(title, 10, ink, true).apply {
+            setPadding(dp(4), 0, 0, 0)
+        }, LinearLayout.LayoutParams(-2, -2))
+        row.layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+            setMargins(dp(2), 0, dp(2), 0)
+        }
+        return row
+    }
+
+    private fun avatarView(url: String, name: String, size: Int): FrameLayout {
+        val frame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+            }
+            clipToOutline = true
+        }
+        frame.addView(circle(name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?", blue, size, 19),
+            FrameLayout.LayoutParams(-1, -1))
+        if (url.startsWith("http")) {
+            val image = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+            }
+            frame.addView(image, FrameLayout.LayoutParams(-1, -1))
+            loadImage(url, image)
+        }
+        return frame
+    }
+
+    private fun loadImage(url: String, view: ImageView) {
+        view.tag = url
+        avatarCache.get(url)?.let { cached ->
+            view.setImageBitmap(cached)
+            return
+        }
+        imageIo.execute {
+            try {
+                val diskCached = MediaCache.load(this, url)
+                if (diskCached != null) {
+                    avatarCache.put(url, diskCached)
+                    handler.post { if (view.tag == url) view.setImageBitmap(diskCached) }
+                    return@execute
+                }
+                val connection = URL(url).openConnection()
+                connection.connectTimeout = 10000
+                connection.readTimeout = 15000
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val bitmap = connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+                if (bitmap != null) {
+                    avatarCache.put(url, bitmap)
+                    try { MediaCache.save(this, url, bitmap) }
+                    catch (error: Exception) { android.util.Log.w("OmegAMedia", "Image cache save failed", error) }
+                    handler.post {
+                        if (view.tag == url) view.setImageBitmap(bitmap)
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun participantAvatar(participants: JSONArray): String {
+        for (i in 0 until participants.length()) {
+            val p = participants.optJSONObject(i) ?: continue
+            if (p.optString("userID") != sessionUserId) {
+                val url = p.optString("profilePicture")
+                if (url.startsWith("http")) return url
+            }
+        }
+        return ""
+    }
+
+    private fun openMedia(url: String) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (_: Exception) { toast("Cannot open this attachment.") }
+    }
+
+    private fun formatTimestamp(raw: String): String = try {
+        val value = raw.toLong()
+        val millis = if (value < 1000000000000L) value * 1000 else value
+        java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(millis))
+    } catch (_: Exception) { "" }
+
+    private fun formatConversationTimestamp(raw: String): String {
+        if (raw.isBlank() || raw == "null") return ""
+        formatTimestamp(raw).takeIf { it.isNotBlank() }?.let { return it }
+        return try {
+            val parsed = java.time.Instant.parse(raw).toEpochMilli()
+            val date = java.util.Date(parsed)
+            val now = java.util.Calendar.getInstance()
+            val then = java.util.Calendar.getInstance().apply { time = date }
+            val sameDay = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) &&
+                now.get(java.util.Calendar.DAY_OF_YEAR) == then.get(java.util.Calendar.DAY_OF_YEAR)
+            if (sameDay) java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(date)
+            else java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(date)
+        } catch (_: Exception) { "" }
+    }
+
+    private fun selectableBackground(
+        content: android.graphics.drawable.Drawable? = null,
+        radius: Int = 14
+    ): android.graphics.drawable.Drawable {
+        // Explicit theme-aware ripple remains visible on both light and dark custom surfaces.
+        val rippleColor = if (themeMode == "LIGHT") Color.argb(42, 25, 42, 66)
+            else Color.argb(58, 255, 255, 255)
+        return android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(rippleColor),
+            content,
+            rounded(Color.WHITE, radius)
+        )
+    }
+    private fun premiumIconButton(symbol: String, description: String, size: Int, filled: Boolean): TextView =
+        TextView(this).apply {
+            val light = themeMode == "LIGHT"
+            text = symbol
+            textSize = if (symbol == "+") 26f else 21f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            contentDescription = description
+            isClickable = true
+            isFocusable = true
+            setTextColor(
+                if (filled) Color.WHITE
+                else if (light) Color.rgb(57, 105, 166) else Color.rgb(222, 226, 232)
+            )
+            val base = if (filled) GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                if (light) intArrayOf(Color.rgb(65, 145, 245), Color.rgb(27, 101, 207))
+                else intArrayOf(Color.rgb(62, 66, 73), Color.rgb(31, 34, 39))).apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(1), if (light) Color.rgb(115, 174, 250) else Color.rgb(91, 96, 105))
+                }
+            else GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (light) Color.rgb(241, 246, 253) else Color.rgb(39, 42, 48))
+                setStroke(dp(1), if (light) Color.rgb(218, 229, 245) else Color.rgb(67, 72, 81))
+            }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(
+                    if (light) Color.argb(55, 40, 105, 190) else Color.argb(75, 255, 255, 255)
+                ),
+                base,
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            )
+            elevation = dp(if (filled) 3 else 1).toFloat()
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        }
+
+    private fun premiumActionButton(symbol: String): Button = Button(this).apply {
+        val light = themeMode == "LIGHT"
+        text = symbol
+        textSize = 20f
+        isAllCaps = false
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(
+                if (light) Color.argb(55, 40, 105, 190) else Color.argb(75, 255, 255, 255)
+            ),
+            GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                if (light) intArrayOf(Color.rgb(65, 145, 245), Color.rgb(27, 101, 207))
+                else intArrayOf(Color.rgb(62, 66, 73), Color.rgb(31, 34, 39))).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(1), if (light) Color.rgb(115, 174, 250) else Color.rgb(91, 96, 105))
+            },
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+        )
+        minWidth = dp(48)
+        minimumWidth = dp(48)
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        elevation = dp(3).toFloat()
+        stateListAnimator = null
+        contentDescription = "Send message"
+    }
+
+    private fun actionButton(text: String): Button = Button(this).apply {
+        val light = themeMode == "LIGHT"
+        val isNavControl = text in setOf("‹", "↑", "↓")
+        this.text = text
+        textSize = if (isNavControl) 23f else 14f
+        isAllCaps = false
+        includeFontPadding = false
+        gravity = Gravity.CENTER
+        minHeight = dp(if (isNavControl) 42 else 44)
+        minimumHeight = minHeight
+        minWidth = dp(if (isNavControl) 42 else 64)
+        minimumWidth = minWidth
+        setPadding(dp(if (isNavControl) 8 else 16), 0, dp(if (isNavControl) 8 else 16), 0)
+        val fill = when {
+            light && isNavControl -> intArrayOf(Color.rgb(57, 132, 231), Color.rgb(35, 105, 207))
+            !light && isNavControl -> intArrayOf(Color.rgb(49, 53, 60), Color.rgb(34, 37, 43))
+            light -> intArrayOf(Color.rgb(232, 241, 253), Color.rgb(220, 234, 252))
+            else -> intArrayOf(Color.rgb(39, 43, 50), Color.rgb(31, 35, 41))
+        }
+        val foreground = if (light && isNavControl) Color.WHITE
+            else if (light) Color.rgb(39, 101, 183)
+            else Color.rgb(231, 234, 239)
+        setTextColor(foreground)
+        val shape = GradientDrawable(GradientDrawable.Orientation.TL_BR, fill).apply {
+            cornerRadius = dp(if (isNavControl) 21 else 15).toFloat()
+            setStroke(dp(1), if (light) Color.rgb(197, 216, 242) else Color.rgb(65, 71, 81))
+        }
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(
+                if (light) Color.argb(48, 35, 105, 190) else Color.argb(58, 255, 255, 255)
+            ),
+            shape,
+            GradientDrawable().apply {
+                cornerRadius = dp(if (isNavControl) 21 else 15).toFloat()
+                setColor(Color.WHITE)
+            }
+        )
+        elevation = dp(if (isNavControl) 2 else 1).toFloat()
+        stateListAnimator = null
+    }
+
+    private fun circle(text: String, color: Int, size: Int, textSize: Int): TextView =
+        TextView(this).apply {
+            this.text = text
+            this.textSize = textSize.toFloat()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        }
+
+    private fun label(value: String, size: Int, color: Int, bold: Boolean): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size.toFloat()
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun safeMessage(error: Exception): String =
+        (error.message ?: "Unexpected error").replace(Regex("[\\r\\n]+"), " ").replace(Regex("(?i)FCA"), "messaging service").take(300)
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQUEST_ATTACHMENT = 7201
+        private const val REQUEST_NOTIFICATIONS = 7202
+        private const val NOTIFICATION_CHANNEL = "omega_messenger_messages"
+    }
+}

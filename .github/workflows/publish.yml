@@ -1,0 +1,70 @@
+name: Publish to npm from private repository
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "fix/**"
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run lint
+        run: npm run lint
+
+      - name: Run typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Verify package contents
+        run: npm pack --dry-run
+
+      - name: Verify npm publishing credential
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NPM_TOKEN is missing. Add a granular npm token with publish access as the NPM_TOKEN repository secret."
+            exit 1
+          fi
+
+      - name: Publish package and synchronize dist-tag
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION="$(node -e 'process.stdout.write(require("./package.json").version)')"
+          if [[ "$VERSION" == *-* ]]; then
+            DIST_TAG="beta"
+          else
+            DIST_TAG="latest"
+          fi
+
+          if npm view "@nirzon-islam/omega-fca@$VERSION" version >/dev/null 2>&1; then
+            echo "Version $VERSION is already published; synchronizing $DIST_TAG dist-tag."
+          else
+            npm publish --tag "$DIST_TAG" --access public
+          fi
+
+          npm dist-tag add "@nirzon-islam/omega-fca@$VERSION" "$DIST_TAG"
