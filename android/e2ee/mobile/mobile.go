@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
-	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/whatsmeow/types"
 
 	"github.com/octopusworldpro-web/omega-messenger-e2ee/bridge"
