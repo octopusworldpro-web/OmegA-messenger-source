@@ -1,16 +1,16 @@
 # OmegA Messenger (Android)
 
-OmegA Messenger is an unofficial Android Messenger client developed from the OmegA FCA codebase. The Android application lives in the `android/` directory of this repository; this branch is the Android app's source branch.
+OmegA Messenger is an unofficial Android Messenger client. Its authoritative source repository is this repository, and all Android development takes place on the `main` branch.
 
 - **Android application ID:** `com.omega.messenger`
-- **Source repository:** [OmegA-FCA-test](https://github.com/octopusworldpro-web/OmegA-FCA-test)
-- **Android source branch:** `messenger`
+- **Authoritative source repository:** [OmegA-messenger-source](https://github.com/octopusworldpro-web/OmegA-messenger-source)
+- **Required working branch:** `main`
 - **Android project:** [`android/`](android/)
 - **Current Stable baseline:** `0.1.4`
 - **Next planned Beta:** `0.1.5-beta.448` (planned; not a release claim)
 - **Release downloads and manifests:** [OmegA Messenger Releases](https://github.com/nirzon-islam/OmegA-Messenger-Releases)
 
-The repository originated as an FCA project. The `messenger` branch contains the Android Messenger application built from that codebase, including its Android UI, native bridge, and bundled Node.js runtime assets. For Android app work, use the `android/` project—not the root Node.js package documentation or its historical branch references.
+This repository is the sole source of truth for OmegA Messenger Android work. Do not use `OmegA-FCA-test` or its `messenger` branch for Android changes. The repository root also contains Node.js FCA package material used by the embedded integration; do not confuse that package with the Android app itself.
 
 ## Project layout
 
