@@ -8,7 +8,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable tag: [`v0.1.6`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6)
 - Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.6/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.59`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.59)
+- Latest published Beta: [`0.1.7-beta.83`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.83)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
