@@ -175,10 +175,10 @@ jobs:
           set -euo pipefail
           awk '
             $0 == "## Next Beta release notes" { current=1; next }
-            current && /^## / { exit }
+            current && /^#+ / { exit }
             current { print }
           ' android/WHATS-NEW-BETA.md > "$RUNNER_TEMP/omega-beta-whats-new.md"
-          if ! grep -Eq '^- \\*\\*\\[[A-Z]+\\]\\*\\*' "$RUNNER_TEMP/omega-beta-whats-new.md"; then
+          if ! grep -Eq '^- \*\*\[[A-Z]+\]\*\*' "$RUNNER_TEMP/omega-beta-whats-new.md"; then
             echo "::error::No Beta What's New entries. Add only this build's user-visible changes under '## Next Beta release notes'."
             exit 1
           fi
