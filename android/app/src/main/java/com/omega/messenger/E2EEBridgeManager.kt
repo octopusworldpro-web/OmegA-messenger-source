@@ -205,6 +205,27 @@ object E2EEBridgeManager {
         }
     }
 
+    fun markRead(
+        userId: String,
+        threadId: Long,
+        watermarkTimestamp: Long,
+        callback: (String?) -> Unit
+    ) {
+        controlExecutor.execute {
+            try {
+                require(threadId > 0L) { "A valid Facebook thread ID is required" }
+                require(watermarkTimestamp > 0L) { "A valid read watermark timestamp is required" }
+                val current = currentBridge(userId)
+                current.markRead(threadId, watermarkTimestamp)
+                AppDebugLog.record("INFO", "READ_RECEIPT", "Messenger watermark read receipt sent")
+                callback(null)
+            } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "READ_RECEIPT", "Messenger watermark read receipt failed", error)
+                callback(error.message?.take(240) ?: "Messenger read receipt failed")
+            }
+        }
+    }
+
     fun sendText(
         userId: String,
         threadId: Long,
@@ -236,7 +257,7 @@ object E2EEBridgeManager {
         controlExecutor.execute {
             try {
                 val current = currentBridge(userId)
-                val result = current.sendMedia(threadId, isGroup, mediaType, data, mimeType, filename, caption, width, height, duration, replyToId, replyToSenderJid)
+                val result = current.sendMedia(threadId, isGroup, mediaType, data, mimeType, filename, caption, width.toLong(), height.toLong(), duration.toLong(), replyToId, replyToSenderJid)
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {

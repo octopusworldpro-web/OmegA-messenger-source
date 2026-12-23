@@ -4585,17 +4585,55 @@ open class MainActivity : Activity() {
             .setMessage(details).setPositiveButton("Close", null).show()
     }
 
+    private fun latestReadWatermarkMillis(): Long {
+        var watermark = 0L
+        for (index in 0 until currentMessages.length()) {
+            val message = currentMessages.optJSONObject(index) ?: continue
+            val raw = message.optString("timestamp").ifBlank { message.optString("timestampMs") }
+            val parsed = raw.toLongOrNull() ?: message.optLong("timestamp", 0L)
+            if (parsed <= 0L) continue
+            val millis = if (parsed < 100_000_000_000L) parsed * 1_000L else parsed
+            if (millis > watermark) watermark = millis
+        }
+        return watermark
+    }
+
     private fun markRead(threadId: String, attempt: Int = 0) {
         if (threadId.isBlank()) return
         io.execute {
             // A queued receipt must never mark a conversation after the user has left it.
+            if (currentScreen != "conversation" || selectedThreadId != threadId) return@execute
+            val threadKey = threadId.toLongOrNull()
+            val watermark = latestReadWatermarkMillis()
+            if (threadKey != null && threadKey > 0L && watermark > 0L && sessionUserId.isNotBlank()) {
+                // Match mautrix-meta: send the Facebook thread key and the timestamp
+                // of the newest loaded message through ThreadMarkReadTask.
+                E2EEBridgeManager.markRead(sessionUserId, threadKey, watermark) { error ->
+                    handler.post {
+                        if (currentScreen != "conversation" || selectedThreadId != threadId) return@post
+                        if (error == null) {
+                            AppDebugLog.record("INFO", "READ_RECEIPT", "Messenger read watermark confirmed for selected conversation")
+                        } else {
+                            AppDebugLog.record("WARN", "READ_RECEIPT", "Messenger watermark path unavailable; trying FCA fallback: $error")
+                            markReadLegacy(threadId, attempt)
+                        }
+                    }
+                }
+            } else {
+                markReadLegacy(threadId, attempt)
+            }
+        }
+    }
+
+    private fun markReadLegacy(threadId: String, attempt: Int) {
+        io.execute {
             if (currentScreen != "conversation" || selectedThreadId != threadId) return@execute
             try {
                 val result = FcaBridgeClient.call("markRead", JSONObject().put("threadId", threadId))
                 if (!result.optBoolean("marked", false)) {
                     throw IOException("FCA bridge did not confirm the read receipt")
                 }
-                AppDebugLog.record("INFO", "READ_RECEIPT", "Selected conversation read receipt confirmed")
+                AppDebugLog.record("INFO", "READ_RECEIPT", "FCA fallback read receipt confirmed")
             } catch (error: Exception) {
                 AppDebugLog.record(
                     "ERROR",

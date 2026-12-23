@@ -381,15 +381,20 @@ func (c *Client) SendTypingIndicator(threadID int64, isTyping bool, isGroup bool
 	return c.Messagix.ExecuteStatelessTask(c.ctx, task)
 }
 
-// MarkRead marks messages as read
+// MarkRead marks a Facebook Messenger thread read up to the last loaded message.
+// Facebook thread keys use sync_group 95 in Messenger's local-sync protocol,
+// matching mautrix-meta's FBThreadKey read-receipt path.
 func (c *Client) MarkRead(threadID int64, watermarkTs int64) error {
-	if watermarkTs == 0 {
-		watermarkTs = time.Now().UnixMilli()
+	if threadID <= 0 {
+		return fmt.Errorf("invalid Facebook thread ID")
+	}
+	if watermarkTs <= 0 {
+		return fmt.Errorf("a valid read watermark timestamp is required")
 	}
 	task := &socket.ThreadMarkReadTask{
 		ThreadId:            threadID,
 		LastReadWatermarkTs: watermarkTs,
-		SyncGroup:           1,
+		SyncGroup:           95,
 	}
 	_, err := c.Messagix.ExecuteTasks(c.ctx, task)
 	return err

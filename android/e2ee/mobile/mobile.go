@@ -456,6 +456,21 @@ func (b *Bridge) FetchHistory(threadID string, isGroup bool, beforeTimestamp int
 	return marshal(result)
 }
 
+// MarkRead sends a Messenger local-sync read watermark for a Facebook thread.
+func (b *Bridge) MarkRead(threadID, watermarkTs int64) error {
+	if threadID <= 0 {
+		return errors.New("a valid Facebook thread ID is required")
+	}
+	if watermarkTs <= 0 {
+		return errors.New("a valid read watermark timestamp is required")
+	}
+	client, _, err := b.snapshot()
+	if err != nil {
+		return err
+	}
+	return client.MarkRead(threadID, watermarkTs)
+}
+
 func (b *Bridge) SendText(threadID int64, isGroup bool, text, replyToID, replyToSenderJID string) (string, error) {
 	if threadID <= 0 || strings.TrimSpace(text) == "" {
 		return "", errors.New("a thread ID and non-empty message text are required")
