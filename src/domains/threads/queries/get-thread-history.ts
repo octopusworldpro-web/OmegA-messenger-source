@@ -613,7 +613,7 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
         av: ctx.userID,
         queries: JSON.stringify({
           o0: {
-            doc_id: "1498317363570230",
+            doc_id: "1758598864152627",
             query_params: {
               id: threadID,
               message_limit: amount,
