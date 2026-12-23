@@ -1154,7 +1154,7 @@ open class MainActivity : Activity() {
             handler.post {
                 syncFacebookCookies(response.optString("cookie").ifBlank { stored.cookie })
                 sessionUserId = userId
-                resumeE2EEIfEnabled(response.optString("cookie").ifBlank { stored.cookie }, userId)
+                resumeE2EE(response.optString("cookie").ifBlank { stored.cookie }, userId)
                 latestEventId = 0L
                 notificationEvents.clear()
                 if (isChatHeadWindow) routeToChatHeadConversation(intent) else showChats()
@@ -1289,7 +1289,7 @@ open class MainActivity : Activity() {
                         cookieInput.setText("")
                         syncFacebookCookies(cookie)
                         sessionUserId = userId
-                        resumeE2EEIfEnabled(cookie, userId)
+                        resumeE2EE(cookie, userId)
                         latestEventId = 0L
                         notificationEvents.clear()
                         showChats()
@@ -1435,7 +1435,7 @@ open class MainActivity : Activity() {
                         // native FCA inbox remain signed in to the same account.
                         syncFacebookCookies(savedCookie)
                         sessionUserId = userId
-                        resumeE2EEIfEnabled(savedCookie, userId)
+                        resumeE2EE(savedCookie, userId)
                         latestEventId = 0L
                         notificationEvents.clear()
                         showChats()
@@ -1931,7 +1931,6 @@ open class MainActivity : Activity() {
         val thread = findThread(threadId)
         val participants = thread?.optJSONArray("participants") ?: JSONArray()
         val currentThreadType = thread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
-        val e2eeEnabledForConversation = isE2EEThreadEnabled(threadId, thread, currentThreadType)
         val uniqueMentionIds = mutableSetOf<String>()
         mentionMembers = (0 until participants.length()).mapNotNull { participants.optJSONObject(it) }
             .filter { member ->
@@ -1968,19 +1967,11 @@ open class MainActivity : Activity() {
                 }
             }
         }
-        val encryptionButton = premiumIconButton(
-            if (e2eeEnabledForConversation) "🔒" else "🔐",
-            if (e2eeEnabledForConversation) "End-to-end encryption active" else "Start encrypted chat",
-            44, true
-        )
-        headerRow.addView(encryptionButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
-        encryptionButton.setOnClickListener {
-            if (isE2EEThreadEnabled(threadId, thread, currentThreadType)) {
-                if (E2EEBridgeManager.isConnected(sessionUserId)) toast("End-to-end encryption is active for this conversation.")
-                else toast("Connect end-to-end encryption in Menu before sending.")
-            } else {
-                enableE2EEForConversation(threadId, thread, participants, currentThreadType, encryptionButton)
-            }
+        if (isE2EEThread(thread, currentThreadType)) {
+            headerRow.addView(label("🔒", 17, blue, true).apply {
+                contentDescription = "End-to-end encrypted conversation"
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(34), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
         }
         val details = premiumIconButton("⋮", "Conversation options", 44, true)
         headerRow.addView(details, LinearLayout.LayoutParams(dp(42), dp(42)))
@@ -3411,7 +3402,7 @@ open class MainActivity : Activity() {
         val attachmentName = pendingAttachmentName
         val activeThread = findThread(threadId)
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
-        val isE2EEThread = isE2EEThreadEnabled(threadId, activeThread, activeThreadType)
+        val isE2EEThread = isE2EEThread(activeThread, activeThreadType)
         val isE2EEGroup = isE2EEGroupThread(activeThread, activeThreadType)
         if (isE2EEThread && attachmentUri != null) {
             toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
@@ -5818,51 +5809,15 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun isE2EEThreadEnabled(threadId: String, thread: JSONObject?, threadType: Int): Boolean {
-        if (E2EEBridgeManager.isE2EEThreadType(threadType) ||
+    private fun isE2EEThread(thread: JSONObject?, threadType: Int): Boolean =
+        E2EEBridgeManager.isE2EEThreadType(threadType) ||
             thread?.optBoolean("isE2EE", false) == true ||
-            thread?.optBoolean("isEncrypted", false) == true) return true
-        if (sessionUserId.isBlank()) return false
-        val enabled = ExternalPreferences.get(this, "omega_e2ee_threads_" + sessionUserId)
-            .getStringSet("threads", emptySet()) ?: emptySet()
-        return enabled.contains(threadId)
-    }
+            thread?.optBoolean("isEncrypted", false) == true
 
-    private fun isE2EEGroupThread(thread: JSONObject?, threadType: Int): Boolean {
-        if (threadType == 16 || thread?.optBoolean("isGroup", false) == true) return true
-        return (thread?.optJSONArray("participants")?.length() ?: 0) > 2
-    }
-
-    private fun enableE2EEForConversation(
-        threadId: String,
-        thread: JSONObject?,
-        participants: JSONArray,
-        threadType: Int,
-        actionButton: TextView
-    ) {
-        if (!E2EEBridgeManager.isConnected(sessionUserId)) {
-            toast("Enable end-to-end encryption in Menu first.")
-            return
-        }
-        if (isE2EEGroupThread(thread, threadType) || participants.length() > 2) {
-            toast("Only an existing Messenger encrypted group can use group E2EE. New group encryption is not enabled yet.")
-            return
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Start encrypted chat")
-            .setMessage("The next text message in this one-to-one conversation will use Messenger end-to-end encryption. Existing unencrypted messages will not be converted. Encrypted media sending is not enabled yet.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Enable") { _, _ ->
-                val preferences = ExternalPreferences.get(this, "omega_e2ee_threads_" + sessionUserId)
-                val enabledThreads = HashSet(preferences.getStringSet("threads", emptySet()) ?: emptySet())
-                enabledThreads.add(threadId)
-                preferences.edit().putStringSet("threads", enabledThreads).apply()
-                actionButton.text = "🔒"
-                actionButton.contentDescription = "End-to-end encryption enabled"
-                toast("Encrypted mode enabled. Your next text message will be sent using E2EE.")
-            }
-            .show()
-    }
+    private fun isE2EEGroupThread(thread: JSONObject?, threadType: Int): Boolean =
+        E2EEBridgeManager.isGroupThreadType(threadType) ||
+            thread?.optBoolean("isGroup", false) == true ||
+            (thread?.optJSONArray("participants")?.length() ?: 0) > 2
 
     private fun registerE2EEReceiver() {
         if (e2eeReceiverRegistered) return
@@ -5876,13 +5831,13 @@ open class MainActivity : Activity() {
         e2eeReceiverRegistered = true
     }
 
-    private fun resumeE2EEIfEnabled(cookie: String, userId: String) {
+    private fun resumeE2EE(cookie: String, userId: String) {
+        // Always connect the encrypted transport after a verified account login.
+        // Legacy "enabled=false" preferences are intentionally ignored; E2EE has no
+        // user-facing on/off switch.
         val prefs = ExternalPreferences.get(this, "omega_e2ee")
-        // E2EE is enabled by default for newly signed-in accounts; an explicit
-        // user choice to turn it off remains respected.
-        if (!prefs.getBoolean("enabled", true)) return
-        prefs.edit().putBoolean("enabled", true).apply()
         E2EEBridgeManager.start(this, cookie, userId) { ok, message ->
+
             val detail = if (ok) "Encrypted transport reconnected" else "Encrypted transport reconnect failed: " + message.take(160)
             AppDebugLog.record(if (ok) "INFO" else "WARN", "E2EE", detail)
             if (!ok) return@start
@@ -6034,13 +5989,27 @@ open class MainActivity : Activity() {
                         } else {
                             val status = try { JSONObject(result.orEmpty()).optString("status") } catch (_: Exception) { "" }
                             when (status) {
-                                "restored", "already_restored" -> {
+                                "restored" -> {
+                                    val pinVerified = try { JSONObject(result.orEmpty()).optBoolean("pinVerified", false) } catch (_: Exception) { false }
                                     ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
-                                    statusView?.text = "Secure Storage restored. Open an encrypted conversation to load its older messages."
+                                    statusView?.text = if (pinVerified) {
+                                        "Secure Storage PIN verified and encrypted history restored."
+                                    } else {
+                                        "Existing Secure Storage enrollment completed. This attempt did not verify the PIN."
+                                    }
                                     if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                                         maybeLoadE2EEHistory(selectedThreadId, force = true)
                                     }
-                                    toast("Messenger encrypted history restored.")
+                                    toast(if (pinVerified) "Messenger encrypted history restored."
+                                        else "History enrollment completed; PIN was not checked.")
+                                }
+                                "already_restored" -> {
+                                    ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                                    statusView?.text = "Encrypted history is already restored. The PIN entered was not checked."
+                                    if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                                        maybeLoadE2EEHistory(selectedThreadId, force = true)
+                                    }
+                                    toast("History already restored; PIN was not verified.")
                                 }
                                 "invalid_pin" -> {
                                     val attempts = try { JSONObject(result.orEmpty()).optInt("attemptsRemaining", -1) } catch (_: Exception) { -1 }
@@ -6072,15 +6041,77 @@ open class MainActivity : Activity() {
             .show()
     }
 
+    private fun requestE2EEHistoryRestore(statusView: TextView) {
+        if (!E2EEBridgeManager.isConnected(sessionUserId)) {
+            toast("Secure messaging is still connecting. Try again shortly.")
+            return
+        }
+        E2EEBridgeManager.getSecureStorageStatus(sessionUserId) { raw, error ->
+            handler.post {
+                if (error != null) {
+                    statusView.text = "Secure Storage status unavailable: " + error.take(160)
+                    toast(statusView.text.toString())
+                    return@post
+                }
+                val state = try { JSONObject(raw.orEmpty()) } catch (_: Exception) {
+                    statusView.text = "Messenger Secure Storage returned an unreadable status."
+                    toast(statusView.text.toString())
+                    return@post
+                }
+                when {
+                    state.optBoolean("historyRestored", false) -> {
+                        ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                        statusView.text = "Encrypted history is already restored. No PIN is required."
+                        toast("Encrypted history is already restored.")
+                        if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                            maybeLoadE2EEHistory(selectedThreadId, force = true)
+                        }
+                    }
+                    state.optBoolean("enrollmentPending", false) -> {
+                        statusView.text = "Completing the pending Secure Storage enrollment…"
+                        E2EEBridgeManager.retryHistoryEnrollment(sessionUserId) { result, retryError ->
+                            handler.post {
+                                if (retryError != null) {
+                                    statusView.text = "Secure Storage enrollment failed: " + retryError.take(160)
+                                    toast(statusView.text.toString())
+                                } else {
+                                    val resultStatus = try { JSONObject(result.orEmpty()).optString("status") } catch (_: Exception) { "" }
+                                    if (resultStatus == "restored" || resultStatus == "already_restored") {
+                                        ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                                        statusView.text = "Existing Secure Storage enrollment completed. No PIN was checked."
+                                        if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                                            maybeLoadE2EEHistory(selectedThreadId, force = true)
+                                        }
+                                    } else {
+                                        statusView.text = "Secure Storage enrollment remains pending."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    !state.optBoolean("hasBackup", false) -> {
+                        statusView.text = "No Messenger Secure Storage backup was found."
+                        toast(statusView.text.toString())
+                    }
+                    !state.optBoolean("hasPIN", false) -> {
+                        statusView.text = "This Messenger backup does not have a PIN enabled."
+                        toast(statusView.text.toString())
+                    }
+                    else -> promptE2EEPin(statusView)
+                }
+            }
+        }
+    }
+
     private fun maybeLoadE2EEHistory(threadId: String, force: Boolean = false) {
         if (!force && !ExternalPreferences.get(this, "omega_e2ee").getBoolean("history_restored", false)) return
         if (threadId != selectedThreadId || !E2EEBridgeManager.isConnected(sessionUserId)) return
         val thread = findThread(threadId) ?: return
         val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
-        val encrypted = E2EEBridgeManager.isE2EEThreadType(threadType) ||
-            thread.optBoolean("isE2EE", false) || thread.optBoolean("isEncrypted", false)
+        val encrypted = isE2EEThread(thread, threadType)
         if (!encrypted) return
-        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, threadType == 16 || thread.optBoolean("isGroup", false), 0L, 50) { raw, error ->
+        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, E2EEBridgeManager.isGroupThreadType(threadType) || thread.optBoolean("isGroup", false), 0L, 50)
+ { raw, error ->
             handler.post {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
@@ -6158,77 +6189,22 @@ open class MainActivity : Activity() {
         settingsContent.addView(label("End-to-end encryption", 18, ink, true).apply {
             setPadding(dp(18), dp(10), dp(18), dp(6))
         })
-        val e2eePrefs = ExternalPreferences.get(this@MainActivity, "omega_e2ee")
         val e2eeStatus = label(
-            if (E2EEBridgeManager.isConnected(sessionUserId)) "Connected to Messenger encrypted messaging."
+            if (E2EEBridgeManager.isConnected(sessionUserId)) "Connected to Messenger end-to-end encrypted messaging."
             else E2EEBridgeManager.statusText(),
             12, muted, false
         ).apply { setPadding(dp(18), dp(2), dp(18), dp(8)) }
-        val e2eeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(2), dp(18), dp(2))
-        }
-        e2eeRow.addView(label("Enable encrypted messaging", 14, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
-        val e2eeSwitch = android.widget.Switch(this).apply {
-            isChecked = e2eePrefs.getBoolean("enabled", true)
-            textOn = "ON"
-            textOff = "OFF"
-            showText = true
-            setOnCheckedChangeListener { _, checked ->
-                if (!checked) {
-                    e2eePrefs.edit().putBoolean("enabled", false).apply()
-                    E2EEBridgeManager.stop(this@MainActivity) {
-                        handler.post { e2eeStatus.text = "Disconnected. Encrypted device state is preserved." }
-                    }
-                } else {
-                    isEnabled = false
-                    io.execute {
-                        try {
-                            val stored = SessionVault.load(this@MainActivity)
-                                ?: throw IOException("Sign in to Facebook before enabling encrypted messaging.")
-                            if (stored.userId != sessionUserId) throw IOException("The saved Facebook account does not match the active account.")
-                            E2EEBridgeManager.start(this@MainActivity, stored.cookie, stored.userId) { ok, message ->
-                                handler.post {
-                                    isEnabled = true
-                                    if (ok) {
-                                        e2eePrefs.edit().putBoolean("enabled", true).apply()
-                                        e2eeStatus.text = "Connected. Encrypted conversations will use the secure transport."
-                                        if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
-                                            maybeLoadE2EEHistory(selectedThreadId)
-                                        }
-                                    } else {
-                                        isChecked = false
-                                        e2eeStatus.text = message
-                                        toast(message)
-                                    }
-                                }
-                            }
-                        } catch (error: Exception) {
-                            handler.post {
-                                isEnabled = true
-                                isChecked = false
-                                e2eeStatus.text = safeMessage(error)
-                                toast("E2EE connection failed: " + safeMessage(error))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        e2eeRow.addView(e2eeSwitch, LinearLayout.LayoutParams(-2, dp(48)))
-        settingsContent.addView(e2eeRow, LinearLayout.LayoutParams(-1, dp(52)))
         settingsContent.addView(e2eeStatus)
+        settingsContent.addView(label(
+            "Encrypted transport connects automatically after login. Facebook decides which conversations are end-to-end encrypted; OmegA does not locally force encryption onto unencrypted chats.",
+            12, muted, false
+        ).apply { setPadding(dp(18), 0, dp(18), dp(8)) })
         val restoreHistoryButton = actionButton("Restore old encrypted messages")
         settingsContent.addView(restoreHistoryButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
             setMargins(dp(18), dp(2), dp(18), dp(4))
         })
         restoreHistoryButton.setOnClickListener {
-            if (!E2EEBridgeManager.isConnected(sessionUserId)) {
-                toast("Enable encrypted messaging first.")
-            } else {
-                promptE2EEPin(e2eeStatus)
-            }
+            requestE2EEHistoryRestore(e2eeStatus)
         }
         settingsContent.addView(label(
             "Messenger Secure Storage PIN is entered only on this device. Signal and history-device state are encrypted with Android Keystore. Encrypted media sending is not yet enabled; encrypted conversations never fall back to plaintext.",
