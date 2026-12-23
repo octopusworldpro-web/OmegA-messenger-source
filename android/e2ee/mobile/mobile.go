@@ -61,7 +61,7 @@ func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceDat
 	}
 	client, err := bridge.NewClient(&bridge.ClientConfig{
 		Cookies:    cookies,
-		Platform:   "messenger",
+		Platform:   "facebook",
 		DeviceData: deviceData,
 		LogLevel:   "none",
 	})
