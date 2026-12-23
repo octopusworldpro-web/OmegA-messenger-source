@@ -356,6 +356,8 @@ export function formatMessagesGraphQLResponse(data: Loose) {
   return messageNodes.map((message: Loose) => {
     switch (message.__typename) {
       case "UserMessage": {
+        const messageText = message.message?.text ?? message.message_text ?? message.text ?? "";
+        const senderID = message.message_sender?.id ?? message.sender?.id ?? message.sender_id ?? "";
         let maybeStickerAttachment;
         if (message.sticker) {
           maybeStickerAttachment = [
@@ -400,10 +402,10 @@ export function formatMessagesGraphQLResponse(data: Loose) {
               : message.extensible_attachment
                 ? [formatExtensibleAttachment(message.extensible_attachment)]
                 : [],
-          body: message.message !== null ? message.message.text : "",
+          body: messageText,
           isGroup: messageThread.thread_type === "GROUP",
-          messageID: message.message_id,
-          senderID: message.message_sender.id,
+          messageID: message.message_id ?? message.id,
+          senderID,
           threadID,
           timestamp: message.timestamp_precise,
           mentions: mentionsObj,
