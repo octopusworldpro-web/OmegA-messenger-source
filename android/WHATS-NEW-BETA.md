@@ -14,6 +14,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] E2EE session refresh:** Use the live FCA cookie jar when handing the authenticated session to Secure Messaging, so rotated Facebook cookies are not replaced by an older login snapshot.
+
 - **[IMPROVEMENT] Browser diagnostics and loading:** Keep the WebView's normal HTTP cache enabled, record page-load duration, and capture main-frame network and HTTP failures in Debug Logs without recording full URLs or query parameters.
 - **[FIX] Background error visibility:** Preserve exception details for background session restoration, event polling, notification replies, and cache-update failures in Debug Logs.
 

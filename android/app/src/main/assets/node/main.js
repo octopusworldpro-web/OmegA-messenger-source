@@ -166,9 +166,11 @@ async function handle(method, payload) {
         (typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : '') ||
         context.userID || context.fbid || ''
       );
+      // The FCA context cookieString is the original login snapshot. Prefer the
+      // live cookie jar because Facebook may rotate session cookies during use.
       const returnedCookie = String(
-        context.cookieString ||
-        (typeof api.getCookies === 'function' ? api.getCookies() : '') || ''
+        (typeof api.getCookies === 'function' ? api.getCookies() : '') ||
+        context.cookieString || ''
       );
       if (!userId) throw new Error('Facebook login returned no verified account ID');
       if (!returnedCookie) throw new Error('Facebook login succeeded but no reusable session cookie was returned');
@@ -225,9 +227,10 @@ async function handle(method, payload) {
         (typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : '') ||
         activeContext.userID || activeContext.fbid || ''
       );
+      // Return the current FCA cookie jar, not the potentially stale login snapshot.
       const cookie = String(
-        activeContext.cookieString ||
-        (typeof api.getCookies === 'function' ? api.getCookies() : '') || ''
+        (typeof api.getCookies === 'function' ? api.getCookies() : '') ||
+        activeContext.cookieString || ''
       );
       return { userId, cookie };
     }
