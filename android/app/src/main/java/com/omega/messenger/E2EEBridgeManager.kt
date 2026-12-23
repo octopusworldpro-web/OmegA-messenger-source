@@ -41,6 +41,16 @@ object E2EEBridgeManager {
 
     fun isGroupThreadType(threadType: Int): Boolean = threadType == 8 || threadType == 16
 
+    // The GraphQL inbox API exposes only ONE_TO_ONE/GROUP (1/2). Read the
+    // actual numeric E2EE type from Messenger's authenticated local sync cache.
+    fun getThreadType(userId: String, threadId: String): Int {
+        synchronized(lock) {
+            if (accountId != userId) return 0
+            val current = bridge ?: return 0
+            return try { current.getThreadType(threadId).toInt() } catch (_: Exception) { 0 }
+        }
+    }
+
     fun start(
         context: Context,
         cookieHeader: String,
