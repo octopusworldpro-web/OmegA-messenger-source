@@ -1,0 +1,46 @@
+const assert = require("node:assert/strict");
+const { formatMessagesGraphQLResponse } = require("../dist/cjs.cjs");
+
+const message = {
+  __typename: "UserMessage",
+  message_id: "mid-1",
+  message_sender: { id: "12345" },
+  timestamp_precise: "1798048000000",
+  message: { text: "hello", ranges: [] },
+  blob_attachments: [],
+  extensible_attachment: null,
+  message_reactions: [],
+  unread: false,
+  snippet: "hello"
+};
+
+const thread = messages => ({
+  message_thread: {
+    thread_key: { other_user_id: "12345" },
+    thread_type: "ONE_TO_ONE",
+    messages
+  }
+});
+
+function assertFormatted(response, label) {
+  const result = formatMessagesGraphQLResponse(response);
+  assert.equal(result.length, 1, label + " should return one message");
+  assert.equal(result[0].messageID, "mid-1");
+  assert.equal(result[0].threadID, "12345");
+  assert.equal(result[0].senderID, "12345");
+  assert.equal(result[0].body, "hello");
+}
+
+assertFormatted(thread({ nodes: [message] }), "nodes connection");
+assertFormatted(thread({ edges: [{ node: message }] }), "edges connection");
+assertFormatted(thread([message]), "direct messages array");
+assertFormatted(thread({ data: [message] }), "data array");
+assertFormatted(thread({ edges: { nodes: [message] } }), "nested edges/nodes");
+assertFormatted({ data: { o0: { data: thread({ nodes: [message] }) } } }, "nested batch data envelope");
+
+assert.throws(
+  () => formatMessagesGraphQLResponse({ message_thread: { thread_key: { other_user_id: "12345" }, messages: { cursor: "x" } } }),
+  /messages: cursor/
+);
+
+console.log("Thread history response parser tests passed");
