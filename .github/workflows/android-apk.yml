@@ -79,7 +79,7 @@ jobs:
           rustup toolchain install nightly-2025-02-25 --profile minimal
           rustup target add aarch64-linux-android --toolchain nightly-2025-02-25
           sudo apt-get update
-          sudo apt-get install -y binutils-aarch64-linux-gnu
+          sudo apt-get install -y binutils-aarch64-linux-gnu protobuf-compiler libclang-dev
 
           NDK="$ANDROID_HOME/ndk/27.3.13750724"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
