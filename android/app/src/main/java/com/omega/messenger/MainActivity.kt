@@ -5890,7 +5890,16 @@ open class MainActivity : Activity() {
                 })
             }
         }
-        card.addView(notesPanel, LinearLayout.LayoutParams(-1, -2))
+        // Keep release notes in a compact, independently scrollable area so
+        // long changelogs can never push the update actions off-screen.
+        val notesScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipToPadding = false
+            addView(notesPanel, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
+        card.addView(notesScroll, LinearLayout.LayoutParams(-1, dp(176)))
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
