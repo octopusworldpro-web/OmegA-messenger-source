@@ -3402,14 +3402,14 @@ open class MainActivity : Activity() {
         val attachmentName = pendingAttachmentName
         val activeThread = findThread(threadId)
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
-        val isE2EEThread = isE2EEThread(activeThread, activeThreadType)
+        val encryptedThread = isE2EEThread(activeThread, activeThreadType)
         val isE2EEGroup = isE2EEGroupThread(activeThread, activeThreadType)
-        if (isE2EEThread && attachmentUri != null) {
+        if (encryptedThread && attachmentUri != null) {
             toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
             return
         }
-        if (isE2EEThread && !E2EEBridgeManager.isConnected(sessionUserId)) {
-            toast("Connect end-to-end encryption in Menu before sending to this encrypted conversation.")
+        if (encryptedThread && !E2EEBridgeManager.isConnected(sessionUserId)) {
+            toast("Secure messaging is still connecting. Please try sending again shortly.")
             return
         }
         val originalImage = sendOriginalImage
@@ -3576,7 +3576,7 @@ open class MainActivity : Activity() {
                 if (uploadCancelRequested) throw IOException("Attachment upload canceled")
                 AppDebugLog.record("INFO", "MENTION", "Outgoing send: mentionCount=${mentionPayload.length()}, attachment=${attachmentUri != null}, bodyLength=${body.length}")
                 payload.put("userInitiated", true)
-                if (isE2EEThread) {
+                if (encryptedThread) {
                     val replySenderId = if (replyToMessageId.isNullOrBlank()) "" else {
                         (0 until currentMessages.length()).mapNotNull { currentMessages.optJSONObject(it) }
                             .firstOrNull { it.optString("messageID") == replyToMessageId }
@@ -6110,8 +6110,7 @@ open class MainActivity : Activity() {
         val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
         val encrypted = isE2EEThread(thread, threadType)
         if (!encrypted) return
-        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, E2EEBridgeManager.isGroupThreadType(threadType) || thread.optBoolean("isGroup", false), 0L, 50)
- { raw, error ->
+        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, E2EEBridgeManager.isGroupThreadType(threadType) || thread.optBoolean("isGroup", false), 0L, 50) { raw, error ->
             handler.post {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
