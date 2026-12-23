@@ -2245,7 +2245,28 @@ open class MainActivity : Activity() {
         val requestId = ++messageRefreshRequestId
         io.execute {
             try {
-                val result = FcaBridgeClient.call("messages", JSONObject().put("threadId", threadId).put("limit", 30))
+                var historyResult: JSONObject? = null
+                var historyError: Exception? = null
+                for (attempt in 0..1) {
+                    try {
+                        historyResult = FcaBridgeClient.call("messages", JSONObject().put("threadId", threadId).put("limit", 30))
+                        historyError = null
+                        break
+                    } catch (error: Exception) {
+                        historyError = error
+                        val retryableShapeError = error.message.orEmpty().contains("invalid message_thread response", ignoreCase = true) ||
+                            error.message.orEmpty().contains("unsupported Facebook response envelope", ignoreCase = true)
+                        if (attempt == 0 && retryableShapeError) {
+                            try { Thread.sleep(900L) } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                throw IOException("Message history retry was interrupted")
+                            }
+                        } else {
+                            throw error
+                        }
+                    }
+                }
+                val result = historyResult ?: throw (historyError ?: IOException("Message history returned no response"))
                 val messages = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
                 for (messageIndex in 0 until messages.length()) {
                     val item = messages.optJSONObject(messageIndex) ?: continue
@@ -2292,6 +2313,7 @@ open class MainActivity : Activity() {
                     finishMessageRefresh(threadId)
                 }
             } catch (error: Exception) {
+                AppDebugLog.record("ERROR", "MESSAGES", "History load failed after retry: " + safeMessage(error))
                 handler.post {
                     if (threadId == selectedThreadId && currentMessages.length() == 0) {
                         messageListContainer?.removeAllViews()
