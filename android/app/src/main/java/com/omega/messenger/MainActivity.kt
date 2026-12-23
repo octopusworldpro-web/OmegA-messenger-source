@@ -6925,8 +6925,11 @@ open class MainActivity : Activity() {
             }
             val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
             if (status == android.app.DownloadManager.STATUS_FAILED) {
-                clearPendingMessengerDownload()
-                return null
+                if (channel != "beta") {
+                    clearPendingMessengerDownload()
+                    return null
+                }
+                return MessengerRelease(version, 0L, "", url, channel, 0L, 0L) to downloadId
             }
             val active = status == android.app.DownloadManager.STATUS_PENDING ||
                 status == android.app.DownloadManager.STATUS_RUNNING ||
@@ -7118,7 +7121,7 @@ open class MainActivity : Activity() {
                     val cursor = manager.query(query)
                     if (cursor == null) {
                         detail.text = "Android download service did not return a status. Reopen Check for Updates to inspect again."
-                        AppDebugLog.record("ERROR", "UPDATES", "DownloadManager query returned null (downloadId=$downloadId)")
+                        AppDebugLog.record("ERROR", "UPDATES", "DownloadManager query returned null (downloadId=$activeDownloadId)")
                         return
                     }
                     cursor.use {
@@ -7162,7 +7165,18 @@ open class MainActivity : Activity() {
                             status == android.app.DownloadManager.STATUS_PAUSED &&
                             reason == android.app.DownloadManager.PAUSED_WAITING_TO_RETRY &&
                             downloaded == 0L && stalledFor >= 90_000L
+                        val betaFailureRetryDue = release.channel == "beta" &&
+                            status == android.app.DownloadManager.STATUS_FAILED &&
+                            reason in setOf(
+                                android.app.DownloadManager.ERROR_HTTP_DATA_ERROR,
+                                android.app.DownloadManager.ERROR_CANNOT_RESUME,
+                                android.app.DownloadManager.ERROR_UNKNOWN
+                            )
                         if (betaRetryDue && enqueueBetaRecovery("paused-waiting-to-retry-at-zero-bytes")) {
+                            handler.postDelayed(this, 900)
+                            return
+                        }
+                        if (betaFailureRetryDue && enqueueBetaRecovery("transient-download-manager-failure-$reason")) {
                             handler.postDelayed(this, 900)
                             return
                         }
