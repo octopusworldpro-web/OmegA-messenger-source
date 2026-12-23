@@ -3283,8 +3283,9 @@ open class MainActivity : Activity() {
         val attachmentUri = pendingAttachment
         val attachmentName = pendingAttachmentName
         val activeThread = findThread(threadId)
-        val activeThreadType = activeThread?.optInt("threadType", activeThread.optInt("thread_type", 0)) ?: 0
-        val isE2EEThread = E2EEBridgeManager.isE2EEThreadType(activeThreadType)
+        val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
+        val isE2EEThread = E2EEBridgeManager.isE2EEThreadType(activeThreadType) ||
+            activeThread?.optBoolean("isE2EE", false) == true || activeThread?.optBoolean("isEncrypted", false) == true
         if (isE2EEThread && attachmentUri != null) {
             toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
             return
@@ -5654,6 +5655,11 @@ open class MainActivity : Activity() {
         E2EEBridgeManager.start(this, cookie, userId) { ok, message ->
             val detail = if (ok) "Encrypted transport reconnected" else "Encrypted transport reconnect failed: " + message.take(160)
             AppDebugLog.record(if (ok) "INFO" else "WARN", "E2EE", detail)
+            if (ok) handler.post {
+                if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                    maybeLoadE2EEHistory(selectedThreadId)
+                }
+            }
         }
     }
 
@@ -5797,9 +5803,11 @@ open class MainActivity : Activity() {
         if (!force && !ExternalPreferences.get(this, "omega_e2ee").getBoolean("history_restored", false)) return
         if (threadId != selectedThreadId || !E2EEBridgeManager.isConnected(sessionUserId)) return
         val thread = findThread(threadId) ?: return
-        val threadType = thread.optInt("threadType", thread.optInt("thread_type", 0))
-        if (!E2EEBridgeManager.isE2EEThreadType(threadType)) return
-        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, threadType == 16, 0L, 50) { raw, error ->
+        val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+        val encrypted = E2EEBridgeManager.isE2EEThreadType(threadType) ||
+            thread.optBoolean("isE2EE", false) || thread.optBoolean("isEncrypted", false)
+        if (!encrypted) return
+        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, threadType == 16 || thread.optBoolean("isGroup", false), 0L, 50) { raw, error ->
             handler.post {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
@@ -5913,6 +5921,9 @@ open class MainActivity : Activity() {
                                     if (ok) {
                                         e2eePrefs.edit().putBoolean("enabled", true).apply()
                                         e2eeStatus.text = "Connected. Encrypted conversations will use the secure transport."
+                                        if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                                            maybeLoadE2EEHistory(selectedThreadId)
+                                        }
                                     } else {
                                         isChecked = false
                                         e2eeStatus.text = message
