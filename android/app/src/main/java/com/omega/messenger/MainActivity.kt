@@ -1714,8 +1714,28 @@ open class MainActivity : Activity() {
         io.execute {
             try {
                 val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 60).put("folder", requestedFolder), 75_000)
-                val items = result.optJSONArray("threads") ?: JSONArray()
-                ThreadCache.save(this, requestedUser, requestedFolder, items)
+                val fetched = result.optJSONArray("threads") ?: JSONArray()
+                val fetchedGroups = countGroupThreads(fetched)
+                val fetchedDirect = fetched.length() - fetchedGroups
+                var items = fetched
+                if (requestedFolder == "INBOX" && fetchedDirect == 0) {
+                    // Keep previously cached direct conversations visible if Facebook's
+                    // current INBOX response unexpectedly contains groups only. Never
+                    // discard the cached snapshot just because this response is partial.
+                    val cached = try { ThreadCache.load(this, requestedUser, requestedFolder) } catch (_: Exception) { null }
+                    val cachedDirect = cached?.let { countDirectThreads(it) } ?: 0
+                    if (cached != null && cachedDirect > 0) {
+                        items = mergeCachedDirectThreads(fetched, cached)
+                        AppDebugLog.record("WARN", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); preserved $cachedDirect cached direct conversations")
+                    } else {
+                        AppDebugLog.record("WARN", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); no cached direct conversations available")
+                    }
+                } else {
+                    AppDebugLog.record("INFO", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect)")
+                }
+                if (fetchedDirect > 0 || requestedFolder != "INBOX" || items.length() == fetched.length()) {
+                    ThreadCache.save(this, requestedUser, requestedFolder, items)
+                }
                 handler.post {
                     if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
@@ -1735,6 +1755,42 @@ open class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun isGroupThread(thread: JSONObject): Boolean {
+        val participants = thread.optJSONArray("participants") ?: JSONArray()
+        return thread.optBoolean("isGroup", participants.length() > 2) ||
+            thread.optInt("threadType", thread.optInt("thread_type", 0)) == 2
+    }
+
+    private fun countGroupThreads(items: JSONArray): Int {
+        var count = 0
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            if (isGroupThread(item)) count++
+        }
+        return count
+    }
+
+    private fun countDirectThreads(items: JSONArray): Int = items.length() - countGroupThreads(items)
+
+    private fun mergeCachedDirectThreads(fresh: JSONArray, cached: JSONArray): JSONArray {
+        val merged = JSONArray()
+        val seen = mutableSetOf<String>()
+        for (index in 0 until fresh.length()) {
+            val item = fresh.optJSONObject(index) ?: continue
+            val id = item.optString("threadID")
+            if (id.isBlank() || id == "null" || !seen.add(id)) continue
+            merged.put(JSONObject(item.toString()))
+        }
+        for (index in 0 until cached.length()) {
+            val item = cached.optJSONObject(index) ?: continue
+            if (isGroupThread(item)) continue
+            val id = item.optString("threadID")
+            if (id.isBlank() || id == "null" || !seen.add(id)) continue
+            merged.put(JSONObject(item.toString()))
+        }
+        return merged
     }
 
     private fun finishThreadRefresh(onComplete: (() -> Unit)?) {
