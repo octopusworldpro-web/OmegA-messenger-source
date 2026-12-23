@@ -191,7 +191,6 @@ open class MainActivity : Activity() {
                                     handleRemoteSessionInvalidation(event.optString("reason").ifBlank { "Facebook session expired or requires verification." })
                                     return@post
                                 }
-                                notificationEvents.add(0, JSONObject(item.toString()))
                                 val nestedMessage = event.optJSONObject("message")
                                 val logData = event.optJSONObject("logMessageData")
                                 val eventThread = sequenceOf(
@@ -202,6 +201,11 @@ open class MainActivity : Activity() {
                                     logData?.optString("threadId").orEmpty(),
                                     logData?.optString("threadKey").orEmpty()
                                 ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                                if (event.optString("type").equals("message", true) && isConversationMuted(eventThread)) {
+                                    AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed in-app activity for muted conversation")
+                                    continue
+                                }
+                                notificationEvents.add(0, JSONObject(item.toString()))
                                 if (UnsendMessageCache.isUnsendEvent(event) && eventThread.isNotBlank()) {
                                     if (currentScreen == "conversation" && eventThread == selectedThreadId) {
                                         applyUnsendEvent(event)
@@ -1791,6 +1795,21 @@ open class MainActivity : Activity() {
             merged.put(JSONObject(item.toString()))
         }
         return merged
+    }
+
+    private fun isConversationMuted(threadId: String): Boolean {
+        if (threadId.isBlank()) return false
+        val prefs = ExternalPreferences.get(this, "omega_thread_mutes")
+        val key = "${sessionUserId}_${threadId}"
+        val localUntil = prefs.getLong(key, 0L)
+        val now = System.currentTimeMillis()
+        if (localUntil > now) return true
+        if (localUntil > 0L) prefs.edit().remove(key).apply()
+        val rawUntil = findThread(threadId)?.optString("muteUntil").orEmpty()
+        val parsed = rawUntil.toLongOrNull() ?: return false
+        if (parsed <= 0L) return false
+        val untilMillis = if (parsed < 1_000_000_000_000L) parsed * 1000L else parsed
+        return untilMillis > now
     }
 
     private fun finishThreadRefresh(onComplete: (() -> Unit)?) {
