@@ -5493,6 +5493,14 @@ open class MainActivity : Activity() {
         io.execute {
             try {
                 FcaBridgeClient.call("threadAction", payload, 60000)
+                if (action == "mute") {
+                    val seconds = extra.optLong("seconds", 0L).coerceAtLeast(0L)
+                    val until = System.currentTimeMillis() + seconds * 1000L
+                    ExternalPreferences.get(this, "omega_thread_mutes").edit()
+                        .putLong("${sessionUserId}_${threadId}", until)
+                        .apply()
+                    AppDebugLog.record("INFO", "NOTIFICATIONS", "Saved mute state for conversation")
+                }
                 handler.post {
                     toast("Conversation updated")
                     if (returnToChats) showChats()
