@@ -33,10 +33,13 @@ object E2EEBridgeManager {
         return try { current?.isE2EEConnected() == true } catch (_: Exception) { false }
     }
 
+    // Messenger default E2EE (Tincan) uses 7, 8 and 13. Types 15 and 16
+    // are encrypted-over-WhatsApp conversations. Keep this in sync with mobile.Bridge.
     fun isE2EEThreadType(threadType: Int): Boolean =
-        threadType == 15 || threadType == 16
+        threadType == 7 || threadType == 8 || threadType == 13 ||
+            threadType == 15 || threadType == 16
 
-    fun isGroupThreadType(threadType: Int): Boolean = threadType == 16
+    fun isGroupThreadType(threadType: Int): Boolean = threadType == 8 || threadType == 16
 
     fun start(
         context: Context,
