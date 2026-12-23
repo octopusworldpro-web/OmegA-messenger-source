@@ -234,41 +234,11 @@ async function handle(method, payload) {
       const allowedFolders = new Set(['INBOX', 'ARCHIVED', 'PENDING', 'OTHER']);
       if (!allowedFolders.has(folder)) throw new Error('Unsupported conversation folder');
       const threads = await api.getThreadList(limit, null, [folder]);
+      // getThreadList already includes participant names and profile pictures.
+      // Do not block the inbox on a second, optional getUserInfo network request.
+      // Keep the original participant payload intact for the Android UI.
       const rows = Array.isArray(threads) ? threads : [];
-      const participantIds = [...new Set(rows.flatMap((thread) =>
-        Array.isArray(thread && thread.participants)
-          ? thread.participants.map((participant) => String(
-            participant && typeof participant === 'object'
-              ? participant.userID || participant.id || participant.userId || ''
-              : participant || ''
-          )).filter(Boolean)
-          : []
-      ))];
-      let profiles = {};
-      if (participantIds.length && typeof api.getUserInfo === 'function') {
-        try { profiles = await api.getUserInfo(participantIds) || {}; }
-        catch { profiles = {}; }
-      }
-      const enriched = rows.map((thread) => ({
-        ...thread,
-        participants: (Array.isArray(thread && thread.participants) ? thread.participants : []).map((participant) => {
-          const id = String(
-            participant && typeof participant === 'object'
-              ? participant.userID || participant.id || participant.userId || ''
-              : participant || ''
-          );
-          const profile = profiles[id] || {};
-          return {
-            ...(participant && typeof participant === 'object' ? participant : {}),
-            userID: id,
-            name: profile.name || profile.fullName || profile.firstName ||
-              (participant && typeof participant === 'object' ? participant.name : '') || id,
-            profilePicture: profile.thumbSrc || profile.profileUrl ||
-              (participant && typeof participant === 'object' ? participant.profilePicture : '') || ''
-          };
-        })
-      }));
-      return { folder, threads: safeValue(enriched) };
+      return { folder, threads: safeValue(rows) };
     }
 
     case 'searchThreads': {
