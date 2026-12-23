@@ -2258,8 +2258,7 @@ open class MainActivity : Activity() {
             it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
         } ?: 0
         if (isE2EEThread(activeThread, activeThreadType)) {
-            val historyRestored = ExternalPreferences.get(this, "omega_e2ee")
-                .getBoolean("history_restored_$sessionUserId", false)
+            val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (historyRestored && E2EEBridgeManager.isConnected(sessionUserId)) {
                 maybeLoadE2EEHistory(threadId, force = true)
             } else if (currentMessages.length() == 0) {
@@ -2417,8 +2416,7 @@ open class MainActivity : Activity() {
             it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
         } ?: 0
         if (isE2EEThread(activeThread, activeThreadType)) {
-            val historyRestored = ExternalPreferences.get(this, "omega_e2ee")
-                .getBoolean("history_restored_$sessionUserId", false)
+            val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (!historyRestored || !E2EEBridgeManager.isConnected(sessionUserId)) {
                 loadingOlderMessages = false
                 container.removeView(indicator)
