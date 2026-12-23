@@ -1673,7 +1673,7 @@ open class MainActivity : Activity() {
         val requestedUser = sessionUserId
         io.execute {
             try {
-                val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 60).put("folder", requestedFolder))
+                val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 60).put("folder", requestedFolder), 75_000)
                 val items = result.optJSONArray("threads") ?: JSONArray()
                 ThreadCache.save(this, requestedUser, requestedFolder, items)
                 handler.post {
