@@ -14,6 +14,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Facebook trusted-device persistence:** On app logout, clear only account authentication cookies while preserving Facebook device-recognition cookies and browser storage, so future sign-ins can reuse the remembered device. Backing out of sign-in no longer clears browser cookies.
+
 - **[FIX] Browser logout detector:** Keep a single main-frame navigation listener and correctly recognize Facebook logout/login redirects before synchronizing the app session.
 
 - **[FIX] Browser logout synchronization:** Logging out of Facebook in the in-app browser now invalidates the matching OmegA session and returns to sign-in, while preserving encrypted device keys and history.
