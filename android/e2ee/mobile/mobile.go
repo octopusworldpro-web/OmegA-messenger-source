@@ -273,9 +273,21 @@ func (b *Bridge) RestorePIN(pin string) (string, error) {
 	b.historyMu.Unlock()
 	if existing != nil {
 		if existing.Enrollment != nil {
-			return b.retryHistoryEnrollment(ctx, history, existing)
+			result, retryErr := b.retryHistoryEnrollment(ctx, history, existing)
+			if retryErr != nil {
+				return "", retryErr
+			}
+			var state map[string]any
+			if err = json.Unmarshal([]byte(result), &state); err != nil {
+				return "", fmt.Errorf("parse pending Secure Storage enrollment result: %w", err)
+			}
+			// Retrying an existing enrollment does not validate the newly entered PIN.
+			state["pinVerified"] = false
+			return marshal(state)
 		}
-		return marshal(map[string]any{"status": "already_restored"})
+		// Local history-device state is already enrolled. Do not report a PIN
+		// verification merely because recovery is no longer required.
+		return marshal(map[string]any{"status": "already_restored", "pinVerified": false})
 	}
 	if client.DeviceStore == nil || client.DeviceStore.Device == nil || client.DeviceStore.Device.IdentityKey == nil {
 		return "", errors.New("Messenger Signal identity is unavailable for Secure Storage enrollment")
@@ -322,12 +334,12 @@ func (b *Bridge) RestorePIN(pin string) (string, error) {
 	b.historyMu.Unlock()
 	device, err := history.AddDevice(ctx, enrollment)
 	if err != nil {
-		return marshal(map[string]any{"status": "enrollment_pending", "retryable": true})
+		return marshal(map[string]any{"status": "enrollment_pending", "retryable": true, "pinVerified": true})
 	}
 	b.historyMu.Lock()
 	b.historyDevice = device
 	b.historyMu.Unlock()
-	return marshal(map[string]any{"status": "restored"})
+	return marshal(map[string]any{"status": "restored", "pinVerified": true})
 }
 
 func (b *Bridge) retryHistoryEnrollment(ctx context.Context, history *securehistory.Client, device *securehistory.Device) (string, error) {
@@ -337,12 +349,12 @@ func (b *Bridge) retryHistoryEnrollment(ctx context.Context, history *securehist
 	enrollment := &securehistory.Enrollment{Device: device, Info: device.Enrollment}
 	restored, err := history.AddDevice(ctx, enrollment)
 	if err != nil {
-		return marshal(map[string]any{"status": "enrollment_pending", "retryable": true})
+		return marshal(map[string]any{"status": "enrollment_pending", "retryable": true, "pinVerified": false})
 	}
 	b.historyMu.Lock()
 	b.historyDevice = restored
 	b.historyMu.Unlock()
-	return marshal(map[string]any{"status": "restored"})
+	return marshal(map[string]any{"status": "restored", "pinVerified": false})
 }
 
 func (b *Bridge) RetryHistoryEnrollment() (string, error) {
