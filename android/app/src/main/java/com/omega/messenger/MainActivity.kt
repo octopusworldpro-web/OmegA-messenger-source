@@ -1763,7 +1763,9 @@ open class MainActivity : Activity() {
 
     private fun isGroupThread(thread: JSONObject): Boolean {
         val participants = thread.optJSONArray("participants") ?: JSONArray()
-        val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+        val threadId = thread.optString("threadID", thread.optString("threadId", thread.optString("id")))
+        val listedType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+        val threadType = effectiveThreadType(threadId, listedType)
         return thread.optBoolean("isGroup", false) ||
             threadType == 2 ||
             E2EEBridgeManager.isGroupThreadType(threadType) ||
@@ -1972,7 +1974,7 @@ open class MainActivity : Activity() {
                 }
             }
         }
-        if (isE2EEThread(thread, currentThreadType)) {
+        if (isE2EEThread(threadId, thread, currentThreadType)) {
             headerRow.addView(label("🔒", 17, blue, true).apply {
                 contentDescription = "End-to-end encrypted conversation"
                 gravity = Gravity.CENTER
@@ -2262,7 +2264,7 @@ open class MainActivity : Activity() {
         val activeThreadType = activeThread?.let {
             it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
         } ?: 0
-        if (isE2EEThread(activeThread, activeThreadType)) {
+        if (isE2EEThread(threadId, activeThread, activeThreadType)) {
             val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (historyRestored && E2EEBridgeManager.isConnected(sessionUserId)) {
                 maybeLoadE2EEHistory(threadId, force = true)
@@ -3499,7 +3501,7 @@ open class MainActivity : Activity() {
         val activeThread = findThread(threadId)
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
         val encryptedThread = isE2EEThread(activeThread, activeThreadType)
-        val isE2EEGroup = isE2EEGroupThread(activeThread, activeThreadType)
+        val isE2EEGroup = isE2EEGroupThread(threadId, activeThread, activeThreadType)
         if (encryptedThread && attachmentUri != null) {
             toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
             return
@@ -5905,13 +5907,19 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun isE2EEThread(thread: JSONObject?, threadType: Int): Boolean =
-        E2EEBridgeManager.isE2EEThreadType(threadType) ||
+    private fun effectiveThreadType(threadId: String, fallbackType: Int): Int {
+        if (threadId.isBlank()) return fallbackType
+        val syncedType = E2EEBridgeManager.getThreadType(sessionUserId, threadId)
+        return if (syncedType > 0) syncedType else fallbackType
+    }
+
+    private fun isE2EEThread(threadId: String, thread: JSONObject?, threadType: Int): Boolean =
+        E2EEBridgeManager.isE2EEThreadType(effectiveThreadType(threadId, threadType)) ||
             thread?.optBoolean("isE2EE", false) == true ||
             thread?.optBoolean("isEncrypted", false) == true
 
-    private fun isE2EEGroupThread(thread: JSONObject?, threadType: Int): Boolean =
-        E2EEBridgeManager.isGroupThreadType(threadType) ||
+    private fun isE2EEGroupThread(threadId: String, thread: JSONObject?, threadType: Int): Boolean =
+        E2EEBridgeManager.isGroupThreadType(effectiveThreadType(threadId, threadType)) ||
             thread?.optBoolean("isGroup", false) == true ||
             (thread?.optJSONArray("participants")?.length() ?: 0) > 2
 
@@ -6240,7 +6248,7 @@ open class MainActivity : Activity() {
         if (threadId != selectedThreadId || !E2EEBridgeManager.isConnected(sessionUserId)) return
         val thread = findThread(threadId) ?: return
         val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
-        val encrypted = isE2EEThread(thread, threadType)
+        val encrypted = isE2EEThread(threadId, thread, threadType)
         if (!encrypted) return
         E2EEBridgeManager.fetchHistory(sessionUserId, threadId, E2EEBridgeManager.isGroupThreadType(threadType) || thread.optBoolean("isGroup", false), 0L, 50) { raw, error ->
             handler.post {
