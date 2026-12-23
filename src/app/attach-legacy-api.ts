@@ -457,21 +457,20 @@ export function attachLegacyApiSurface(
     }
   }) as Record<string, Loose>;
 
+  const isAndroidMessengerRuntime = process.env.OMEGA_MESSENGER_ANDROID === "1";
   const attachRealtimeListener = createLegacyListenMqttFactory(logger);
   const rawListenMqtt = attachRealtimeListener(defaultFuncs, api, ctx);
   let humanizer: ReturnType<typeof createHumanizerController> | undefined;
-  let pendingHumanizerOptions: HumanizerOptions = {};
-  const getHumanizer = () => humanizer;
+  const getHumanizer = () => isAndroidMessengerRuntime ? undefined : humanizer;
   const listenMqtt = (callback?: Loose, options?: Loose) => {
     const emitter = rawListenMqtt(callback, options);
-    if (!humanizer && ctx._middleware) {
+    if (!isAndroidMessengerRuntime && !humanizer && ctx._middleware) {
       humanizer = createHumanizerController(ctx._middleware, (...args: Loose[]) => api.sendTypingIndicator?.(...args));
-      humanizer.setOptions(pendingHumanizerOptions);
     }
     return emitter;
   };
 
-  if (!ctx._scheduler) {
+  if (!isAndroidMessengerRuntime && !ctx._scheduler) {
     ctx._scheduler = createSchedulerDomain({
       sendMessage: (...args: Loose[]) => api.sendMessage(...args),
       logger
@@ -523,7 +522,7 @@ export function attachLegacyApiSurface(
     changeBio: account.changeBio,
     enableAutoSaveAppState: account.enableAutoSaveAppState,
     getCurrentUserID: account.getCurrentUserID,
-    getHumanizer,
+    getHumanizer: isAndroidMessengerRuntime ? undefined : getHumanizer,
     handleFriendRequest: account.handleFriendRequest,
     logout: account.logout,
     refreshFb_dtsg: account.refreshFb_dtsg,
@@ -565,7 +564,7 @@ export function attachLegacyApiSurface(
     muteThread: threads.mute,
     removeUserFromGroup: threads.removeUser,
     resolvePhotoUrl: messages.resolvePhotoUrl,
-    scheduler: ctx._scheduler,
+    scheduler: isAndroidMessengerRuntime ? undefined : ctx._scheduler,
     searchForThread: threads.search,
     sendMessage: messages.send,
     sendImage: mediaShortcuts.sendImage,
@@ -658,7 +657,7 @@ export function attachLegacyApiSurface(
       resumeAfterCheckpoint,
       changeBlockedStatus: account.changeBlockedStatus,
       setOptions: api.setOptions,
-      getHumanizer,
+      getHumanizer: isAndroidMessengerRuntime ? undefined : getHumanizer,
       setPostReaction: account.setPostReaction,
       reactToPost: account.setPostReaction,
       reactToComment: social.reactToComment,
@@ -671,7 +670,7 @@ export function attachLegacyApiSurface(
     }),
     realtime: compactNamespace({
       listen: listenMqtt,
-      getHumanizer,
+      getHumanizer: isAndroidMessengerRuntime ? undefined : getHumanizer,
       stop: bindLiveMethod(api, "stopListening"),
       stopAsync: bindLiveMethod(api, "stopListeningAsync"),
       useMiddleware: bindLiveMethod(api, "useMiddleware"),
@@ -685,7 +684,7 @@ export function attachLegacyApiSurface(
       post: http.post,
       postFormData: http.postFormData
     }),
-    scheduler: compactNamespace((ctx._scheduler || {}) as Record<string, Loose>)
+    scheduler: compactNamespace((isAndroidMessengerRuntime ? {} : (ctx._scheduler || {})) as Record<string, Loose>)
   };
 
   let loaded = 0;
