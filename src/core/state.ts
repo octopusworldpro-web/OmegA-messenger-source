@@ -147,8 +147,8 @@ export function createFcaState(input: Record<string, Loose>): FcaContext {
   }) as Loose as FcaContext;
 
   state.options = state.globalOptions || state.options;
-  if (typeof input.bypassAutomation === "function") {
-    state.bypassAutomation = (input.bypassAutomation as Function).bind(state);
+  if (typeof input.assertNoAutomationCheckpoint === "function") {
+    state.assertNoAutomationCheckpoint = (input.assertNoAutomationCheckpoint as Function).bind(state);
   }
   return state;
 }
