@@ -17,6 +17,7 @@ This file is the running record of user-visible changes made after the latest ve
 <!-- These entries are the user-visible changes queued for the 0.1.7 Beta line. -->
 
 - **[FEATURE] End-to-end encrypted chats:** Enable E2EE for one-to-one conversations, send and receive Messenger encrypted text, recover older encrypted history with the Secure Storage PIN, and keep decrypted E2EE messages out of the general plaintext cache. Encrypted media sending and creation of new encrypted groups remain unavailable.
+- **[FIX] Error diagnostics:** Preserve exception stack traces for bridge and E2EE failures, and include user-visible error notifications in Debug Logs. Raw E2EE event payloads and decrypted message content are not logged.
 - **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
 
 - **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.

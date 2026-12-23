@@ -7108,6 +7108,9 @@ open class MainActivity : Activity() {
         (error.message ?: "Unexpected error").replace(Regex("[\\r\\n]+"), " ").replace(Regex("(?i)FCA"), "messaging service").take(300)
 
     private fun toast(message: String) {
+        if (message.contains(Regex("(?i)(failed|could not|unable|error|unavailable|expired|denied)"))) {
+            AppDebugLog.record("ERROR", "UI", "User-visible error: " + message)
+        }
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 

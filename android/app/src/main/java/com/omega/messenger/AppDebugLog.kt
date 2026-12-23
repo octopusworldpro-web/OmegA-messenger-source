@@ -146,6 +146,21 @@ object AppDebugLog {
         }
     }
 
+    fun recordException(level: String, tag: String, operation: String, error: Throwable) {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        val trace = StringWriter()
+        error.printStackTrace(PrintWriter(trace))
+        val header = stamp + " [" + level + "] [" + tag + "] " + operation + ": " + error.javaClass.simpleName + ": " + (error.message ?: "no details")
+        val details = redact(trace.toString()).take(12000)
+        synchronized(lock) {
+            try {
+                val file = appContext?.let { logFile(it) } ?: return
+                file.appendText(header + "\n" + details.trimEnd() + "\n", Charsets.UTF_8)
+                trim(file)
+            } catch (_: Exception) { }
+        }
+    }
+
     fun read(context: Context): String = synchronized(lock) {
         try { logFile(context).takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty().replace(Regex("(?i)FCA"), "Messaging") }
         catch (_: Exception) { "Unable to read diagnostic log." }

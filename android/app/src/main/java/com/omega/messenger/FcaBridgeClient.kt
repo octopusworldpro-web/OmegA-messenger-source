@@ -70,7 +70,7 @@ object FcaBridgeClient {
             AppDebugLog.record("INFO", "FCA", "Request succeeded: $method (${SystemClock.elapsedRealtime() - startedAt} ms)")
             return envelope.optJSONObject("result") ?: JSONObject()
         } catch (error: Exception) {
-            AppDebugLog.record("ERROR", "FCA", "Request failed: $method (${SystemClock.elapsedRealtime() - startedAt} ms): ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
+            AppDebugLog.recordException("ERROR", "BRIDGE", "Request failed: " + method, error)
             throw error
         } finally {
             try { socket.close() } catch (_: Exception) { }

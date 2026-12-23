@@ -86,6 +86,7 @@ object E2EEBridgeManager {
                 }
             } catch (error: Exception) {
                 status = "Connection failed"
+                AppDebugLog.recordException("ERROR", "E2EE", "Secure messaging connection failed", error)
                 callback?.invoke(false, error.message?.take(240)?.ifBlank { "Secure messaging connection failed." }
                     ?: "Secure messaging connection failed.")
             }
@@ -111,6 +112,7 @@ object E2EEBridgeManager {
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Secure Storage status request failed", error)
                 callback(null, error.message?.take(240) ?: "Could not read Messenger Secure Storage status")
             }
         }
@@ -131,6 +133,7 @@ object E2EEBridgeManager {
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Secure Storage PIN restore failed", error)
                 callback(null, error.message?.take(240) ?: "Messenger Secure Storage restore failed")
             }
         }
@@ -147,6 +150,7 @@ object E2EEBridgeManager {
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Secure Storage enrollment retry failed", error)
                 callback(null, error.message?.take(240) ?: "Secure Storage enrollment retry failed")
             }
         }
@@ -167,6 +171,7 @@ object E2EEBridgeManager {
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Encrypted history fetch failed", error)
                 callback(null, error.message?.take(240) ?: "Encrypted history could not be loaded")
             }
         }
@@ -188,6 +193,7 @@ object E2EEBridgeManager {
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Encrypted text send failed", error)
                 callback(null, error.message?.take(240) ?: "Encrypted message could not be sent")
             }
         }
