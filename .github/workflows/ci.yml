@@ -1,4 +1,5 @@
 name: OmegA-Messenger
+# Keep Node 20 and 22 validation running on every main-branch push.
 
 on:
   workflow_dispatch: {}
