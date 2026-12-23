@@ -39,6 +39,8 @@ object MessageCache {
         val snapshot = JSONArray()
         for (index in 0 until messages.length()) {
             val original = messages.optJSONObject(index) ?: continue
+            // Decrypted E2EE messages must never enter the general plaintext message cache.
+            if (original.optBoolean("isE2EE", false)) continue
             val copy = JSONObject(original.toString())
             if (isViewOnce(original)) {
                 val safeAttachments = JSONArray()
