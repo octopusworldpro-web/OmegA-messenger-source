@@ -32,8 +32,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Apply non-breaking dependency security updates
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+      - name: Regenerate lockfile with patched dependency versions
+        if: matrix.node-version == 22
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
       - name: Commit updated lockfile
         if: matrix.node-version == 22
