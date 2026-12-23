@@ -5,7 +5,7 @@ import { createMediaShortcuts } from "../domains/messages/media-shortcuts";
 import { createUploadAttachmentCommand } from "../domains/messages/commands/upload-attachment";
 import { createRealtimeListener } from "../domains/realtime/listener";
 import { createRealtimeMiddlewareSystem } from "../domains/realtime/middleware";
-import { createHumanizerController, type HumanizerOptions } from "../domains/realtime/humanizer";
+import { createHumanizerController } from "../domains/realtime/humanizer";
 import { createSchedulerDomain } from "../domains/scheduler";
 import { createThreadsDomain } from "../domains/threads";
 import { createUsersDomain } from "../domains/users";
