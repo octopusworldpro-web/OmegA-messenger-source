@@ -179,7 +179,8 @@ object AppDebugLog {
     private fun redact(input: String): String {
         var value = input
         val patterns = listOf(
-            Regex("(?i)(password|passwd|cookie|cookies|appstate|access[_ -]?token|refresh[_ -]?token|fb_dtsg|authorization|bridgeToken|session)\\s*[:=]\\s*[^\\s,;]+") to "$1=[REDACTED]",
+            Regex("(?i)(password|passwd|cookie|cookies|appstate|access[_ -]?token|refresh[_ -]?token|fb_dtsg|authorization|bridgeToken|session|pin|recovery[_ -]?(code|key)|passphrase)\\s*[:=]\\s*[^\\s,;]+") to "$1=[REDACTED]",
+            Regex("(?i)([?&](?:access_token|token|session|fb_dtsg|cookie|pin|code)=)[^&\\s]+") to "$1[REDACTED]",
             Regex("(?i)(c_user|xs|fr|datr|sb|wd)=[^;\\s]+") to "$1=[REDACTED]",
             Regex("(?i)Bearer\\s+[^\\s,;]+") to "Bearer [REDACTED]"
         )
