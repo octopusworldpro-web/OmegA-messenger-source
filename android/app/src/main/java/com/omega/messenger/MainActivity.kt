@@ -5544,6 +5544,8 @@ open class MainActivity : Activity() {
         browser.settings.javaScriptEnabled = true
         browser.settings.domStorageEnabled = true
         browser.settings.loadsImagesAutomatically = true
+        browser.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+        if (Build.VERSION.SDK_INT >= 26) browser.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
         browser.settings.allowFileAccess = false
         browser.settings.allowContentAccess = false
         browser.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -5556,6 +5558,25 @@ open class MainActivity : Activity() {
             }
         }
         browser.webViewClient = object : WebViewClient() {
+            private var pageLoadStartedAt = 0L
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                pageLoadStartedAt = android.os.SystemClock.elapsedRealtime()
+                AppDebugLog.record("INFO", "BROWSER", "Page load started: " + (Uri.parse(url).host ?: "unknown host"))
+                super.onPageStarted(view, url, favicon)
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - pageLoadStartedAt).coerceAtLeast(0L)
+                AppDebugLog.record("INFO", "BROWSER", "Page load finished: " + (Uri.parse(url).host ?: "unknown host") + " (" + elapsed + " ms)")
+                super.onPageFinished(view, url)
+            }
+            override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame) AppDebugLog.record("ERROR", "BROWSER", "Main page load failed: " + (request.url.host ?: "unknown host") + "; code=" + error.errorCode + "; " + error.description)
+                super.onReceivedError(view, request, error)
+            }
+            override fun onReceivedHttpError(view: WebView, request: android.webkit.WebResourceRequest, response: android.webkit.WebResourceResponse) {
+                if (request.isForMainFrame) AppDebugLog.record("WARN", "BROWSER", "Main page returned HTTP " + response.statusCode + ": " + (request.url.host ?: "unknown host"))
+                super.onReceivedHttpError(view, request, response)
+            }
             private fun openInbox(uri: Uri): Boolean {
                 val pathMatch = Regex("^/(?:messages/t|messenger/t|t)/([0-9]+)").find(uri.path.orEmpty())
                 val id = pathMatch?.groupValues?.get(1)

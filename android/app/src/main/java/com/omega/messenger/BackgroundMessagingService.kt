@@ -111,7 +111,8 @@ class BackgroundMessagingService : Service() {
                     startPollingIfNeeded()
                 } catch (error: Exception) {
                     updateServiceNotification("Reconnect needed • open OmegA Messenger")
-                    android.util.Log.w("OmegaBackground", "Background session restore failed")
+                    AppDebugLog.recordException("ERROR", "BACKGROUND", "Background session restore failed", error)
+                    android.util.Log.w("OmegaBackground", "Background session restore failed", error)
                 }
             }
         }
@@ -157,7 +158,8 @@ class BackgroundMessagingService : Service() {
                             if (threadId.isNotBlank()) {
                                 try { UnsendMessageCache.persist(this@BackgroundMessagingService, userId, threadId, event) }
                                 catch (error: Exception) {
-                                    android.util.Log.w("OmegaBackground", "Unsend cache update failed")
+                                    AppDebugLog.recordException("WARN", "BACKGROUND", "Unsend cache update failed", error)
+                                    android.util.Log.w("OmegaBackground", "Unsend cache update failed", error)
                                 }
                             }
                         }
@@ -165,7 +167,8 @@ class BackgroundMessagingService : Service() {
                     }
                 } catch (error: Exception) {
                     if (pollGeneration.get() == generation && !appVisible) {
-                        android.util.Log.w("OmegaBackground", "Message event poll failed")
+                        AppDebugLog.recordException("WARN", "BACKGROUND", "Message event poll failed", error)
+                        android.util.Log.w("OmegaBackground", "Message event poll failed", error)
                         try { Thread.sleep(1_500) } catch (_: InterruptedException) { }
                     }
                 }
@@ -189,7 +192,8 @@ class BackgroundMessagingService : Service() {
                     val notificationId = reply.optInt("notificationId")
                     (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
                 } catch (error: Exception) {
-                    android.util.Log.e("OmegaBackground", "Notification reply failed")
+                    AppDebugLog.recordException("ERROR", "BACKGROUND", "Notification reply failed", error)
+                    android.util.Log.e("OmegaBackground", "Notification reply failed", error)
                 }
             }
         }

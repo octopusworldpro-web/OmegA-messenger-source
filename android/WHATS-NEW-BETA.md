@@ -14,6 +14,9 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[IMPROVEMENT] Browser diagnostics and loading:** Keep the WebView's normal HTTP cache enabled, record page-load duration, and capture main-frame network and HTTP failures in Debug Logs without recording full URLs or query parameters.
+- **[FIX] Background error visibility:** Preserve exception details for background session restoration, event polling, notification replies, and cache-update failures in Debug Logs.
+
 <!-- These entries are the user-visible changes queued for the 0.1.7 Beta line. -->
 
 - **[FEATURE] End-to-end encrypted chats:** Enable E2EE for one-to-one conversations, send and receive Messenger encrypted text, recover older encrypted history with the Secure Storage PIN, and keep decrypted E2EE messages out of the general plaintext cache. Encrypted media sending and creation of new encrypted groups remain unavailable.
