@@ -1,6 +1,6 @@
 # Android E2EE and Messenger Secure Storage
 
-Status: implementation in progress. The Go engine and Labyrinth adapter are being integrated; the Android UI, Keystore persistence, and real-account interoperability tests are not yet complete. Do not enable E2EE or advertise PIN restore as ready until those checks pass.
+Status: Android integration is wired into the opt-in Menu controls, one-to-one encrypted-chat action, Go Mobile bridge, encrypted text send/receive path, Secure Storage PIN recovery, and encrypted-history loader. The Go AAR and APK build successfully in GitHub Actions. Real-account recovery/interoperability, media transfer/decryption, and end-to-end acceptance tests remain pending. Do not describe the feature as fully Messenger-equivalent until those checks pass.
 
 ## Intended architecture
 
@@ -9,7 +9,7 @@ Status: implementation in progress. The Go engine and Labyrinth adapter are bein
 - Secure Storage uses Meta's actual Labyrinth/Vesta flow: backup discovery, OPAQUE PIN recovery, virtual-device enrollment, epoch derivation, and paginated message decryption.
 - The PIN is entered only inside OmegA Messenger. It is never stored or logged. The recovery code is used in memory and cleared after enrollment.
 - The server's remaining-attempt count is surfaced for incorrect PINs. No automatic PIN retries or brute-force behavior.
-- Signal device data and Labyrinth history-device state must be encrypted at rest with Android Keystore before the feature is enabled.
+- Signal device data and Labyrinth history-device state are encrypted at rest with Android Keystore. Decrypted E2EE messages are excluded from the general plaintext MessageCache.
 - Sending remains an explicit user action. No auto-replies, scheduled messages, broadcasts, or automatic outgoing interactions are permitted.
 - Facebook checkpoints/challenges stop the flow; no bypass or detection-evasion behavior is allowed.
 
@@ -19,11 +19,13 @@ Status: implementation in progress. The Go engine and Labyrinth adapter are bein
 - mautrix/meta, pinned at commit fcd011b4fe660b27dc3b0745b7f8d01a2eed8d68, AGPL-3.0. Its pkg/messagix/securehistory package implements the Messenger Secure Storage/Labyrinth recovery and history operations. OmegA Messenger's AGPL-3.0-or-later licence is compatible with this dependency.
 - The dependency versions and checksums are recorded in this directory's go.mod and go.sum.
 
-## Verification still required
+## Verification status and remaining work
 
-1. Build the Go Mobile AAR for Android ARM64 in GitHub Actions.
-2. Verify the AAR is loaded by the Android app and the authenticated Facebook account ID matches the active FCA session.
-3. Verify encrypted device state and history-device state are stored only through Android Keystore encryption.
-4. Test PIN success, wrong PIN and remaining-attempt handling, pending enrollment retry, and restore of multiple history pages.
-5. Test direct/group E2EE text, replies, media download/decryption, and no-plaintext-fallback behavior on a real test account.
-6. Verify old history remains intact and no existing session/cache/database files are deleted.
+1. **Build verified:** Go Mobile AAR and Android ARM64 APK build, signing, alignment, package/version, SDK, and ABI checks pass in GitHub Actions.
+2. **Implemented, real account check pending:** The bridge validates that the Messenger cookie account ID matches the active FCA account.
+3. **Implemented, device test pending:** Signal device state and Labyrinth history-device state are stored through the Android Keystore-backed AES-GCM vault. PINs and recovery codes are not persisted.
+4. **Implemented, real backup test pending:** PIN success, incorrect PIN/remaining-attempt handling, pending enrollment retry, and history-page retrieval are wired into the Android UI.
+5. **Text path wired, acceptance test pending:** Direct/group encrypted text send, incoming E2EE events, and reply metadata use the Go bridge. One-to-one conversations can be explicitly marked for E2EE; the first text send creates/uses the encrypted direct thread. Detected encrypted threads do not use the FCA plaintext send path.
+6. **Not yet complete:** Encrypted media sending, attachment download/decryption in the Android renderer, creation of new encrypted groups, and full multi-page older-history pagination still need implementation and tests.
+7. **Storage safety:** Decrypted E2EE messages are not written to the general plaintext MessageCache. Existing session, cache, and database files are not deleted or replaced by this integration.
+8. **Required acceptance:** Test two real Messenger accounts, PIN recovery, wrong-PIN attempt reporting, direct/group send/receive, replies, reconnect, and history restoration before claiming Messenger parity.

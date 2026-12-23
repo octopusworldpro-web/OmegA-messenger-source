@@ -1841,6 +1841,8 @@ open class MainActivity : Activity() {
         root.animate().alpha(1f).setDuration(170).start()
         val thread = findThread(threadId)
         val participants = thread?.optJSONArray("participants") ?: JSONArray()
+        val currentThreadType = thread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
+        val e2eeEnabledForConversation = isE2EEThreadEnabled(threadId, thread, currentThreadType)
         val uniqueMentionIds = mutableSetOf<String>()
         mentionMembers = (0 until participants.length()).mapNotNull { participants.optJSONObject(it) }
             .filter { member ->
@@ -1875,6 +1877,20 @@ open class MainActivity : Activity() {
                     refresh.isEnabled = true
                     refresh.text = "↻"
                 }
+            }
+        }
+        val encryptionButton = premiumIconButton(
+            if (e2eeEnabledForConversation) "🔒" else "🔐",
+            if (e2eeEnabledForConversation) "End-to-end encryption active" else "Start encrypted chat",
+            44, true
+        )
+        headerRow.addView(encryptionButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
+        encryptionButton.setOnClickListener {
+            if (isE2EEThreadEnabled(threadId, thread, currentThreadType)) {
+                if (E2EEBridgeManager.isConnected(sessionUserId)) toast("End-to-end encryption is active for this conversation.")
+                else toast("Connect end-to-end encryption in Menu before sending.")
+            } else {
+                enableE2EEForConversation(threadId, thread, participants, currentThreadType, encryptionButton)
             }
         }
         val details = premiumIconButton("⋮", "Conversation options", 44, true)
@@ -3284,8 +3300,8 @@ open class MainActivity : Activity() {
         val attachmentName = pendingAttachmentName
         val activeThread = findThread(threadId)
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
-        val isE2EEThread = E2EEBridgeManager.isE2EEThreadType(activeThreadType) ||
-            activeThread?.optBoolean("isE2EE", false) == true || activeThread?.optBoolean("isEncrypted", false) == true
+        val isE2EEThread = isE2EEThreadEnabled(threadId, activeThread, activeThreadType)
+        val isE2EEGroup = isE2EEGroupThread(activeThread, activeThreadType)
         if (isE2EEThread && attachmentUri != null) {
             toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
             return
@@ -3466,7 +3482,7 @@ open class MainActivity : Activity() {
                     }
                     val sent = sendEncryptedTextBlocking(
                         threadId,
-                        activeThreadType == 16,
+                        isE2EEGroup,
                         body,
                         replyToMessageId.orEmpty(),
                         if (replySenderId.isBlank()) "" else "$replySenderId@msgr"
@@ -5636,6 +5652,52 @@ open class MainActivity : Activity() {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             catch (_: Exception) { toast("Cannot open this link.") }
         }
+    }
+
+    private fun isE2EEThreadEnabled(threadId: String, thread: JSONObject?, threadType: Int): Boolean {
+        if (E2EEBridgeManager.isE2EEThreadType(threadType) ||
+            thread?.optBoolean("isE2EE", false) == true ||
+            thread?.optBoolean("isEncrypted", false) == true) return true
+        if (sessionUserId.isBlank()) return false
+        val enabled = ExternalPreferences.get(this, "omega_e2ee_threads_" + sessionUserId)
+            .getStringSet("threads", emptySet()) ?: emptySet()
+        return enabled.contains(threadId)
+    }
+
+    private fun isE2EEGroupThread(thread: JSONObject?, threadType: Int): Boolean {
+        if (threadType == 16 || thread?.optBoolean("isGroup", false) == true) return true
+        return (thread?.optJSONArray("participants")?.length() ?: 0) > 2
+    }
+
+    private fun enableE2EEForConversation(
+        threadId: String,
+        thread: JSONObject?,
+        participants: JSONArray,
+        threadType: Int,
+        actionButton: TextView
+    ) {
+        if (!E2EEBridgeManager.isConnected(sessionUserId)) {
+            toast("Enable end-to-end encryption in Menu first.")
+            return
+        }
+        if (isE2EEGroupThread(thread, threadType) || participants.length() > 2) {
+            toast("Only an existing Messenger encrypted group can use group E2EE. New group encryption is not enabled yet.")
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Start encrypted chat")
+            .setMessage("The next text message in this one-to-one conversation will use Messenger end-to-end encryption. Existing unencrypted messages will not be converted. Encrypted media sending is not enabled yet.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Enable") { _, _ ->
+                val preferences = ExternalPreferences.get(this, "omega_e2ee_threads_" + sessionUserId)
+                val enabledThreads = HashSet(preferences.getStringSet("threads", emptySet()) ?: emptySet())
+                enabledThreads.add(threadId)
+                preferences.edit().putStringSet("threads", enabledThreads).apply()
+                actionButton.text = "🔒"
+                actionButton.contentDescription = "End-to-end encryption enabled"
+                toast("Encrypted mode enabled. Your next text message will be sent using E2EE.")
+            }
+            .show()
     }
 
     private fun registerE2EEReceiver() {

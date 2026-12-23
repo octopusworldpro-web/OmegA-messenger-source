@@ -263,6 +263,7 @@ jobs:
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
 
+            [FEATURE] Android E2EE: opt in to encrypt one-to-one conversations, send and receive Messenger E2EE text, recover Secure Storage with a PIN, and load encrypted history. Detected encrypted threads block plaintext fallback; encrypted media and new group encryption remain unavailable.
             [FIX] Chat Head positioning: preserve each bubble's screen position across service restarts, correct drag direction and edge snapping, and keep avatars matched to their conversations.
             [FIX] Independent Chat Head window: open and switch conversations inside the service-owned floating overlay; minimize the panel without removing its bubble, or close the selected bubble.
             [IMPROVEMENT] Update download diagnostics: show DownloadManager state and pause/failure reasons, and record status transitions and stalled-at-zero progress in private on-device logs.

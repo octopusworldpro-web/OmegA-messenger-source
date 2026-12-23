@@ -8,7 +8,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable tag: [`v0.1.6`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6)
 - Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.6/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.22`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528)
+- Latest published Beta: [`0.1.7-beta.40`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.40)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
@@ -16,6 +16,7 @@ This file is the running record of user-visible changes made after the latest ve
 
 <!-- These entries are the user-visible changes queued for the 0.1.7 Beta line. -->
 
+- **[FEATURE] End-to-end encrypted chats:** Enable E2EE for one-to-one conversations, send and receive Messenger encrypted text, recover older encrypted history with the Secure Storage PIN, and keep decrypted E2EE messages out of the general plaintext cache. Encrypted media sending and creation of new encrypted groups remain unavailable.
 - **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
 
 - **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
@@ -66,6 +67,7 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 
 ## Pending changes for the next Stable release
 
+- **[FEATURE] End-to-end encrypted chats:** Enable E2EE for one-to-one conversations, send and receive Messenger encrypted text, recover older encrypted history with the Secure Storage PIN, and keep decrypted E2EE messages out of the general plaintext cache. Encrypted media sending and creation of new encrypted groups remain unavailable.
 - **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
 - **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
 - **[FIX] Independent Chat Head window:** Open the service-owned expanded overlay directly; switch conversations inside that same window, minimize without removing the bubble, or close the selected bubble.
