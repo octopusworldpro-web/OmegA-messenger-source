@@ -44,15 +44,44 @@ function safeValue(value) {
 }
 
 function safeError(error) {
-  const message = error && typeof error.message === 'string'
-    ? error.message
-    : String(error || 'Unknown FCA error');
+  const safeFields = [
+    'message', 'error', 'error_description', 'error_user_msg',
+    'errorSummary', 'errorTitle', 'description', 'code',
+    'error_code', 'error_subcode', 'status', 'type', 'fbtrace_id'
+  ];
+  const collect = (value, depth = 0) => {
+    if (depth > 3 || value == null) return value == null ? undefined : String(value);
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
+    if (value instanceof Error) {
+      const result = { name: value.name, message: value.message };
+      for (const key of ['code', 'status', 'cause']) {
+        if (value[key] != null) result[key] = collect(value[key], depth + 1);
+      }
+      return result;
+    }
+    if (typeof value !== 'object') return String(value);
+    const result = {};
+    for (const key of safeFields) {
+      if (Object.prototype.hasOwnProperty.call(value, key) && value[key] != null) {
+        result[key] = collect(value[key], depth + 1);
+      }
+    }
+    if (Object.keys(result).length) return result;
+    return Object.prototype.toString.call(value);
+  };
+  let message;
+  try {
+    const details = collect(error);
+    message = typeof details === 'string' ? details : JSON.stringify(details);
+  } catch {
+    message = error && typeof error.message === 'string' ? error.message : 'Unknown FCA error';
+  }
   return message
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/(c_user|xs|fr|datr|sb|wd)=([^;\s&]+)/gi, '$1=[redacted]')
     .replace(/(password|passwd|pass|cookie|appstate|access[_-]?token|refresh[_-]?token|fb_dtsg|authorization|bridgeToken|session)=([^;\s&]+)/gi, '$1=[redacted]')
     .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
-    .slice(0, 500);
+    .slice(0, 1000);
 }
 
 function enqueueEvent(event) {
