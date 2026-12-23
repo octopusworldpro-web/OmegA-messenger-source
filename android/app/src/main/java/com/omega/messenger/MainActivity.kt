@@ -2435,7 +2435,12 @@ open class MainActivity : Activity() {
                 before, 50
             ) { raw, error ->
                 handler.post {
-                    if (threadId != selectedThreadId) return@post
+                    if (threadId != selectedThreadId) {
+                        loadingOlderMessages = false
+                        container.removeView(indicator)
+                        onComplete?.invoke()
+                        return@post
+                    }
                     loadingOlderMessages = false
                     container.removeView(indicator)
                     if (error != null) {
