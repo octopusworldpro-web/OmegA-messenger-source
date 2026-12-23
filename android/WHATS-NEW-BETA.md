@@ -14,6 +14,10 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Personal inbox recovery:** Detect groups-only Facebook inbox responses, preserve previously cached one-to-one conversations instead of overwriting them, and log safe direct/group thread counts for diagnosis.
+- **[FIX] Message history compatibility:** Accept supported Facebook GraphQL message-thread response envelopes using either nodes or edges, and report safe response-key diagnostics when Facebook returns an unsupported shape.
+- **[FIX] E2EE readiness:** Wait for the encrypted transport to become connected before reporting success or checking Secure Storage, with a bounded timeout and clear failure reason.
+
 - **[FIX] Facebook trusted-device persistence:** On app logout, clear only account authentication cookies while preserving Facebook device-recognition cookies and browser storage, so future sign-ins can reuse the remembered device. Backing out of sign-in no longer clears browser cookies.
 
 - **[FIX] Browser logout detector:** Keep a single main-frame navigation listener and correctly recognize Facebook logout/login redirects before synchronizing the app session.
