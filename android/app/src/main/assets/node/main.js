@@ -6,6 +6,8 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const runtimeDirectory = process.env.OMEGA_RUNTIME_ROOT || process.cwd();
 try { process.chdir(runtimeDirectory); } catch { }
+// This runtime is a user-operated Messenger client, not a bot host.
+process.env.OMEGA_MESSENGER_ANDROID = '1';
 const { loginAsync, listenMqtt, ensureDatabaseReady } = require('./omega-fca.cjs');
 const statusPath = process.env.OMEGA_RUNTIME_STATUS_PATH;
 if (!statusPath) throw new Error('OMEGA_RUNTIME_STATUS_PATH was not provided by Android');
