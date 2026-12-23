@@ -3,7 +3,7 @@ name: OmegA Messenger Android APK
 on:
   # Build and publish the APK automatically when Messenger app/runtime sources change.
   push:
-    branches: [messenger]
+    branches: [main]
     paths:
       - "android/**"
       - "!android/WHATS-NEW-BETA.md"
