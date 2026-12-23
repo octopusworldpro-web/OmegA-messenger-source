@@ -14,6 +14,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[IMPROVEMENT] Messenger-style Secure Storage PIN entry:** Replace the plain PIN field with six rounded, individually highlighted digit cells, masked digits, numeric-only input, six-digit limit, and automatic keyboard focus. Keep the existing Secure Storage verification and recovery flow unchanged.
+
 - **[FIX] Muted conversation notifications:** Respect Messenger mute expiry for direct chats and groups in background push alerts and the in-app Notifications feed. Persist the mute expiry locally after a successful mute action so alerts are suppressed immediately, including when the app moves to the background.
 - **[FIX] CI compatibility:** Preserve the established `invalid message_thread response` error contract while retaining the expanded Facebook response-envelope diagnostics.
 
