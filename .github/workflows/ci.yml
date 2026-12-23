@@ -32,17 +32,19 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Regenerate and commit lockfile on manual run
-        if: github.event_name == 'workflow_dispatch' && matrix.node-version == 22
+      - name: Apply non-breaking dependency security updates
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+
+      - name: Commit updated lockfile
+        if: matrix.node-version == 22
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           if git diff --quiet -- package-lock.json; then
             echo "package-lock.json is already up to date."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add package-lock.json
-            git commit -m "chore: regenerate package lockfile"
+            git commit -m "chore: apply non-breaking dependency security updates"
             git push
           fi
 
