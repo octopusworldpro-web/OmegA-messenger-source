@@ -1,0 +1,534 @@
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/whatsmeow/types"
+
+	"github.com/octopusworldpro-web/omega-messenger-e2ee/bridge"
+)
+
+type Bridge struct {
+	mu             sync.Mutex
+	historyMu      sync.Mutex
+	client         *bridge.Client
+	expectedUserID int64
+	historyDevice  *securehistory.Device
+}
+
+type historyPage struct {
+	Messages       []*bridge.E2EEMessage "json:\"messages\""
+	Before         int64                 "json:\"before\""
+	After          int64                 "json:\"after\""
+	HasMoreBefore  bool                  "json:\"hasMoreBefore\""
+	HasMoreAfter   bool                  "json:\"hasMoreAfter\""
+	DecodeErrors   int                   "json:\"decodeErrors,omitempty\""
+}
+
+func NewBridge() *Bridge { return &Bridge{} }
+
+// Init accepts the existing authenticated cookie header and Android-Keystore
+// decrypted device state. It never writes device keys to disk itself.
+func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceData string) error {
+	b.Close()
+	expected, err := strconv.ParseInt(strings.TrimSpace(expectedUserID), 10, 64)
+	if err != nil || expected <= 0 {
+		return errors.New("a verified Messenger account ID is required")
+	}
+	cookies := parseCookieHeader(cookieHeader)
+	if cookies["c_user"] != strconv.FormatInt(expected, 10) || cookies["xs"] == "" {
+		return errors.New("Messenger session cookies do not match the active app account")
+	}
+	if strings.TrimSpace(deviceData) == "" {
+		memoryStore, storeErr := bridge.NewDeviceStoreMemoryOnly()
+		if storeErr != nil {
+			return fmt.Errorf("create in-memory E2EE identity: %w", storeErr)
+		}
+		deviceData, err = memoryStore.GetDeviceData()
+		if err != nil {
+			return fmt.Errorf("serialize in-memory E2EE identity: %w", err)
+		}
+	}
+	client, err := bridge.NewClient(&bridge.ClientConfig{
+		Cookies:    cookies,
+		Platform:   "messenger",
+		DeviceData: deviceData,
+		LogLevel:   "none",
+	})
+	if err != nil {
+		return fmt.Errorf("initialize Messenger E2EE client: %w", err)
+	}
+	var restoredDevice *securehistory.Device
+	if strings.TrimSpace(historyDeviceData) != "" {
+		if err = json.Unmarshal([]byte(historyDeviceData), &restoredDevice); err != nil {
+			client.Disconnect()
+			return fmt.Errorf("invalid encrypted history-device state: %w", err)
+		}
+		if restoredDevice == nil || restoredDevice.ID == "" || restoredDevice.BackupID == "" {
+			client.Disconnect()
+			return errors.New("encrypted history-device state is incomplete")
+		}
+	}
+	b.mu.Lock()
+	b.client = client
+	b.expectedUserID = expected
+	b.mu.Unlock()
+	b.historyMu.Lock()
+	b.historyDevice = restoredDevice
+	b.historyMu.Unlock()
+	return nil
+}
+
+func parseCookieHeader(header string) map[string]string {
+	cookies := make(map[string]string)
+	for _, part := range strings.Split(header, ";") {
+		name, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || name == "" {
+			continue
+		}
+		cookies[name] = value
+	}
+	return cookies
+}
+
+func (b *Bridge) snapshot() (*bridge.Client, int64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.client == nil {
+		return nil, 0, errors.New("Messenger E2EE bridge is not initialized")
+	}
+	return b.client, b.expectedUserID, nil
+}
+
+func (b *Bridge) Connect() (string, error) {
+	client, expected, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	user, _, err := client.Connect()
+	if err != nil {
+		return "", err
+	}
+	if client.FBID != expected {
+		client.Disconnect()
+		return "", errors.New("authenticated Messenger account does not match the active app account")
+	}
+	name := ""
+	if user != nil {
+		name = user.Name
+	}
+	return marshal(map[string]any{"userId": client.FBID, "name": name})
+}
+
+func (b *Bridge) ConnectE2EE() error {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return err
+	}
+	if client.IsE2EEConnected() {
+		return nil
+	}
+	return client.ConnectE2EE()
+}
+
+func (b *Bridge) IsE2EEConnected() bool {
+	client, _, err := b.snapshot()
+	return err == nil && client.IsE2EEConnected()
+}
+
+func (b *Bridge) IsE2EEThreadType(threadType int64) bool {
+	return table.ThreadType(threadType).IsWhatsApp()
+}
+
+func (b *Bridge) ChatJID(threadID int64, isGroup bool) string {
+	server := types.MessengerServer
+	if isGroup {
+		server = types.GroupServer
+	}
+	return types.NewJID(strconv.FormatInt(threadID, 10), server).String()
+}
+
+func (b *Bridge) GetDeviceData() (string, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	if client.DeviceStore == nil {
+		return "", errors.New("Messenger E2EE device store is unavailable")
+	}
+	return client.DeviceStore.GetDeviceData()
+}
+
+func (b *Bridge) GetHistoryDeviceData() (string, error) {
+	b.historyMu.Lock()
+	defer b.historyMu.Unlock()
+	if b.historyDevice == nil {
+		return "", nil
+	}
+	data, err := json.Marshal(b.historyDevice)
+	return string(data), err
+}
+
+func (b *Bridge) secureHistoryClient(client *bridge.Client) (*securehistory.Client, error) {
+	if client.Messagix == nil {
+		return nil, errors.New("Messenger session is not connected")
+	}
+	history := client.Messagix.GetSecureHistoryClient()
+	if history == nil {
+		return nil, errors.New("Messenger Secure Storage is unavailable for this session")
+	}
+	return history, nil
+}
+
+func (b *Bridge) GetSecureStorageStatus() (string, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	if !client.IsE2EEConnected() {
+		return "", errors.New("Messenger E2EE device is not connected")
+	}
+	history, err := b.secureHistoryClient(client)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	backup, err := history.GetBackup(ctx)
+	if errors.Is(err, securehistory.ErrNoBackup) {
+		return marshal(map[string]any{"hasBackup": false, "hasPIN": false, "historyRestored": false})
+	}
+	if err != nil {
+		return "", err
+	}
+	b.historyMu.Lock()
+	device := b.historyDevice
+	b.historyMu.Unlock()
+	return marshal(map[string]any{
+		"hasBackup":         true,
+		"hasPIN":            backup.HasPIN(),
+		"virtualDevices":    len(backup.Devices),
+		"historyRestored":   device != nil && device.Enrollment == nil,
+		"enrollmentPending": device != nil && device.Enrollment != nil,
+	})
+}
+
+func (b *Bridge) RestorePIN(pin string) (string, error) {
+	pin = strings.TrimSpace(pin)
+	if len(pin) != 6 {
+		return "", errors.New("Messenger Secure Storage PIN must contain six digits")
+	}
+	for _, digit := range pin {
+		if digit < '0' || digit > '9' {
+			return "", errors.New("Messenger Secure Storage PIN must contain six digits")
+		}
+	}
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	if !client.IsE2EEConnected() {
+		return "", errors.New("Messenger E2EE device is not connected")
+	}
+	history, err := b.secureHistoryClient(client)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	backup, err := history.GetBackup(ctx)
+	if errors.Is(err, securehistory.ErrNoBackup) {
+		return marshal(map[string]any{"status": "no_backup"})
+	}
+	if err != nil {
+		return "", err
+	}
+	if !backup.HasPIN() {
+		return marshal(map[string]any{"status": "pin_not_enabled"})
+	}
+	b.historyMu.Lock()
+	existing := b.historyDevice
+	b.historyMu.Unlock()
+	if existing != nil {
+		if existing.Enrollment != nil {
+			return b.retryHistoryEnrollment(ctx, history, existing)
+		}
+		return marshal(map[string]any{"status": "already_restored"})
+	}
+	if client.DeviceStore == nil || client.DeviceStore.Device == nil || client.DeviceStore.Device.IdentityKey == nil {
+		return "", errors.New("Messenger Signal identity is unavailable for Secure Storage enrollment")
+	}
+	recovery, err := history.RecoverPIN(ctx, backup, pin)
+	if err != nil {
+		var recoveryErr *securehistory.RecoveryError
+		if errors.As(err, &recoveryErr) {
+			return marshal(map[string]any{
+				"status": "invalid_pin",
+				"attemptsRemaining": recoveryErr.AttemptsRemaining,
+			})
+		}
+		if errors.Is(err, securehistory.ErrNoPINBackup) {
+			return marshal(map[string]any{"status": "pin_not_enabled"})
+		}
+		if errors.Is(err, securehistory.ErrRecoveryUnavailable) {
+			return marshal(map[string]any{"status": "recovery_unavailable"})
+		}
+		return "", err
+	}
+	if recovery == nil || len(recovery.Code) == 0 {
+		return "", errors.New("Messenger Secure Storage returned an empty recovery result")
+	}
+	defer wipe(recovery.Code)
+	virtualDevice, err := history.GetVirtualDevice(ctx, backup, client.FBID, recovery.Code)
+	if err != nil {
+		return "", err
+	}
+	epochs, err := virtualDevice.DeriveEpochs()
+	if err != nil {
+		return "", err
+	}
+	enrollment, err := virtualDevice.PrepareDevice(backup.ID, history.RegistrationID, client.DeviceStore.Device.IdentityKey, epochs)
+	if err != nil {
+		return "", err
+	}
+	if enrollment == nil || enrollment.Device == nil || enrollment.Info == nil {
+		return "", errors.New("Messenger Secure Storage produced an incomplete device enrollment")
+	}
+	enrollment.Device.Enrollment = enrollment.Info
+	b.historyMu.Lock()
+	b.historyDevice = enrollment.Device
+	b.historyMu.Unlock()
+	device, err := history.AddDevice(ctx, enrollment)
+	if err != nil {
+		return marshal(map[string]any{"status": "enrollment_pending", "retryable": true})
+	}
+	b.historyMu.Lock()
+	b.historyDevice = device
+	b.historyMu.Unlock()
+	return marshal(map[string]any{"status": "restored"})
+}
+
+func (b *Bridge) retryHistoryEnrollment(ctx context.Context, history *securehistory.Client, device *securehistory.Device) (string, error) {
+	if device == nil || device.Enrollment == nil {
+		return "", errors.New("there is no pending Messenger Secure Storage enrollment")
+	}
+	enrollment := &securehistory.Enrollment{Device: device, Info: device.Enrollment}
+	restored, err := history.AddDevice(ctx, enrollment)
+	if err != nil {
+		return marshal(map[string]any{"status": "enrollment_pending", "retryable": true})
+	}
+	b.historyMu.Lock()
+	b.historyDevice = restored
+	b.historyMu.Unlock()
+	return marshal(map[string]any{"status": "restored"})
+}
+
+func (b *Bridge) RetryHistoryEnrollment() (string, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+	return "", err
+	}
+	history, err := b.secureHistoryClient(client)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	b.historyMu.Lock()
+	device := b.historyDevice
+	b.historyMu.Unlock()
+	return b.retryHistoryEnrollment(ctx, history, device)
+}
+
+func (b *Bridge) FetchHistory(threadID string, isGroup bool, beforeTimestamp int64, count int) (string, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	if !client.IsE2EEConnected() {
+		return "", errors.New("Messenger E2EE device is not connected")
+	}
+	threadKey, err := strconv.ParseInt(threadID, 10, 64)
+	if err != nil || threadKey <= 0 {
+		return "", errors.New("invalid Messenger thread ID")
+	}
+	if count <= 0 || count > 100 {
+		count = 50
+	}
+	if beforeTimestamp <= 0 {
+		beforeTimestamp = (1 << 48) - 1
+	}
+	history, err := b.secureHistoryClient(client)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	b.historyMu.Lock()
+	device := b.historyDevice
+	b.historyMu.Unlock()
+	if device == nil || device.Enrollment != nil {
+		return "", errors.New("Messenger Secure Storage history device is not enrolled")
+	}
+	page, err := history.FetchMessages(ctx, device, threadID, true, beforeTimestamp, count)
+	if err != nil {
+		return "", err
+	}
+	if page == nil || page.Range == nil {
+		return "", errors.New("Messenger Secure Storage returned an incomplete history range")
+	}
+	updated, err := device.WithEpochs(page.Epochs)
+	if err != nil {
+		return "", err
+	}
+	b.historyMu.Lock()
+	b.historyDevice = updated
+	b.historyMu.Unlock()
+	decrypted, err := page.Decrypt(ctx, updated, threadID, client.FBID, isGroup)
+	if err != nil {
+		return "", err
+	}
+	messages := make([]*bridge.E2EEMessage, 0, len(decrypted))
+	decodeErrors := 0
+	for _, archived := range decrypted {
+		message, decodeErr := client.DecodeArchiveMessage(archived, threadID, isGroup)
+		if decodeErr != nil {
+			decodeErrors++
+			continue
+		}
+		if message != nil {
+			messages = append(messages, message)
+		}
+	}
+	sort.SliceStable(messages, func(i, j int) bool { return messages[i].TimestampMs < messages[j].TimestampMs })
+	result := historyPage{
+		Messages:      messages,
+		Before:        page.Range.Before,
+		After:         page.Range.After,
+		HasMoreBefore: page.Range.HasMoreBefore != nil && *page.Range.HasMoreBefore,
+		HasMoreAfter:  page.Range.HasMoreAfter != nil && *page.Range.HasMoreAfter,
+		DecodeErrors:  decodeErrors,
+	}
+	return marshal(result)
+}
+
+func (b *Bridge) SendText(threadID int64, isGroup bool, text, replyToID, replyToSenderJID string) (string, error) {
+	if threadID <= 0 || strings.TrimSpace(text) == "" {
+		return "", errors.New("a thread ID and non-empty message text are required")
+	}
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	if !client.IsE2EEConnected() {
+		return "", errors.New("Messenger E2EE device is not connected")
+	}
+	chatJID := b.ChatJID(threadID, isGroup)
+	result, err := client.SendMessage(&bridge.SendMessageOptions{
+		ThreadID:             threadID,
+		Text:                 text,
+		IsE2EE:               true,
+		E2EEChatJID:          chatJID,
+		E2EEReplyToID:        replyToID,
+		E2EEReplyToSenderJID: replyToSenderJID,
+	})
+	if err != nil {
+		return "", err
+	}
+	return marshal(result)
+}
+
+func (b *Bridge) DownloadMedia(optionsJSON string) ([]byte, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	var options bridge.DownloadE2EEMediaOptions
+	if err = json.Unmarshal([]byte(optionsJSON), &options); err != nil {
+		return nil, fmt.Errorf("invalid E2EE media options: %w", err)
+	}
+	result, err := client.DownloadE2EEMedia(&options)
+	if err != nil {
+		return nil, err
+	}
+	return result.Data, nil
+}
+
+func (b *Bridge) NextEvent(timeoutMs int64) string {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return ""
+	}
+	if timeoutMs <= 0 || timeoutMs > 30000 {
+		timeoutMs = 25000
+	}
+	timer := time.NewTimer(time.Duration(timeoutMs) * time.Millisecond)
+	defer timer.Stop()
+	for {
+		select {
+		case event, ok := <-client.Events():
+			if !ok || event == nil {
+				return ""
+			}
+			if event.Type == bridge.EventDeviceDataChanged {
+				return marshalString(map[string]any{"type": string(event.Type), "timestamp": event.Timestamp})
+			}
+			if event.Type == bridge.EventTypeRaw {
+				continue
+			}
+			switch event.Type {
+			case bridge.EventTypeReady, bridge.EventTypeReconnected, bridge.EventTypeDisconnected,
+				bridge.EventTypeError, bridge.EventTypeE2EEConnected, bridge.EventTypeE2EEMessage,
+				bridge.EventTypeE2EEReaction, bridge.EventTypeE2EEReceipt:
+				return marshalString(event)
+			default:
+				continue
+			}
+		case <-timer.C:
+			return ""
+		}
+	}
+}
+
+func (b *Bridge) Close() {
+	b.mu.Lock()
+	client := b.client
+	b.client = nil
+	b.expectedUserID = 0
+	b.mu.Unlock()
+	if client != nil {
+		client.Disconnect()
+	}
+	b.historyMu.Lock()
+	b.historyDevice = nil
+	b.historyMu.Unlock()
+}
+
+func marshal(value any) (string, error) {
+	data, err := json.Marshal(value)
+	return string(data), err
+}
+
+func marshalString(value any) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func wipe(value []byte) {
+	for index := range value {
+		value[index] = 0
+	}
+}
