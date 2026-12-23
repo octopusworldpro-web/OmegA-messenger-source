@@ -6919,8 +6919,9 @@ open class MainActivity : Activity() {
         } ?: return null
         cursor.use {
             if (!it.moveToFirst()) {
-                clearPendingMessengerDownload()
-                return null
+                // Preserve Beta metadata so the monitor can replace a lost DownloadManager row.
+                if (channel != "beta") clearPendingMessengerDownload()
+                return if (channel == "beta") MessengerRelease(version, 0L, "", url, channel, 0L, 0L) to downloadId else null
             }
             val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
             if (status == android.app.DownloadManager.STATUS_FAILED) {
@@ -6963,6 +6964,7 @@ open class MainActivity : Activity() {
                 .putString("pending_download_version", release.versionName)
                 .putString("pending_download_channel", release.channel)
                 .putString("pending_download_url", release.apkUrl)
+                .putInt("pending_download_retry_count", 0)
                 .apply()
             refreshUpdateSettingsButton()
             showMessengerDownloadProgress(release, downloadId)
@@ -7024,6 +7026,7 @@ open class MainActivity : Activity() {
             background = selectableBackground(rounded(separator, 22), 22)
             setOnClickListener { dialog.dismiss() }
         }
+        var activeDownloadId = downloadId
         val cancelDownload = actionButton("Cancel download").apply {
             textSize = 13f
             setTextColor(Color.WHITE)
@@ -7035,7 +7038,7 @@ open class MainActivity : Activity() {
                     .setNegativeButton("Keep downloading", null)
                     .setPositiveButton("Cancel download") { _, _ ->
                         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                        val removed = manager.remove(downloadId)
+                        val removed = manager.remove(activeDownloadId)
                         clearPendingMessengerDownload()
                         dialog.dismiss()
                         refreshUpdateSettingsButton()
@@ -7055,23 +7058,63 @@ open class MainActivity : Activity() {
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(420)), -2)
-        monitorMessengerDownload(downloadId, dialog, progress, detail)
+        monitorMessengerDownload(release, downloadId, dialog, progress, detail) { nextId ->
+            activeDownloadId = nextId
+        }
     }
 
     private fun monitorMessengerDownload(
+        release: MessengerRelease,
         downloadId: Long,
         dialog: android.app.Dialog,
         progressBar: ProgressBar,
-        detail: TextView
+        detail: TextView,
+        onDownloadIdChanged: (Long) -> Unit
     ) {
         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-        val query = android.app.DownloadManager.Query().setFilterById(downloadId)
+        var activeDownloadId = downloadId
         var lastDiagnostic = ""
         var lastBytes = -1L
         var lastProgressAt = System.currentTimeMillis()
+        var missingRecordSince = 0L
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        var retryCount = prefs.getInt("pending_download_retry_count", 0)
+
+        fun enqueueBetaRecovery(reason: String): Boolean {
+            if (release.channel != "beta" || retryCount >= 3) return false
+            return try {
+                // Accept the replacement before removing the old request.
+                val nextId = MessengerUpdates.enqueueDownload(this@MainActivity, release)
+                prefs.edit()
+                    .putLong("pending_download_id", nextId)
+                    .putString("pending_download_version", release.versionName)
+                    .putString("pending_download_channel", release.channel)
+                    .putString("pending_download_url", release.apkUrl)
+                    .putInt("pending_download_retry_count", retryCount + 1)
+                    .apply()
+                val previousId = activeDownloadId
+                activeDownloadId = nextId
+                retryCount += 1
+                onDownloadIdChanged(nextId)
+                try { manager.remove(previousId) } catch (_: Exception) { }
+                lastBytes = -1L
+                lastProgressAt = System.currentTimeMillis()
+                missingRecordSince = 0L
+                AppDebugLog.record("WARN", "UPDATES", "Re-enqueued stalled Beta transfer (attempt=$retryCount/3, oldId=$previousId, newId=$nextId, trigger=$reason)")
+                android.util.Log.w("OmegAUpdates", "Re-enqueued stalled Beta transfer (attempt=$retryCount/3, newId=$nextId)")
+                detail.text = "Restarting Beta download safely · retry $retryCount of 3…"
+                true
+            } catch (error: Exception) {
+                val message = "Beta download recovery enqueue failed: " + safeMessage(error)
+                AppDebugLog.record("ERROR", "UPDATES", message)
+                android.util.Log.e("OmegAUpdates", message, error)
+                false
+            }
+        }
         val task = object : Runnable {
             override fun run() {
                 try {
+                    val query = android.app.DownloadManager.Query().setFilterById(activeDownloadId)
                     val cursor = manager.query(query)
                     if (cursor == null) {
                         detail.text = "Android download service did not return a status. Reopen Check for Updates to inspect again."
@@ -7080,11 +7123,25 @@ open class MainActivity : Activity() {
                     }
                     cursor.use {
                         if (!it.moveToFirst()) {
+                            if (release.channel == "beta") {
+                                if (missingRecordSince == 0L) missingRecordSince = System.currentTimeMillis()
+                                val missingFor = System.currentTimeMillis() - missingRecordSince
+                                if (missingFor >= 5_000L && enqueueBetaRecovery("download-manager-record-missing")) {
+                                    handler.postDelayed(this, 900)
+                                } else if (retryCount >= 3) {
+                                    detail.text = "Android lost the download record after 3 recovery attempts. Cancel and start the Beta download again."
+                                } else {
+                                    detail.text = "Recovering missing Android download record…"
+                                    handler.postDelayed(this, 900)
+                                }
+                                return
+                            }
                             clearPendingMessengerDownload()
                             detail.text = "Download record is no longer available. Check for Updates to start again."
-                            AppDebugLog.record("WARN", "UPDATES", "DownloadManager record missing (downloadId=$downloadId)")
+                            AppDebugLog.record("WARN", "UPDATES", "DownloadManager record missing (downloadId=$activeDownloadId)")
                             return
                         }
+                        missingRecordSince = 0L
                         val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
                         val reason = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON))
                         val downloaded = it.getLong(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
@@ -7099,11 +7156,21 @@ open class MainActivity : Activity() {
                             progressBar.progress = ((downloaded * 10000L) / total).toInt().coerceIn(0, 10000)
                             "${formatUpdateBytes(downloaded)} of ${formatUpdateBytes(total)} · $percent%"
                         } else "${formatUpdateBytes(downloaded)} downloaded"
-                        val stalled = downloaded == 0L && System.currentTimeMillis() - lastProgressAt >= 45_000L
+                        val stalledFor = System.currentTimeMillis() - lastProgressAt
+                        val stalled = downloaded == 0L && stalledFor >= 45_000L
+                        val betaRetryDue = release.channel == "beta" &&
+                            status == android.app.DownloadManager.STATUS_PAUSED &&
+                            reason == android.app.DownloadManager.PAUSED_WAITING_TO_RETRY &&
+                            downloaded == 0L && stalledFor >= 90_000L
+                        if (betaRetryDue && enqueueBetaRecovery("paused-waiting-to-retry-at-zero-bytes")) {
+                            handler.postDelayed(this, 900)
+                            return
+                        }
                         detail.text = when {
                             status == android.app.DownloadManager.STATUS_SUCCESSFUL -> "Download complete · $progressText"
                             status == android.app.DownloadManager.STATUS_FAILED -> "Download failed: $statusText"
-                            stalled -> "$statusText · Still at 0 B for 45 seconds. Check network or retry after cancelling this request."
+                            stalled && release.channel == "beta" && retryCount < 3 -> "$statusText · Preparing automatic recovery from 0 B…"
+                            stalled -> "$statusText · Still at 0 B. Check network or retry after cancelling this request."
                             else -> "$statusText · $progressText"
                         }
                         val diagnostic = "DownloadManager status=$status reason=$reason bytes=$downloaded total=$total"
@@ -7121,7 +7188,7 @@ open class MainActivity : Activity() {
                                 clearPendingMessengerDownload()
                                 dialog.dismiss()
                                 refreshUpdateSettingsButton()
-                                installDownloadedMessengerUpdate(downloadId)
+                                installDownloadedMessengerUpdate(activeDownloadId)
                             }
                             android.app.DownloadManager.STATUS_FAILED -> {
                                 clearPendingMessengerDownload()
