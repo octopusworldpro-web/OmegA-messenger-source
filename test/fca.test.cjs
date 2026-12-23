@@ -1324,10 +1324,11 @@ test("formatUserIdEntry tolerates partial typeahead records", () => {
 });
 
 test("formatMessagesGraphQLResponse validates shape and handles empty message lists", () => {
-  assert.throws(
+  const invalidResponseError = assert.throws(
     () => fca.formatMessagesGraphQLResponse({}),
     /invalid message_thread response/
   );
+  assert.match(invalidResponseError.message, /unsupported Facebook response envelope/);
   const messages = fca.formatMessagesGraphQLResponse({
     o0: { data: { message_thread: {
       thread_key: { thread_fbid: "group-1" },
