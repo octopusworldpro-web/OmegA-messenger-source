@@ -1,5 +1,8 @@
 # OmegA Messenger — Android APK Project
 
+> **Repository lock:** The only authoritative Android source is `octopusworldpro-web/OmegA-messenger-source`, branch `main`. All Android code, tests, workflows, releases and documentation work must use this repository and branch. `OmegA-FCA-test` and its `messenger` branch are not valid Android work targets.
+
+
 ## Project goal
 
 Build a standalone Android application named **OmegA Messenger** that provides a Messenger-style interface and uses the FCA implementation in this repository as its messaging integration layer.
@@ -8,13 +11,13 @@ The Android app must be independently installable as an APK. A GoatBot runtime i
 
 ## Source and branch policy
 
-- **Authoritative Android app repository:** https://github.com/octopusworldpro-web/OmegA-FCA-test/tree/messenger
-- Repository: `octopusworldpro-web/OmegA-FCA-test`
-- Working branch: `messenger`
-- Android application source lives under `android/` in this repository. The repository root also contains the separate Node.js FCA package; do not mistake its root-level package documentation for a different Android-app repository.
-- For all OmegA Messenger Android changes, start from this exact repository and branch, then verify the current Android source paths before editing.
-- Base branch: `investigation/autoseen/logout`
-- Do not commit Android-app work to `main` or unrelated branches.
+- **Authoritative Android app repository:** https://github.com/octopusworldpro-web/OmegA-messenger-source
+- Repository: `octopusworldpro-web/OmegA-messenger-source`
+- Required working branch: `main` (only)
+- Android application source lives under `android/` in this repository. The repository root also contains the embedded FCA Node.js package; it is part of this same source repository, not a reason to switch repositories.
+- Before every task, verify the Git remote/repository and current branch. If they are not this repository and `main`, stop and switch to the authoritative source before making changes.
+- Do not use `OmegA-FCA-test`, its `messenger` branch, or any other repository as the Android source.
+- Commit all Android app changes to `main`; do not create a parallel Android working branch unless the user explicitly requests it.
 - Preserve existing FCA behavior and source files. Do not remove or rewrite FCA implementation files as part of Android documentation work.
 - Verify the repository tree and current implementation before changing or deleting existing documentation.
 
@@ -105,12 +108,12 @@ No feature in this document is considered implemented merely because it is liste
 
 ## Current status
 
-- Branch `messenger` was recreated from `investigation/autoseen/logout`.
+- Android source is maintained on `main` in `octopusworldpro-web/OmegA-messenger-source`. Earlier branch-creation notes are historical only.
 - This document defines the Android APK project scope.
 - Native Android app code now includes login, encrypted session storage, conversation list, conversation view, message send, attachment picker, event polling, and notification handling. These paths are implementation work and are not yet verified against a real Facebook account.
 - User confirmed the target architecture: FCA/runtime and app functionality must be embedded in the APK; no external Railway service should be required.
 - GitHub Actions workflow `.github/workflows/android-apk.yml` added to build a debug APK and upload it as a 14-day artifact.
-- Existing FCA CI workflow updated to include branch `messenger` for regression checks.
+- Repository CI is maintained on this repository's `main` branch. The root Node.js FCA checks are integration/regression checks and do not change the Android source-of-truth policy.
 - Android CI run #3 succeeded and uploaded `omega-messenger-debug-apk`; debug APK build is verified by GitHub Actions. Device installation and live account acceptance remain untested.
 - Embedded Node.js 24 JNI runtime, bundled FCA module, app-private Unix-domain-socket RPC, and Android Keystore AES-GCM session vault are implemented in source. The emulator smoke is still pending. Login, live MQTT, chat history, send/receive, attachment upload, and notifications have code paths but no real-account/device acceptance evidence yet.
 
@@ -136,7 +139,7 @@ No feature in this document is considered implemented merely because it is liste
 
 - FCA bundle generation now passes in Android CI after excluding unused optional Sequelize dialect drivers from the esbuild bundle.
 - The first native compile failed because Node 24 headers use C++20 concepts while the JNI bridge was compiled as C++17. The CMake target and Gradle compiler flags are now set to C++20.
-- Current Android CI run #50529602678: FCA bundle build, runtime archive checksum verification, and debug APK compilation have passed; API 35 emulator boot/runtime smoke is still running. https://github.com/octopusworldpro-web/OmegA-FCA-test/actions/runs/50529602678
+- Current Android CI run #50529602678: FCA bundle build, runtime archive checksum verification, and debug APK compilation have passed; API 35 emulator boot/runtime smoke is still running. Historical run reference from the previous source location (not evidence for the current repository)
 - The earlier C++17 failure was fixed by compiling the JNI bridge with C++20. No APK is accepted as runtime-verified until the emulator smoke completes.
 
 ## Verified implementation state
@@ -184,8 +187,7 @@ No feature in this document is considered implemented merely because it is liste
 - Before building, it checks the public releases repository and refuses to overwrite an existing stable release tag.
 - The release build uses the persistent signing keystore, verifies the APK signature/alignment/ABI, publishes `omega-messenger-stable.apk`, and refreshes `latest-stable.json`.
 - Required repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, and `RELEASES_REPO_TOKEN`.
-- GitHub only exposes `workflow_dispatch` for a workflow file present on the repository's default branch. This project change is intentionally committed to `messenger`; because the repository default branch is `main`, the manual Run workflow button will not appear until the same workflow definition is deliberately added to the default branch. Do not change the default branch or publish stable automatically on ordinary pushes as a workaround.
-- Until that default-branch prerequisite is addressed, publish by creating a `vX.Y.Z` tag pointing at the verified `messenger` commit. Never treat a successful Beta build as evidence of a Stable release.
+- GitHub only exposes `workflow_dispatch` for a workflow file present on the repository's default branch. The workflow definition is maintained on the authoritative default branch `main`, so its manual `workflow_dispatch` entry point is available from that branch. Stable publishing remains explicit: use the manual version input or a `vX.Y.Z` tag only after acceptance checks. Never treat a successful Beta build as evidence of a Stable release.
 
 
 ## Post-stable prerelease line — 2026-12-21
