@@ -1763,8 +1763,11 @@ open class MainActivity : Activity() {
 
     private fun isGroupThread(thread: JSONObject): Boolean {
         val participants = thread.optJSONArray("participants") ?: JSONArray()
-        return thread.optBoolean("isGroup", participants.length() > 2) ||
-            thread.optInt("threadType", thread.optInt("thread_type", 0)) == 2
+        val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+        return thread.optBoolean("isGroup", false) ||
+            threadType == 2 ||
+            E2EEBridgeManager.isGroupThreadType(threadType) ||
+            participants.length() > 2
     }
 
     private fun countGroupThreads(items: JSONArray): Int {
@@ -1842,7 +1845,9 @@ open class MainActivity : Activity() {
                 ?: participantTitle(participants)
             val preview = thread.optString("snippet").takeIf { it.isNotBlank() && it != "null" } ?: "No messages yet"
             val avatarUrl = thread.optString("imageSrc").takeIf { it.startsWith("http") } ?: participantAvatar(participants)
-            val isGroup = thread.optBoolean("isGroup", participants.length() > 2)
+            val rowThreadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+            val isGroup = thread.optBoolean("isGroup", false) ||
+                E2EEBridgeManager.isGroupThreadType(rowThreadType) || participants.length() > 2
             val unreadCount = thread.optInt("unreadCount", thread.optInt("unreadMessages", 0)).coerceAtLeast(0)
             val lastMessage = thread.optJSONObject("lastMessage")
             val timestampRaw = listOf(
