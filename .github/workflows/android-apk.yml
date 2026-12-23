@@ -110,35 +110,19 @@ jobs:
           test -s android/app/omega-release.jks
           keytool -list -keystore android/app/omega-release.jks -storepass "$ANDROID_SIGNING_PASSWORD" -alias omega-messenger >/dev/null
 
-      - name: Select one-time stable or normal beta version
+      - name: Select Beta version
         id: version
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
+          # This workflow is Beta-only. Stable publishing is handled exclusively
+          # by android-release.yml with an explicit semantic version.
           CHANNEL="beta"
           VERSION_NAME="0.1.7-beta.${GITHUB_RUN_NUMBER}"
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
-
-          # Only the explicitly marked one-time commit becomes Stable.
-          if [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
-            CHANNEL="stable"
-            VERSION_NAME="0.1.6"
-            BUILD_TASK="assembleRelease"
-            APK_DIR="android/app/build/outputs/apk/release"
-            if ! [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "::error::Invalid stable version: $VERSION_NAME"
-              exit 1
-            fi
-            RELEASE_TAG="v$VERSION_NAME"
-            if gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-              echo "::error::Stable release $RELEASE_TAG already exists; refusing to overwrite it."
-              exit 1
-            fi
-          fi
 
           # Keep Android versionCode monotonic across both release channels.
           latest_code() {
