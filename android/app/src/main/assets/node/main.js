@@ -6,6 +6,11 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const runtimeDirectory = process.env.OMEGA_RUNTIME_ROOT || process.cwd();
 try { process.chdir(runtimeDirectory); } catch { }
+// node-gyp-build normally detects Linux; explicitly select Android for the mobile Node runtime.
+if (process.versions.mobile) {
+  process.env.npm_config_platform = 'android';
+  process.env.npm_config_arch = process.arch;
+}
 // This runtime is a user-operated Messenger client, not a bot host.
 process.env.OMEGA_MESSENGER_ANDROID = '1';
 const { loginAsync, listenMqtt, ensureDatabaseReady } = require('./omega-fca.cjs');

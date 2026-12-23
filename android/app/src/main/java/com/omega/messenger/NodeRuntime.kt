@@ -26,6 +26,53 @@ object NodeRuntime {
         librariesLoaded = true
     }
 
+    /**
+     * Copy bundled native-module assets into the private runtime tree. Files are
+     * written atomically and unchanged files are left untouched.
+     */
+    private fun copyAssetTree(context: Context, assetPath: String, destination: File) {
+        val children = context.assets.list(assetPath) ?: emptyArray()
+        if (children.isNotEmpty()) {
+            if (!destination.exists() && !destination.mkdirs()) {
+                throw IllegalStateException("Runtime asset directory could not be created")
+            }
+            children.forEach { child ->
+                copyAssetTree(context, "$assetPath/$child", File(destination, child))
+            }
+            return
+        }
+
+        val bytes = try {
+            context.assets.open(assetPath).use { it.readBytes() }
+        } catch (_: java.io.FileNotFoundException) {
+            if (!destination.exists() && !destination.mkdirs()) {
+                throw IllegalStateException("Runtime asset directory could not be created")
+            }
+            return
+        }
+        try {
+            destination.parentFile?.let {
+                if (!it.exists() && !it.mkdirs()) {
+                    throw IllegalStateException("Runtime asset parent directory could not be created")
+                }
+            }
+            val root = AppStorage.root(context)
+            val relativePath = destination.relativeTo(root).invariantSeparatorsPath
+            val existing = if (destination.isFile && destination.length() == bytes.size.toLong()) {
+                runCatching { destination.readBytes() }.getOrNull()
+            } else null
+            try {
+                if (existing == null || !existing.contentEquals(bytes)) {
+                    AppStorage.write(context, relativePath, bytes)
+                }
+            } finally {
+                existing?.fill(0)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
     private external fun startNode(scriptPath: String, dataDirectory: String): Int
 
     fun start(context: Context, onStatus: (String) -> Unit) {
@@ -71,6 +118,13 @@ object NodeRuntime {
             }
         } catch (error: Exception) {
             publish("Runtime bootstrap asset missing: ${error.javaClass.simpleName}", onStatus)
+            return
+        }
+
+        try {
+            copyAssetTree(appContext, "node/node_modules", File(runtimeDir, "node_modules"))
+        } catch (error: Exception) {
+            publish("Signal runtime assets could not be installed: ${error.javaClass.simpleName}", onStatus)
             return
         }
 
