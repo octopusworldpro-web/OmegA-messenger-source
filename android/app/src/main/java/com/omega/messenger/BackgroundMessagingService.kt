@@ -228,6 +228,21 @@ class BackgroundMessagingService : Service() {
         return threadMetadata[threadId]
     }
 
+    private fun isThreadMuted(threadId: String, thread: JSONObject?): Boolean {
+        if (threadId.isBlank()) return false
+        val prefs = ExternalPreferences.get(this, "omega_thread_mutes")
+        val localUntil = prefs.getLong("${userId}_${threadId}", 0L)
+        val now = System.currentTimeMillis()
+        if (localUntil > now) return true
+        if (localUntil > 0L) prefs.edit().remove("${userId}_${threadId}").apply()
+
+        val rawUntil = thread?.optString("muteUntil").orEmpty()
+        val parsed = rawUntil.toLongOrNull() ?: return false
+        if (parsed <= 0L) return false
+        val untilMillis = if (parsed < 1_000_000_000_000L) parsed * 1000L else parsed
+        return untilMillis > now
+    }
+
     private fun showIncomingNotifications(items: JSONArray) {
         val canPostNotifications = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -244,6 +259,10 @@ class BackgroundMessagingService : Service() {
             val threadId = event.optString("threadID").ifBlank { event.optString("threadId") }
             if (threadId.isBlank()) continue
             val cachedThread = findCachedThread(threadId)
+            if (isThreadMuted(threadId, cachedThread)) {
+                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed notification for muted conversation")
+                continue
+            }
             val participants = cachedThread?.optJSONArray("participants") ?: JSONArray()
             var cachedSenderName: String? = null
             val participantNames = mutableListOf<String>()
