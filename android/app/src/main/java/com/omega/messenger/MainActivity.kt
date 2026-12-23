@@ -2275,10 +2275,10 @@ open class MainActivity : Activity() {
                 })
             }
             handler.post {
-                if (threadId == selectedThreadId && requestId == messageRefreshRequestId) {
-                    if (currentScreen == "conversation") markRead(threadId)
-                    finishMessageRefresh(threadId)
-                }
+                val stillCurrent = threadId == selectedThreadId &&
+                    requestId == messageRefreshRequestId && currentScreen == "conversation"
+                if (stillCurrent) markRead(threadId)
+                finishMessageRefresh(threadId)
             }
             return
         }
@@ -2452,7 +2452,10 @@ open class MainActivity : Activity() {
                         val merged = mergeMessages(older, currentMessages)
                         currentMessages = merged
                         messageMemoryCache[threadId] = JSONArray(merged.toString())
-                        MessageCache.save(this, sessionUserId, threadId, merged)
+                        try { MessageCache.save(this, sessionUserId, threadId, merged) }
+                        catch (saveError: Exception) {
+                            AppDebugLog.recordException("WARN", "E2EE", "Encrypted history cache save failed", saveError)
+                        }
                         renderMessages(merged, scrollToBottom = false)
                         messageScroll?.post {
                             val delta = (container.height - oldHeight).coerceAtLeast(0)
