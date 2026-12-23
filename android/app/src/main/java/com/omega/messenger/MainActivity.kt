@@ -2259,7 +2259,7 @@ open class MainActivity : Activity() {
         } ?: 0
         if (isE2EEThread(activeThread, activeThreadType)) {
             val historyRestored = ExternalPreferences.get(this, "omega_e2ee")
-                .getBoolean("history_restored", false)
+                .getBoolean("history_restored_$sessionUserId", false)
             if (historyRestored && E2EEBridgeManager.isConnected(sessionUserId)) {
                 maybeLoadE2EEHistory(threadId, force = true)
             } else if (currentMessages.length() == 0) {
@@ -2418,7 +2418,7 @@ open class MainActivity : Activity() {
         } ?: 0
         if (isE2EEThread(activeThread, activeThreadType)) {
             val historyRestored = ExternalPreferences.get(this, "omega_e2ee")
-                .getBoolean("history_restored", false)
+                .getBoolean("history_restored_$sessionUserId", false)
             if (!historyRestored || !E2EEBridgeManager.isConnected(sessionUserId)) {
                 loadingOlderMessages = false
                 container.removeView(indicator)
@@ -5919,11 +5919,22 @@ open class MainActivity : Activity() {
         e2eeReceiverRegistered = true
     }
 
+    private fun isE2EEHistoryRestored(userId: String): Boolean {
+        if (userId.isBlank()) return false
+        return ExternalPreferences.get(this, "omega_e2ee")
+            .getBoolean("history_restored_$userId", false)
+    }
+
+    private fun setE2EEHistoryRestored(userId: String, restored: Boolean) {
+        if (userId.isBlank()) return
+        ExternalPreferences.get(this, "omega_e2ee").edit()
+            .putBoolean("history_restored_$userId", restored).apply()
+    }
+
     private fun resumeE2EE(cookie: String, userId: String) {
         // Always connect the encrypted transport after a verified account login.
         // Legacy "enabled=false" preferences are intentionally ignored; E2EE has no
         // user-facing on/off switch.
-        val prefs = ExternalPreferences.get(this, "omega_e2ee")
         E2EEBridgeManager.start(this, cookie, userId) { ok, message ->
 
             val detail = if (ok) "Encrypted transport reconnected" else "Encrypted transport reconnect failed: " + message.take(160)
@@ -5943,9 +5954,7 @@ open class MainActivity : Activity() {
                     AppDebugLog.record("WARN", "E2EE", "Secure Storage returned an unreadable status")
                     return@getSecureStorageStatus
                 }
-                if (secureStatus.optBoolean("historyRestored", false)) {
-                    prefs.edit().putBoolean("history_restored", true).apply()
-                }
+                setE2EEHistoryRestored(userId, secureStatus.optBoolean("historyRestored", false))
                 if (secureStatus.optBoolean("enrollmentPending", false)) {
                     E2EEBridgeManager.retryHistoryEnrollment(userId) { result, retryError ->
                         val restored = try {
@@ -5953,7 +5962,7 @@ open class MainActivity : Activity() {
                             state == "restored" || state == "already_restored"
                         } catch (_: Exception) { false }
                         if (retryError == null && restored) {
-                            prefs.edit().putBoolean("history_restored", true).apply()
+                            setE2EEHistoryRestored(userId, true)
                             AppDebugLog.record("INFO", "E2EE", "Pending Secure Storage history enrollment completed")
                             handler.post {
                                 if (sessionUserId == userId && currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
@@ -6079,7 +6088,7 @@ open class MainActivity : Activity() {
                             when (status) {
                                 "restored" -> {
                                     val pinVerified = try { JSONObject(result.orEmpty()).optBoolean("pinVerified", false) } catch (_: Exception) { false }
-                                    ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                                    setE2EEHistoryRestored(sessionUserId, true)
                                     statusView?.text = if (pinVerified) {
                                         "Secure Storage PIN verified and encrypted history restored."
                                     } else {
@@ -6092,7 +6101,7 @@ open class MainActivity : Activity() {
                                         else "History enrollment completed; PIN was not checked.")
                                 }
                                 "already_restored" -> {
-                                    ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                                    setE2EEHistoryRestored(sessionUserId, true)
                                     statusView?.text = "Encrypted history is already restored. The PIN entered was not checked."
                                     if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                                         maybeLoadE2EEHistory(selectedThreadId, force = true)
@@ -6148,7 +6157,7 @@ open class MainActivity : Activity() {
                 }
                 when {
                     state.optBoolean("historyRestored", false) -> {
-                        ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                        setE2EEHistoryRestored(sessionUserId, true)
                         statusView.text = "Encrypted history is already restored. No PIN is required."
                         toast("Encrypted history is already restored.")
                         if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
@@ -6165,7 +6174,7 @@ open class MainActivity : Activity() {
                                 } else {
                                     val resultStatus = try { JSONObject(result.orEmpty()).optString("status") } catch (_: Exception) { "" }
                                     if (resultStatus == "restored" || resultStatus == "already_restored") {
-                                        ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
+                                        setE2EEHistoryRestored(sessionUserId, true)
                                         statusView.text = "Existing Secure Storage enrollment completed. No PIN was checked."
                                         if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                                             maybeLoadE2EEHistory(selectedThreadId, force = true)
@@ -6219,7 +6228,7 @@ open class MainActivity : Activity() {
     }
 
     private fun maybeLoadE2EEHistory(threadId: String, force: Boolean = false) {
-        if (!force && !ExternalPreferences.get(this, "omega_e2ee").getBoolean("history_restored", false)) return
+        if (!force && !ExternalPreferences.get(this, "omega_e2ee").getBoolean("history_restored_$sessionUserId", false)) return
         if (threadId != selectedThreadId || !E2EEBridgeManager.isConnected(sessionUserId)) return
         val thread = findThread(threadId) ?: return
         val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
