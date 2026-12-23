@@ -334,7 +334,7 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       candidates.push({ value: candidate, path: current.path + ".message_thread" });
       // A complete candidate is preferred, but continue searching in case a
       // shallow wrapper contains only a partial/null GraphQL field.
-      if ((candidate as Loose).thread_key || (candidate as Loose).messages != null) {
+      if ((candidate as Loose).thread_key && (candidate as Loose).messages != null) {
         break;
       }
     }
@@ -350,7 +350,7 @@ export function formatMessagesGraphQLResponse(data: Loose) {
   }
 
   const messageThread = candidates.find(({ value }) =>
-    (value as Loose).thread_key || (value as Loose).messages != null
+    (value as Loose).thread_key && (value as Loose).messages != null
   )?.value || candidates[0]?.value;
   const messageConnection = messageThread?.messages;
   const normalizeMessageEntries = (entries: Loose) =>
