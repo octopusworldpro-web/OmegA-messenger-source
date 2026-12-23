@@ -23,6 +23,9 @@ This file is the running record of user-visible changes made after the latest ve
 - **[FIX] Hidden download access:** Hiding the progress panel no longer loses the active download; Settings shows Downloading and reopens the existing transfer.
 - **[FIX] Download cancellation:** Cancel remains the explicit action to stop and remove the active APK download.
 - **[IMPROVEMENT] Session polling:** Remove the extra periodic Facebook thread-list request used only for background session validation while retaining FCA checkpoint and session-invalid handling.
+- **[FIX] Inbox loading:** Avoid optional profile lookups that delay the conversation list, allow slower thread requests to complete, and show a retry state instead of a false empty inbox when loading fails.
+- **[FIX] Real-time message sync:** Render wrapped incoming message events immediately and coalesce overlapping refreshes so newer messages are fetched after an active refresh completes.
+- **[SAFETY] User-controlled Android runtime:** Disable bot-only scheduling, humanizer behavior, saved-credential auto-login and remote control; stop login when Facebook presents a security checkpoint.
 
 ### Included in Stable 0.1.5
 
@@ -68,3 +71,6 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 - **[FIX] Hidden download access:** Hiding the progress panel no longer loses the active download; Settings shows Downloading and reopens the existing transfer.
 - **[FIX] Download cancellation:** Cancel remains the explicit action to stop and remove the active APK download.
 - **[IMPROVEMENT] Session polling:** Remove the extra periodic Facebook thread-list request used only for background session validation while retaining FCA checkpoint and session-invalid handling.
+- **[FIX] Inbox loading:** Avoid optional profile lookups that delay the conversation list, allow slower thread requests to complete, and show a retry state instead of a false empty inbox when loading fails.
+- **[FIX] Real-time message sync:** Render wrapped incoming message events immediately and coalesce overlapping refreshes so newer messages are fetched after an active refresh completes.
+- **[SAFETY] User-controlled Android runtime:** Disable bot-only scheduling, humanizer behavior, saved-credential auto-login and remote control; stop login when Facebook presents a security checkpoint.
