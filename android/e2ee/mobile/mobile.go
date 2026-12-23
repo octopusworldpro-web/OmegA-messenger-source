@@ -394,10 +394,7 @@ func (b *Bridge) FetchHistory(threadID string, isGroup bool, beforeTimestamp int
 	b.historyMu.Lock()
 	b.historyDevice = updated
 	b.historyMu.Unlock()
-	decrypted, err := page.Decrypt(ctx, updated, threadID, client.FBID, isGroup)
-	if err != nil {
-		return "", err
-	}
+	decrypted := page.Decrypt(ctx, updated, threadID, client.FBID, isGroup)
 	messages := make([]*bridge.E2EEMessage, 0, len(decrypted))
 	decodeErrors := 0
 	for _, archived := range decrypted {
