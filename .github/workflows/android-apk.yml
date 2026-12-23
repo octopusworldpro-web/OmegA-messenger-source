@@ -263,6 +263,10 @@ jobs:
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
 
+            [FIX] Browser logout synchronization: logging out of Facebook in the in-app browser invalidates the matching OmegA session and returns to sign-in while preserving encrypted device keys and history.
+            [FIX] Automatic encrypted messaging recovery: enable E2EE by default after sign-in, check Messenger Secure Storage, prompt for the PIN only when a PIN-protected backup needs restoring, and retry pending history enrollment.
+            [FIX] Background session recovery: retry service session restoration when the app returns to the foreground or its task is removed, without clearing the saved session.
+            [FIX] Runtime startup retry: allow retry after storage/bootstrap failures before the embedded Node runtime starts.
             [FEATURE] Android E2EE: opt in to encrypt one-to-one conversations, send and receive Messenger E2EE text, recover Secure Storage with a PIN, and load encrypted history. Detected encrypted threads block plaintext fallback; encrypted media and new group encryption remain unavailable.
             [FIX] Chat Head positioning: preserve each bubble's screen position across service restarts, correct drag direction and edge snapping, and keep avatars matched to their conversations.
             [FIX] Independent Chat Head window: open and switch conversations inside the service-owned floating overlay; minimize the panel without removing its bubble, or close the selected bubble.
