@@ -892,21 +892,23 @@ function loginHelper(
           emitter,
           assertNoAutomationCheckpoint: ctx.assertNoAutomationCheckpoint
         });
-        ctxMain.performAutoLogin = async () => {
-          try {
-            const u = config.credentials?.email || email;
-            const p = config.credentials?.password || password;
-            const tf = config.credentials?.twofactor || null;
-            if (!u || !p) return false;
-            const r = await tokens(u, p, tf);
-            if (!(r && r.status && Array.isArray(r.cookies))) return false;
-            const pairs = (r.cookies as Loose[]).map((c: Loose) => `${c.key || c.name}=${c.value}`);
-            setJarFromPairs(jar, pairs, ".facebook.com");
-            await get("https://www.facebook.com/", jar, null, globalOptions).then(saveCookies(jar));
-            return true;
-          } catch {
-            return false;
-          }
+        if (process.env.OMEGA_MESSENGER_ANDROID !== "1") {
+          ctxMain.performAutoLogin = async () => {
+            try {
+              const u = config.credentials?.email || email;
+              const p = config.credentials?.password || password;
+              const tf = config.credentials?.twofactor || null;
+              if (!u || !p) return false;
+              const r = await tokens(u, p, tf);
+              if (!(r && r.status && Array.isArray(r.cookies))) return false;
+              const pairs = (r.cookies as Loose[]).map((c: Loose) => `${c.key || c.name}=${c.value}`);
+              setJarFromPairs(jar, pairs, ".facebook.com");
+              await get("https://www.facebook.com/", jar, null, globalOptions).then(saveCookies(jar));
+              return true;
+            } catch {
+              return false;
+            }
+          };
         };
         const api = createApiFacade({
           globalOptions,
@@ -936,7 +938,7 @@ function loginHelper(
         // Attach remote control client if enabled in config
         let remote = null;
         try {
-          if (config && config.remoteControl && config.remoteControl.enabled) {
+          if (process.env.OMEGA_MESSENGER_ANDROID !== "1" && config && config.remoteControl && config.remoteControl.enabled) {
             remote = createRemoteClient(api, ctxMain, config.remoteControl);
           }
         } catch (e) {
