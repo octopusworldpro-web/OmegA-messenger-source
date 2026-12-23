@@ -1416,6 +1416,7 @@ open class MainActivity : Activity() {
         saveConversationPosition()
         currentScreen = "chats"
         currentFolder = folder
+        threadLoadError = null
         selectedThreadId = ""
         root.animate().cancel()
         root.removeAllViews()
