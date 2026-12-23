@@ -6131,7 +6131,7 @@ open class MainActivity : Activity() {
         fun renderPin() {
             val value = pinInput.text?.toString().orEmpty()
             pinCells.forEachIndexed { index, cell ->
-                cell.text = if (index < value.length) "●" else ""
+                cell.text = value.getOrNull(index)?.toString().orEmpty()
                 val active = index == value.length && value.length < 6
                 val stroke = when {
                     active -> blue
