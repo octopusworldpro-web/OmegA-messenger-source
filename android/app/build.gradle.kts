@@ -61,6 +61,14 @@ android {
         }
     }
 
+    // Compress native .so libraries in the APK to reduce download size.
+    // Android extracts them during installation; runtime code and ABI support stay unchanged.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
