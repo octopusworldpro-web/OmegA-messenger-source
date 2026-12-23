@@ -384,8 +384,7 @@ open class MainActivity : Activity() {
                 loginWebView?.stopLoading()
                 loginWebView?.destroy()
                 loginWebView = null
-                CookieManager.getInstance().removeAllCookies(null)
-                CookieManager.getInstance().flush()
+                // Backing out of sign-in is not a logout; retain trusted-device cookies.
                 showLogin(null)
             }
             currentScreen == "conversation" -> {
@@ -1317,6 +1316,20 @@ open class MainActivity : Activity() {
         })
         val scroll = ScrollView(this).apply { addView(content) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun clearFacebookAuthenticationCookies() {
+        val manager = CookieManager.getInstance()
+        // Clear only the authenticated account session. Keep Facebook's persistent
+        // device-recognition cookies (for example datr/sb) and WebStorage intact.
+        listOf("c_user", "xs").forEach { name ->
+            manager.setCookie(
+                "https://www.facebook.com",
+                "$name=; Max-Age=0; Domain=.facebook.com; Path=/; Secure"
+            )
+        }
+        manager.flush()
+        AppDebugLog.record("INFO", "BROWSER", "Cleared Facebook auth cookies; preserved device-recognition state")
     }
 
     private fun syncFacebookCookies(cookieHeader: String) {
@@ -4755,24 +4768,21 @@ open class MainActivity : Activity() {
             try { FcaBridgeClient.call("logout") } catch (_: Exception) { }
             try { SessionVault.clear(this) } catch (_: Exception) { }
             handler.post {
-                CookieManager.getInstance().removeAllCookies {
-                    CookieManager.getInstance().flush()
-                    WebStorage.getInstance().deleteAllData()
-                    loginWebView?.let { view ->
-                        view.stopLoading()
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.destroy()
-                    }
-                    loginWebView = null
-                    inAppWebView?.let { view ->
-                        view.stopLoading()
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.destroy()
-                    }
-                    inAppWebView = null
-                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
-                    showLogin(reason)
+                clearFacebookAuthenticationCookies()
+                loginWebView?.let { view ->
+                    view.stopLoading()
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
                 }
+                loginWebView = null
+                inAppWebView?.let { view ->
+                    view.stopLoading()
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                }
+                inAppWebView = null
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+                showLogin(reason)
             }
         }
     }
@@ -4793,29 +4803,23 @@ open class MainActivity : Activity() {
             try { MessageCache.clear(this, oldUserId) } catch (_: Exception) { }
             try { SessionVault.clear(this) } catch (_: Exception) { }
             handler.post {
-                val cookieManager = CookieManager.getInstance()
-                cookieManager.removeAllCookies {
-                    cookieManager.flush()
-                    WebStorage.getInstance().deleteAllData()
-                    loginWebView?.let { view ->
-                        view.stopLoading()
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.clearHistory()
-                        view.clearCache(true)
-                        view.destroy()
-                    }
-                    loginWebView = null
-                    inAppWebView?.let { view ->
-                        view.stopLoading()
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.clearHistory()
-                        view.clearCache(true)
-                        view.destroy()
-                    }
-                    inAppWebView = null
-                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
-                    showLogin(null)
+                clearFacebookAuthenticationCookies()
+                loginWebView?.let { view ->
+                    view.stopLoading()
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.clearHistory()
+                    view.destroy()
                 }
+                loginWebView = null
+                inAppWebView?.let { view ->
+                    view.stopLoading()
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.clearHistory()
+                    view.destroy()
+                }
+                inAppWebView = null
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+                showLogin(null)
             }
         }
     }
