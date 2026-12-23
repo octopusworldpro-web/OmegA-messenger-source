@@ -5560,11 +5560,6 @@ open class MainActivity : Activity() {
         }
         browser.webViewClient = object : WebViewClient() {
             private var pageLoadStartedAt = 0L
-            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                pageLoadStartedAt = android.os.SystemClock.elapsedRealtime()
-                AppDebugLog.record("INFO", "BROWSER", "Page load started: " + (Uri.parse(url).host ?: "unknown host"))
-                super.onPageStarted(view, url, favicon)
-            }
             private var logoutNavigationObserved = false
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 val uri = Uri.parse(url)

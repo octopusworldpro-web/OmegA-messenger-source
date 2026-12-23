@@ -14,6 +14,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Browser logout detector:** Keep a single main-frame navigation listener and correctly recognize Facebook logout/login redirects before synchronizing the app session.
+
 - **[FIX] Browser logout synchronization:** Logging out of Facebook in the in-app browser now invalidates the matching OmegA session and returns to sign-in, while preserving encrypted device keys and history.
 - **[FIX] Automatic encrypted messaging recovery:** Enable E2EE by default after sign-in, check Messenger Secure Storage, prompt for the PIN only when a PIN-protected backup needs restoring, and retry an already-started history enrollment.
 - **[FIX] Background session recovery:** Retry a failed service session restore when the app moves between foreground/background or its task is removed, without clearing the saved session.
