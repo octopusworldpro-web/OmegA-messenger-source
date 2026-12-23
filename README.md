@@ -10,6 +10,8 @@ OmegA Messenger is an unofficial Android Messenger client. Its authoritative sou
 - **Latest published Beta:** `0.1.6-beta.528` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528))
 - **Next Beta sequence:** `0.1.7-beta.N` (N is the Android APK workflow run number in this repository)
 - **Next Beta notes:** add only that build's changes under `## Next Beta release notes` in [`android/WHATS-NEW-BETA.md`](android/WHATS-NEW-BETA.md).
+- **Prepared next Stable line:** **0.1.7**; concise candidate notes are in [`android/WHATS-NEW-STABLE.md`](android/WHATS-NEW-STABLE.md). Stable 0.1.6 remains the current published baseline until the release workflow and manifest complete.
+- **Stable publishing:** use [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml); the normal APK workflow is Beta-only.
 - **Release downloads and manifests:** [OmegA Messenger Releases](https://github.com/nirzon-islam/OmegA-Messenger-Releases)
 
 This repository is the sole source of truth for OmegA Messenger Android work. Do not use `OmegA-FCA-test` or its `messenger` branch for Android changes. The repository root also contains Node.js FCA package material used by the embedded integration; do not confuse that package with the Android app itself.
