@@ -8,6 +8,7 @@ on:
         description: "Stable version (for example 1.0.0; no beta/prerelease suffix)"
         required: true
         type: string
+        default: "0.1.7"
   # Also allow publishing by pushing a vX.Y.Z tag.
   push:
     tags:
@@ -211,8 +212,13 @@ jobs:
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
 
-            [UI] Replaced the legacy update progress dialog with a Messenger-style download panel.
-            [FIX] Added a confirmed Cancel action that stops the active APK download; Hide keeps the download running.
+            [FIX] Improve inbox loading with longer request handling, no unnecessary profile lookup, and a clear retry state when Facebook does not return conversations.
+            [FIX] Improve real-time message delivery by handling wrapped incoming events immediately and coalescing overlapping conversation refreshes.
+            [FIX] Stabilize Chat Heads: preserve bubble positions, correct dragging and edge snapping, and keep avatars matched to conversations.
+            [IMPROVEMENT] Keep the independent floating conversation window in sync with the main Messenger interface; minimize without removing the bubble.
+            [FIX] Make APK updates more reliable: hide and reopen active downloads, retry stalled transfers, and keep Cancel as the explicit stop action.
+            [IMPROVEMENT] Add clearer private download diagnostics and remove unnecessary background thread-list polling.
+            [SAFETY] Keep Android use user-controlled: disable bot scheduling, humanizer behavior, auto-login and remote control; stop on Facebook security checkpoints.
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-stable.apk
 
       - name: Publish Stable update manifest
