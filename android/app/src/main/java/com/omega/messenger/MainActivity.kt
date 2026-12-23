@@ -2253,6 +2253,35 @@ open class MainActivity : Activity() {
             child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
         } ?: true
         val requestId = ++messageRefreshRequestId
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        if (isE2EEThread(activeThread, activeThreadType)) {
+            val historyRestored = ExternalPreferences.get(this, "omega_e2ee")
+                .getBoolean("history_restored", false)
+            if (historyRestored && E2EEBridgeManager.isConnected(sessionUserId)) {
+                maybeLoadE2EEHistory(threadId, force = true)
+            } else if (currentMessages.length() == 0) {
+                messageListContainer?.removeAllViews()
+                val explanation = if (E2EEBridgeManager.isConnected(sessionUserId)) {
+                    "Encrypted history needs Messenger Secure Storage restore. Use Menu → Restore old encrypted messages."
+                } else {
+                    "Connecting to Messenger encrypted messaging…"
+                }
+                messageListContainer?.addView(label(explanation, 13, muted, false).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(18), dp(24), dp(18), dp(24))
+                })
+            }
+            handler.post {
+                if (threadId == selectedThreadId && requestId == messageRefreshRequestId) {
+                    if (currentScreen == "conversation") markRead(threadId)
+                    finishMessageRefresh(threadId)
+                }
+            }
+            return
+        }
         io.execute {
             try {
                 var historyResult: JSONObject? = null
@@ -2383,6 +2412,62 @@ open class MainActivity : Activity() {
         container.addView(indicator, 0)
         val oldHeight = container.height
         val oldScrollY = messageScroll?.scrollY ?: 0
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        if (isE2EEThread(activeThread, activeThreadType)) {
+            val historyRestored = ExternalPreferences.get(this, "omega_e2ee")
+                .getBoolean("history_restored", false)
+            if (!historyRestored || !E2EEBridgeManager.isConnected(sessionUserId)) {
+                loadingOlderMessages = false
+                container.removeView(indicator)
+                toast("Restore Messenger Secure Storage history before loading older encrypted messages.")
+                onComplete?.invoke()
+                return
+            }
+            E2EEBridgeManager.fetchHistory(
+                sessionUserId, threadId,
+                E2EEBridgeManager.isGroupThreadType(activeThreadType) || activeThread?.optBoolean("isGroup", false) == true,
+                before, 50
+            ) { raw, error ->
+                handler.post {
+                    if (threadId != selectedThreadId) return@post
+                    loadingOlderMessages = false
+                    container.removeView(indicator)
+                    if (error != null) {
+                        AppDebugLog.record("WARN", "E2EE", "Older encrypted history page failed: " + error.take(160))
+                        toast("Older encrypted messages failed: " + error.take(160))
+                        onComplete?.invoke()
+                        return@post
+                    }
+                    try {
+                        val (older, hasMoreBefore) = parseE2EEHistoryPage(raw.orEmpty(), threadId)
+                        hasMoreMessages = hasMoreBefore
+                        if (older.length() == 0) {
+                            hasMoreMessages = false
+                            onComplete?.invoke()
+                            return@post
+                        }
+                        val merged = mergeMessages(older, currentMessages)
+                        currentMessages = merged
+                        messageMemoryCache[threadId] = JSONArray(merged.toString())
+                        MessageCache.save(this, sessionUserId, threadId, merged)
+                        renderMessages(merged, scrollToBottom = false)
+                        messageScroll?.post {
+                            val delta = (container.height - oldHeight).coerceAtLeast(0)
+                            messageScroll?.scrollTo(0, oldScrollY + delta)
+                            onComplete?.invoke()
+                        }
+                    } catch (parseError: Exception) {
+                        AppDebugLog.recordException("WARN", "E2EE", "Older encrypted history response could not be parsed", parseError)
+                        toast("Could not read older encrypted messages.")
+                        onComplete?.invoke()
+                    }
+                }
+            }
+            return
+        }
         io.execute {
             try {
                 val result = FcaBridgeClient.call("messages", JSONObject().put("threadId", threadId).put("limit", 30).put("before", before))
@@ -6103,6 +6188,33 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun parseE2EEHistoryPage(raw: String, threadId: String): Pair<JSONArray, Boolean> {
+        val page = JSONObject(raw)
+        val archived = page.optJSONArray("messages") ?: JSONArray()
+        val converted = JSONArray()
+        for (index in 0 until archived.length()) {
+            val source = archived.optJSONObject(index) ?: continue
+            val messageId = source.optString("id")
+            if (messageId.isBlank()) continue
+            val senderId = source.optString("senderId")
+            val item = JSONObject()
+                .put("messageID", messageId)
+                .put("threadID", threadId)
+                .put("senderID", senderId)
+                .put("senderName", if (senderId == sessionUserId) "You" else "Facebook user")
+                .put("senderJid", source.optString("senderJid"))
+                .put("chatJid", source.optString("chatJid"))
+                .put("body", source.optString("text"))
+                .put("timestamp", source.optLong("timestampMs", 0L))
+                .put("type", "message")
+                .put("isE2EE", true)
+            source.optJSONArray("attachments")?.let { item.put("attachments", it) }
+            source.optJSONObject("replyTo")?.let { item.put("replyTo", it) }
+            converted.put(item)
+        }
+        return Pair(converted, page.optBoolean("hasMoreBefore", false))
+    }
+
     private fun maybeLoadE2EEHistory(threadId: String, force: Boolean = false) {
         if (!force && !ExternalPreferences.get(this, "omega_e2ee").getBoolean("history_restored", false)) return
         if (threadId != selectedThreadId || !E2EEBridgeManager.isConnected(sessionUserId)) return
@@ -6118,29 +6230,8 @@ open class MainActivity : Activity() {
                     return@post
                 }
                 try {
-                    val page = JSONObject(raw.orEmpty())
-                    val archived = page.optJSONArray("messages") ?: JSONArray()
-                    val converted = JSONArray()
-                    for (index in 0 until archived.length()) {
-                        val source = archived.optJSONObject(index) ?: continue
-                        val messageId = source.optString("id")
-                        if (messageId.isBlank()) continue
-                        val senderId = source.optString("senderId")
-                        val item = JSONObject()
-                            .put("messageID", messageId)
-                            .put("threadID", threadId)
-                            .put("senderID", senderId)
-                            .put("senderName", if (senderId == sessionUserId) "You" else "Facebook user")
-                            .put("senderJid", source.optString("senderJid"))
-                            .put("chatJid", source.optString("chatJid"))
-                            .put("body", source.optString("text"))
-                            .put("timestamp", source.optLong("timestampMs", 0L))
-                            .put("type", "message")
-                            .put("isE2EE", true)
-                        source.optJSONArray("attachments")?.let { item.put("attachments", it) }
-                        source.optJSONObject("replyTo")?.let { item.put("replyTo", it) }
-                        converted.put(item)
-                    }
+                    val (converted, hasMoreBefore) = parseE2EEHistoryPage(raw.orEmpty(), threadId)
+                    hasMoreMessages = hasMoreBefore
                     if (converted.length() == 0) return@post
                     currentMessages = mergeMessages(currentMessages, converted)
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
