@@ -8,7 +8,6 @@ import (
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/proto/waArmadilloBackupMessage"
 	"go.mau.fi/whatsmeow/proto/waMsgApplication"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -21,13 +20,12 @@ func (c *Client) DecodeArchiveMessage(archived *securehistory.DecryptedMessage, 
 		return nil, errors.New("missing decrypted Messenger archive message")
 	}
 	backupMessage := archived.Message.Message
-	payload := backupMessage.GetPayload()
-	transport, ok := payload.(*waArmadilloBackupMessage.BackupMessage_EncryptedTransportMessage)
-	if !ok {
+	transport := backupMessage.GetEncryptedTransportMessage()
+	if len(transport) == 0 {
 		return nil, nil
 	}
 	var application waMsgApplication.MessageApplication
-	if err := proto.Unmarshal(transport.EncryptedTransportMessage, &application); err != nil {
+	if err := proto.Unmarshal(transport, &application); err != nil {
 		return nil, fmt.Errorf("invalid archived Messenger application: %w", err)
 	}
 	decoded, err := whatsmeow.DecodeFBApplication(&application)

@@ -74,7 +74,7 @@ func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceDat
 			client.Disconnect()
 			return fmt.Errorf("invalid encrypted history-device state: %w", err)
 		}
-		if restoredDevice == nil || restoredDevice.ID == "" || restoredDevice.BackupID == "" {
+		if restoredDevice == nil || restoredDevice.BackupID == "" || (restoredDevice.ID == "" && restoredDevice.Enrollment == nil) {
 			client.Disconnect()
 			return errors.New("encrypted history-device state is incomplete")
 		}
