@@ -8,7 +8,7 @@ OmegA Messenger is an unofficial Android Messenger client. Its authoritative sou
 - **Android project:** [`android/`](android/)
 - **Current Stable baseline:** `0.1.6` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6))
 - **Latest published Beta:** `0.1.6-beta.528` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528))
-- **Next Beta sequence:** `0.1.6-beta.529` (allocated from the latest Beta manifest, not this repository's Actions run number)
+- **Next Beta sequence:** `0.1.7-beta.N` (N is the Android APK workflow run number in this repository)
 - **Next Beta notes:** add only that build's changes under `## Next Beta release notes` in [`android/WHATS-NEW-BETA.md`](android/WHATS-NEW-BETA.md).
 - **Release downloads and manifests:** [OmegA Messenger Releases](https://github.com/nirzon-islam/OmegA-Messenger-Releases)
 
@@ -30,7 +30,7 @@ The app's configured Android minimum SDK is 30. Release builds require the confi
 
 ## Release channels and What's New policy
 
-Stable and Beta are separate release channels with separate manifests in the release repository. Beta versions advance from the latest Stable version according to the project's versioning rule; do not derive a Beta version by incrementing the current Stable version's patch number without the Beta sequence.
+Stable and Beta are separate release channels with separate manifests in the release repository. The next Beta line is `0.1.7-beta.N`; N is the Android APK workflow run number in this repository.
 
 Every Beta update must add its user-visible changes to [the cumulative Beta What's New log](android/WHATS-NEW-BETA.md). Keep the entries in chronological order and retain them across Beta releases. When preparing a Stable release, carry all still-pending entries since the previous Stable baseline into that Stable release's What's New notes. Only reset the pending section after the new Stable release and its manifest have been verified.
 
