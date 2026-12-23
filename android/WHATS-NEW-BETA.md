@@ -1,5 +1,7 @@
 # OmegA Messenger — Cumulative Beta What's New
 
+- **[FIX] Encrypted media bridge:** Connect Android's E2EE composer and attachment download action to the existing Signal/Noise media transport for encrypted images, videos, audio/voice, stickers, and documents. Encrypted media never uses the regular FCA upload path.
+
 This file is the running record of user-visible changes made after the latest verified Stable release. It is the source for the next Stable release's What's New notes.
 
 ## Release baseline

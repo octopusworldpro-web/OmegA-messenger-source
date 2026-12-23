@@ -2972,7 +2972,7 @@ open class MainActivity : Activity() {
                 }
                 val url = urlKeys.map { attachment.optString(it) }
                     .firstOrNull { it.startsWith("http") }.orEmpty()
-                val filename = attachment.optString("filename").ifBlank { attachment.optString("name") }
+                val filename = attachment.optString("fileName").ifBlank { attachment.optString("filename") }.ifBlank { attachment.optString("name") }
                 if (viewOnce) {
                     bubble.addView(label("◉  View once · Open in browser", 13, if (mine) Color.WHITE else blue, true).apply {
                         setPadding(dp(8), dp(12), dp(8), dp(12))
@@ -2986,7 +2986,12 @@ open class MainActivity : Activity() {
                         val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setOnClickListener { openMedia(url) } }
                         bubble.addView(image, LinearLayout.LayoutParams(-1, dp(210)).apply { setMargins(0, dp(5), 0, dp(5)) })
                         loadImage(url, image)
-                    } else bubble.addView(label("Photo attachment", 13, if (mine) Color.WHITE else if (themeMode == "LIGHT") ink else Color.rgb(230, 230, 235), false))
+                    } else {
+                        val encryptedMedia = attachment.optString("directPath").isNotBlank() && attachment.optString("mediaKey").isNotBlank()
+                        bubble.addView(label(if (encryptedMedia) "🔒 Encrypted photo · Tap to download" else "Photo attachment", 13, if (mine) Color.WHITE else if (themeMode == "LIGHT") ink else Color.rgb(230, 230, 235), false).apply {
+                            if (encryptedMedia) setOnClickListener { downloadMessageAttachments(message) }
+                        })
+                    }
                 } else {
                     val title = when {
                         type.contains("video") -> "▶ Video"
@@ -2997,7 +3002,9 @@ open class MainActivity : Activity() {
                     }
                     bubble.addView(label(title, 14, if (mine) Color.WHITE else blue, true).apply {
                         setPadding(dp(4), dp(9), dp(4), dp(9))
+                        val encryptedMedia = attachment.optString("directPath").isNotBlank() && attachment.optString("mediaKey").isNotBlank()
                         if (url.isNotBlank()) setOnClickListener { openMedia(url) }
+                        else if (encryptedMedia) setOnClickListener { downloadMessageAttachments(message) }
                     })
                     val thumb = attachment.optString("thumbnailUrl").ifBlank { attachment.optString("previewUrl") }
                     if (type.contains("video") && thumb.startsWith("http")) {
@@ -3502,10 +3509,6 @@ open class MainActivity : Activity() {
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
         val encryptedThread = isE2EEThread(threadId, activeThread, activeThreadType)
         val isE2EEGroup = isE2EEGroupThread(threadId, activeThread, activeThreadType)
-        if (encryptedThread && attachmentUri != null) {
-            toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
-            return
-        }
         if (encryptedThread && !E2EEBridgeManager.isConnected(sessionUserId)) {
             toast("Secure messaging is still connecting. Please try sending again shortly.")
             return
@@ -3620,6 +3623,10 @@ open class MainActivity : Activity() {
         messageListContainer?.addView(pendingRow)
         messageScroll?.post { messageScroll?.fullScroll(View.FOCUS_DOWN) }
         io.execute {
+            var encryptedMediaBytes: ByteArray? = null
+            var encryptedMediaName = ""
+            var encryptedMediaMime = ""
+            var encryptedMediaType = ""
             try {
                 val payload = JSONObject().put("threadId", threadId).put("body", body)
                 if (mentionPayload.length() > 0) payload.put("mentions", mentionPayload)
@@ -3666,10 +3673,22 @@ open class MainActivity : Activity() {
                         pendingProgressLabel?.text = "Sending: 0 KB / ${formatUploadSize(attachmentTotalBytes)}"
                         pendingUploadProgressBar?.progress = 0
                     }
-                    payload.put("attachmentBase64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
-                    payload.put("attachmentName", attachmentName)
-                    payload.put("attachmentType", attachmentType)
-                    bytes.fill(0)
+                    if (encryptedThread) {
+                        encryptedMediaBytes = bytes
+                        encryptedMediaName = attachmentName
+                        encryptedMediaMime = attachmentType
+                        encryptedMediaType = when {
+                            attachmentType.startsWith("image/", true) -> "image"
+                            attachmentType.startsWith("video/", true) -> "video"
+                            attachmentType.startsWith("audio/", true) -> "audio"
+                            else -> "file"
+                        }
+                    } else {
+                        payload.put("attachmentBase64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                        payload.put("attachmentName", attachmentName)
+                        payload.put("attachmentType", attachmentType)
+                        bytes.fill(0)
+                    }
                 }
                 if (uploadCancelRequested) throw IOException("Attachment upload canceled")
                 AppDebugLog.record("INFO", "MENTION", "Outgoing send: mentionCount=${mentionPayload.length()}, attachment=${attachmentUri != null}, bodyLength=${body.length}")
@@ -3680,13 +3699,15 @@ open class MainActivity : Activity() {
                             .firstOrNull { it.optString("messageID") == replyToMessageId }
                             ?.optString("senderID").orEmpty()
                     }
-                    val sent = sendEncryptedTextBlocking(
-                        threadId,
-                        isE2EEGroup,
-                        body,
-                        replyToMessageId.orEmpty(),
-                        if (replySenderId.isBlank()) "" else "$replySenderId@msgr"
-                    )
+                    val replySenderJid = if (replySenderId.isBlank()) "" else "$replySenderId@msgr"
+                    val sent = if (encryptedMediaBytes != null) {
+                        sendEncryptedMediaBlocking(threadId, isE2EEGroup, encryptedMediaType, encryptedMediaBytes!!,
+                            encryptedMediaMime, encryptedMediaName, body, replyToMessageId.orEmpty(), replySenderJid)
+                    } else {
+                        sendEncryptedTextBlocking(threadId, isE2EEGroup, body, replyToMessageId.orEmpty(), replySenderJid)
+                    }
+                    encryptedMediaBytes?.fill(0)
+                    encryptedMediaBytes = null
                     val localMessage = JSONObject()
                         .put("messageID", sent.optString("messageId"))
                         .put("threadID", threadId)
@@ -3696,6 +3717,10 @@ open class MainActivity : Activity() {
                         .put("timestamp", sent.optLong("timestampMs", System.currentTimeMillis()))
                         .put("type", "message")
                         .put("isE2EE", true)
+                    if (encryptedMediaType.isNotBlank()) localMessage.put("attachments", JSONArray().put(
+                        JSONObject().put("type", encryptedMediaType).put("fileName", encryptedMediaName)
+                            .put("mimeType", encryptedMediaMime)
+                    ))
                     handler.post { applyIncomingMessageEvent(localMessage) }
                 } else {
                     FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
@@ -3736,6 +3761,7 @@ open class MainActivity : Activity() {
                     refreshThreads()
                 }
             } catch (error: Exception) {
+                encryptedMediaBytes?.fill(0)
                 handler.post {
                     stopUploadProgressPolling()
                     stopUploadForegroundService()
@@ -4135,95 +4161,95 @@ open class MainActivity : Activity() {
     }
 
     private fun downloadMessageAttachments(message: JSONObject) {
-        if (isViewOnceMessage(message)) {
-            toast("One-time media cannot be downloaded.")
-            return
-        }
+        if (isViewOnceMessage(message)) { toast("One-time media cannot be downloaded."); return }
+        data class DownloadItem(val url: String, val filename: String, val mime: String, val encrypted: String? = null)
         val attachments = message.optJSONArray("attachments") ?: JSONArray()
-        val downloadable = mutableListOf<Pair<String, String>>()
+        val downloadable = mutableListOf<DownloadItem>()
         for (i in 0 until attachments.length()) {
             val item = attachments.optJSONObject(i) ?: continue
             val type = item.optString("type").lowercase()
-            val keys = if (type.contains("video") || type.contains("audio")) {
-                listOf("downloadUrl", "playableUrl", "url", "sourceUrl", "previewUrl")
-            } else {
-                listOf("downloadUrl", "url", "sourceUrl", "playableUrl", "largePreviewUrl", "previewUrl")
+            val rawName = item.optString("fileName").ifBlank { item.optString("filename") }
+                .ifBlank { item.optString("name") }.ifBlank { "attachment_${i + 1}" }
+            val mime = item.optString("mimeType").ifBlank {
+                java.net.URLConnection.guessContentTypeFromName(rawName) ?: "application/octet-stream"
             }
-            val url = keys.map { item.optString(it) }.firstOrNull {
-                it.startsWith("https://", ignoreCase = true)
-            }.orEmpty()
-            if (url.isBlank()) continue
-            val rawName = item.optString("filename").ifBlank { item.optString("name") }
-                .ifBlank { Uri.parse(url).lastPathSegment ?: "attachment_${i + 1}" }
-            val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
-                .ifBlank { "attachment_${i + 1}" }
-            downloadable.add(url to safeName)
+            val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "attachment_${i + 1}" }
+            val directPath = item.optString("directPath")
+            if (directPath.isNotBlank() && item.optString("mediaKey").isNotBlank()) {
+                val options = JSONObject().put("directPath", directPath)
+                    .put("mediaKey", item.optString("mediaKey"))
+                    .put("mediaSha256", item.optString("mediaSha256"))
+                    .put("mediaEncSha256", item.optString("mediaEncSha256"))
+                    .put("mediaType", type).put("mimeType", mime).put("fileSize", item.optLong("fileSize", 0L))
+                downloadable.add(DownloadItem("", safeName, mime, options.toString()))
+                continue
+            }
+            val keys = if (type.contains("video") || type.contains("audio") || type.contains("voice"))
+                listOf("downloadUrl", "playableUrl", "url", "sourceUrl", "previewUrl")
+            else listOf("downloadUrl", "url", "sourceUrl", "playableUrl", "largePreviewUrl", "previewUrl")
+            val url = keys.map { item.optString(it) }.firstOrNull { it.startsWith("https://", true) }.orEmpty()
+            if (url.isNotBlank()) downloadable.add(DownloadItem(url, safeName, mime))
         }
-        if (downloadable.isEmpty()) {
-            toast("No downloadable media URL was provided for this message.")
-            return
-        }
+        if (downloadable.isEmpty()) { toast("No downloadable media URL or encrypted media key was provided."); return }
         io.execute {
             var completed = 0
             try {
-                val session = SessionVault.load(this)
-                    ?: throw IOException("Your Facebook session is unavailable. Sign in again.")
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                    throw IOException("Saving to the public Downloads folder requires Android 10 or newer.")
-                }
+                val session = if (downloadable.any { it.encrypted == null }) SessionVault.load(this)
+                    ?: throw IOException("Your Facebook session is unavailable. Sign in again.") else null
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw IOException("Saving to Downloads requires Android 10 or newer.")
                 val resolver = contentResolver
-                for ((url, filename) in downloadable) {
+                for (item in downloadable) {
                     var savedUri: Uri? = null
+                    var plaintext: ByteArray? = null
                     try {
-                        val mime = java.net.URLConnection.guessContentTypeFromName(filename) ?: "application/octet-stream"
+                        val extension = when (item.mime.lowercase()) {
+                            "image/jpeg" -> ".jpg"; "image/png" -> ".png"; "image/webp" -> ".webp"
+                            "video/mp4" -> ".mp4"; "audio/ogg" -> ".ogg"; "audio/mpeg" -> ".mp3"
+                            "application/pdf" -> ".pdf"; else -> ""
+                        }
+                        val filename = if (item.filename.contains('.')) item.filename else item.filename + extension
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, filename)
-                            put(MediaStore.Downloads.MIME_TYPE, mime)
+                            put(MediaStore.Downloads.MIME_TYPE, item.mime)
                             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OmegA Messenger")
                             put(MediaStore.Downloads.IS_PENDING, 1)
                         }
                         savedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                             ?: throw IOException("Android could not create the download file")
-                        val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 15_000
-                            readTimeout = 30_000
-                            instanceFollowRedirects = true
-                            setRequestProperty("Cookie", session.cookie)
-                            setRequestProperty("User-Agent", "Mozilla/5.0")
-                        }
-                        try {
-                            connection.connect()
-                            if (!connection.url.protocol.equals("https", true)) throw IOException("Media redirect was not HTTPS")
-                            val status = connection.responseCode
-                            if (status !in 200..299) throw IOException("Media server returned HTTP $status")
-                            val length = connection.contentLengthLong
-                            if (length > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
-                            val output = resolver.openOutputStream(savedUri, "w")
+                        if (item.encrypted != null) {
+                            plaintext = downloadEncryptedMediaBlocking(item.encrypted)
+                            if (plaintext!!.size > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
+                            resolver.openOutputStream(savedUri, "w")?.use { it.write(plaintext!!); it.flush() }
                                 ?: throw IOException("Could not open the destination file")
-                            connection.inputStream.use { input ->
-                                output.use { out ->
-                                    val buffer = ByteArray(64 * 1024)
-                                    var total = 0L
-                                    while (true) {
-                                        val count = input.read(buffer)
-                                        if (count < 0) break
-                                        total += count
-                                        if (total > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
+                        } else {
+                            val connection = (java.net.URL(item.url).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
+                                setRequestProperty("Cookie", session?.cookie.orEmpty())
+                                setRequestProperty("User-Agent", "Mozilla/5.0")
+                            }
+                            try {
+                                connection.connect()
+                                if (!connection.url.protocol.equals("https", true)) throw IOException("Media redirect was not HTTPS")
+                                val status = connection.responseCode
+                                if (status !in 200..299) throw IOException("Media server returned HTTP $status")
+                                if (connection.contentLengthLong > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
+                                val output = resolver.openOutputStream(savedUri, "w") ?: throw IOException("Could not open the destination file")
+                                connection.inputStream.use { input -> output.use { out ->
+                                    val buffer = ByteArray(64 * 1024); var total = 0L
+                                    while (true) { val count = input.read(buffer); if (count < 0) break
+                                        total += count; if (total > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
                                         out.write(buffer, 0, count)
                                     }
-                                    out.flush()
-                                    buffer.fill(0)
-                                }
-                            }
-                            resolver.update(savedUri, ContentValues().apply {
-                                put(MediaStore.Downloads.IS_PENDING, 0)
-                            }, null, null)
-                            completed++
-                        } finally { connection.disconnect() }
+                                    out.flush(); buffer.fill(0)
+                                } }
+                            } finally { connection.disconnect() }
+                        }
+                        resolver.update(savedUri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                        completed++
                     } catch (error: Exception) {
                         savedUri?.let { try { resolver.delete(it, null, null) } catch (_: Exception) { } }
                         throw error
-                    }
+                    } finally { plaintext?.fill(0) }
                 }
                 handler.post { toast("$completed file(s) saved to Downloads/OmegA Messenger") }
             } catch (error: Exception) {
@@ -6073,6 +6099,38 @@ open class MainActivity : Activity() {
         }
         failure?.let { throw IOException(it) }
         return JSONObject(result ?: throw IOException("Encrypted message send returned no result"))
+    }
+
+    private fun sendEncryptedMediaBlocking(
+        threadId: String, isGroup: Boolean, mediaType: String, data: ByteArray,
+        mimeType: String, filename: String, caption: String, replyToId: String, replyToSenderJid: String
+    ): JSONObject {
+        val numericThreadId = threadId.toLongOrNull() ?: throw IOException("Encrypted Messenger thread ID is invalid")
+        if (caption.isNotBlank() && mediaType !in setOf("image", "video")) {
+            throw IOException("Encrypted audio and documents do not support captions here. Send the text separately.")
+        }
+        val latch = CountDownLatch(1)
+        var result: String? = null
+        var failure: String? = null
+        E2EEBridgeManager.sendMedia(sessionUserId, numericThreadId, isGroup, mediaType, data, mimeType, filename,
+            caption, 0, 0, 0, replyToId, replyToSenderJid) { value, error ->
+            result = value; failure = error; latch.countDown()
+        }
+        if (!latch.await(120, TimeUnit.SECONDS)) throw IOException("Encrypted media send timed out")
+        failure?.let { throw IOException(it) }
+        return JSONObject(result ?: throw IOException("Encrypted media send returned no result"))
+    }
+
+    private fun downloadEncryptedMediaBlocking(optionsJson: String): ByteArray {
+        val latch = CountDownLatch(1)
+        var result: ByteArray? = null
+        var failure: String? = null
+        E2EEBridgeManager.downloadMedia(sessionUserId, optionsJson) { value, error ->
+            result = value; failure = error; latch.countDown()
+        }
+        if (!latch.await(120, TimeUnit.SECONDS)) throw IOException("Encrypted media download timed out")
+        failure?.let { throw IOException(it) }
+        return result ?: throw IOException("Encrypted media download returned no data")
     }
 
     private fun promptE2EEPin(statusView: TextView?) {

@@ -482,6 +482,32 @@ func (b *Bridge) SendText(threadID int64, isGroup bool, text, replyToID, replyTo
 	return marshal(result)
 }
 
+func (b *Bridge) SendMedia(threadID int64, isGroup bool, mediaType string, data []byte, mimeType, filename, caption string, width, height, duration int, replyToID, replyToSenderJID string) (string, error) {
+	if threadID <= 0 || len(data) == 0 { return "", errors.New("a valid thread ID and non-empty media are required") }
+	if len(data) > 20*1024*1024 { return "", errors.New("encrypted media exceeds the 20 MB app limit") }
+	client, _, err := b.snapshot()
+	if err != nil { return "", err }
+	if !client.IsE2EEConnected() { return "", errors.New("Messenger E2EE device is not connected") }
+	chatJID := b.ChatJID(threadID, isGroup)
+	var result *bridge.SendMessageResult
+	switch strings.ToLower(strings.TrimSpace(mediaType)) {
+	case "image":
+		result, err = client.SendE2EEImage(&bridge.SendE2EEImageOptions{ChatJID: chatJID, Data: data, MimeType: mimeType, Caption: caption, Width: width, Height: height, ReplyToID: replyToID, ReplyToSenderJID: replyToSenderJID})
+	case "video":
+		result, err = client.SendE2EEVideo(&bridge.SendE2EEVideoOptions{ChatJID: chatJID, Data: data, MimeType: mimeType, Caption: caption, Width: width, Height: height, Duration: duration, ReplyToID: replyToID, ReplyToSenderJID: replyToSenderJID})
+	case "audio", "voice":
+		result, err = client.SendE2EEAudio(&bridge.SendE2EEAudioOptions{ChatJID: chatJID, Data: data, MimeType: mimeType, Duration: duration, PTT: strings.EqualFold(mediaType, "voice"), ReplyToID: replyToID, ReplyToSenderJID: replyToSenderJID})
+	case "sticker":
+		result, err = client.SendE2EESticker(&bridge.SendE2EEStickerOptions{ChatJID: chatJID, Data: data, MimeType: mimeType, Width: width, Height: height, ReplyToID: replyToID, ReplyToSenderJID: replyToSenderJID})
+	case "file", "document":
+		result, err = client.SendE2EEDocument(&bridge.SendE2EEDocumentOptions{ChatJID: chatJID, Data: data, Filename: filename, MimeType: mimeType, ReplyToID: replyToID, ReplyToSenderJID: replyToSenderJID})
+	default:
+		return "", fmt.Errorf("unsupported encrypted media type %q", mediaType)
+	}
+	if err != nil { return "", err }
+	return marshal(result)
+}
+
 func (b *Bridge) DownloadMedia(optionsJSON string) ([]byte, error) {
 	client, _, err := b.snapshot()
 	if err != nil {

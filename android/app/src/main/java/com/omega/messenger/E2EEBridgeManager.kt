@@ -227,6 +227,37 @@ object E2EEBridgeManager {
         }
     }
 
+    fun sendMedia(
+        userId: String, threadId: Long, isGroup: Boolean, mediaType: String,
+        data: ByteArray, mimeType: String, filename: String, caption: String,
+        width: Int, height: Int, duration: Int, replyToId: String = "",
+        replyToSenderJid: String = "", callback: (String?, String?) -> Unit
+    ) {
+        controlExecutor.execute {
+            try {
+                val current = currentBridge(userId)
+                val result = current.sendMedia(threadId, isGroup, mediaType, data, mimeType, filename, caption, width, height, duration, replyToId, replyToSenderJid)
+                persistStateForCurrent(current, userId)
+                callback(result, null)
+            } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Encrypted media send failed", error)
+                callback(null, error.message?.take(240) ?: "Encrypted media could not be sent")
+            }
+        }
+    }
+
+    fun downloadMedia(userId: String, optionsJson: String, callback: (ByteArray?, String?) -> Unit) {
+        controlExecutor.execute {
+            try {
+                val current = currentBridge(userId)
+                callback(current.downloadMedia(optionsJson), null)
+            } catch (error: Exception) {
+                AppDebugLog.recordException("ERROR", "E2EE", "Encrypted media download failed", error)
+                callback(null, error.message?.take(240) ?: "Encrypted media could not be downloaded")
+            }
+        }
+    }
+
     private fun currentBridge(userId: String): Bridge =
         synchronized(lock) {
             if (accountId != userId) throw IOException("Secure messaging is not connected for this account")
