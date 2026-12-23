@@ -8,6 +8,7 @@
 - Root Node.js CI run [51234690426](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51234690426) passed on Node.js 20 and 22, including tests, typecheck, lint, package dry-run, high-severity dependency audit, and SQLite native source build.
 - Android APK run [51234682355](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51234682355) stopped before Gradle because `BETA_ACCESS_PASSWORD` was empty in that run. The signing setup step passed. Add `BETA_ACCESS_PASSWORD` as a repository Actions secret before expecting automatic Beta APK builds to pass; do not paste it into source or chat.
 - Device-level installation, Facebook login, live send/receive, and emulator runtime acceptance remain separate checks; a release artifact or Node.js CI pass does not prove those behaviors.
+- Beta release notes are read from `## Next Beta release notes` in `android/WHATS-NEW-BETA.md`; the Stable workflow reads `## Pending changes for the next Stable release`. Keep the per-Beta notes separate from the cumulative Stable-pending list.
 
 
 > **Repository lock:** The only authoritative Android source is `octopusworldpro-web/OmegA-messenger-source`, branch `main`. All Android code, tests, workflows, releases and documentation work must use this repository and branch. `OmegA-FCA-test` and its `messenger` branch are not valid Android work targets.

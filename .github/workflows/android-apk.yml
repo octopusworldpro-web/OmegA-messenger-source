@@ -167,6 +167,26 @@ jobs:
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           echo "Building $CHANNEL version $VERSION_NAME"
 
+      - name: Prepare this Beta's release notes
+        shell: bash
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          awk '
+            $0 == "## Next Beta release notes" { current=1; next }
+            current && /^## / { exit }
+            current { print }
+          ' android/WHATS-NEW-BETA.md > "$RUNNER_TEMP/omega-beta-whats-new.md"
+          if ! grep -Eq '^- \\*\\*\\[[A-Z]+\\]\\*\\*' "$RUNNER_TEMP/omega-beta-whats-new.md"; then
+            echo "::error::No Beta What's New entries. Add only this build's user-visible changes under '## Next Beta release notes'."
+            exit 1
+          fi
+          {
+            printf 'OOMEGA_VERSION_CODE: %s\n\n' "$VERSION_CODE"
+            cat "$RUNNER_TEMP/omega-beta-whats-new.md"
+          } > beta-release-notes.md
+
       - name: Build APK with persistent signature and safe versionCode
         working-directory: android
         env:
@@ -225,24 +245,7 @@ jobs:
           name: OmegA Messenger Beta ${{ steps.version.outputs.version_name }}
           prerelease: true
           draft: false
-          body: |
-            OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
-
-            [FEATURE] User-controlled Chat Heads: enable draggable conversation bubbles that appear or update for incoming messages; Chat Heads remain off until the user enables them.
-            [FEATURE] Independent floating Chat Head window with the shared Messenger conversation list and conversation UI, including message rendering, attachments, reactions, reply context, formatting and composer.
-            [IMPROVEMENT] Switch conversations inside the floating window; minimize the panel while keeping its bubble active, or close the selected bubble.
-            [FIX] Preserve bubble positions across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
-            [FIX] Keep Chat Head message sending explicitly user-initiated; no automatic replies or unsolicited outbound messages.
-            [FEATURE] Create or update a Chat Head for incoming messages when enabled and overlay access is granted, independently of notification-posting permission.
-            [UI] Add Bengali step-by-step guidance for Android restricted settings and Display over other apps permission.
-            [FIX] Resolve nested reply metadata and show the original sender plus quoted text or attachment context in the conversation.
-            [FEATURE] Add selected-text Bold, Italic, Strikethrough and Monospace formatting; compatible Latin characters are sent as Unicode styled text.
-            [UI] Add a Messenger-style conversation long-press action sheet with Open conversation, Conversation details, Mute, Archive/Unarchive and Delete actions.
-            [UI] Replace the Settings tab and gear navigation with a hamburger Menu entry while retaining existing settings.
-            [FIX] Keep an active APK download running when its progress panel is hidden; show Downloading in Settings and reopen the existing download instead of creating a duplicate.
-            [FIX] Keep Cancel as the explicit action to stop and remove the active APK download; retry stale paused requests with a fresh transfer.
-            [IMPROVEMENT] Record DownloadManager state transitions and pause/failure reasons in private on-device diagnostics.
-            [FIX] Remove the extra periodic Facebook thread-list request used only for background session validation while retaining existing FCA checkpoint and session-invalid handling.
+          body_path: beta-release-notes.md
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
       - name: Publish Beta update manifest

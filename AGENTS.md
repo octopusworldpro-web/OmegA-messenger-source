@@ -31,7 +31,8 @@ This is the sole source of truth for OmegA Messenger Android development. Never 
 - Android source lives under `android/`; inspect actual source/configuration rather than relying on stale notes.
 - Keep Android app work separate from unrelated Node.js FCA package maintenance, while preserving the FCA integration needed by the app.
 - Stable and Beta are separate channels. Do not publish Stable unless explicitly requested.
-- Beta What's New entries are cumulative in `android/WHATS-NEW-BETA.md`; append entries and never overwrite prior pending notes.
+- `android/WHATS-NEW-BETA.md` keeps the cumulative changes since the latest Stable release under `## Pending changes for the next Stable release`.
+- The same file's `## Next Beta release notes` section contains only changes in the next Beta build; the Beta workflow consumes that section. Update it for each Beta and clear it after that Beta is published. Never copy the entire cumulative Stable-pending list into a single Beta release.
 - NPM publishing is not required for this Android project. Never add or request `NPM_TOKEN`.
 
 ## Secrets and security

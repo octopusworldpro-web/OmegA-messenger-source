@@ -12,6 +12,11 @@ This file is the running record of user-visible changes made after the latest ve
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
 - Next Beta sequence: **0.1.6-beta.529**, allocated from the latest Beta manifest.
 
+## Next Beta release notes
+
+<!-- Add only user-visible changes included in the next Beta commit as: - **[FEATURE]** ... -->
+No Beta changes are queued yet.
+
 ### Included in Stable 0.1.5
 
 These changes are already included in the Stable 0.1.5 release notes. They are recorded here only to document the new baseline and must not be duplicated as pending changes.
