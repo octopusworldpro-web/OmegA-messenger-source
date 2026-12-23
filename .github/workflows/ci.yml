@@ -92,6 +92,10 @@ jobs:
           cache: true
           cache-dependency-path: android/e2ee/go.sum
 
+      - name: Resolve pinned Go module checksums
+        working-directory: android/e2ee
+        run: go mod tidy
+
       - name: Run E2EE unit tests
         working-directory: android/e2ee
         run: go test ./...
