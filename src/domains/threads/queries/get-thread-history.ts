@@ -306,23 +306,52 @@ function formatEventData(event: Loose) {
 }
 
 export function formatMessagesGraphQLResponse(data: Loose) {
-  // Facebook has returned the same GraphQL object under several batch envelopes.
-  // Resolve known batch/data wrappers and tolerate both GraphQL connections and
-  // direct arrays used by newer message_thread responses.
-  const roots = [
-    data?.o0?.data,
-    data?.o0?.data?.data,
-    data?.o0?.data?.viewer,
-    data?.data?.o0?.data,
-    data?.data?.o0,
-    data?.data?.data,
-    data?.data,
-    data?.o0,
-    data
-  ].filter((value: Loose) => value && typeof value === "object");
-  const messageThread = roots
-    .map((root: Loose) => root.message_thread || root.viewer?.message_thread || root.data?.message_thread)
-    .find((value: Loose) => value && typeof value === "object");
+  // Facebook's batch response can add multiple data/o0 wrappers. Walk the
+  // response envelope instead of assuming a fixed nesting depth.
+  const queue: Array<{ value: Loose; path: string; depth: number }> = [
+    { value: data, path: "$", depth: 0 }
+  ];
+  const visited = new Set<Loose>();
+  const candidates: Array<{ value: Loose; path: string }> = [];
+  const diagnosticRoots: string[] = [];
+  let visitedCount = 0;
+
+  while (queue.length > 0 && visitedCount < 5000) {
+    const current = queue.shift()!;
+    const value = current.value;
+    if (!value || typeof value !== "object" || visited.has(value) || current.depth > 10) {
+      continue;
+    }
+    visited.add(value);
+    visitedCount++;
+
+    if (current.depth === 0) {
+      diagnosticRoots.push(...Object.keys(value).slice(0, 20));
+    }
+
+    const candidate = (value as Loose).message_thread;
+    if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+      candidates.push({ value: candidate, path: current.path + ".message_thread" });
+      // A complete candidate is preferred, but continue searching in case a
+      // shallow wrapper contains only a partial/null GraphQL field.
+      if ((candidate as Loose).thread_key || (candidate as Loose).messages != null) {
+        break;
+      }
+    }
+
+    const entries = Array.isArray(value)
+      ? value.map((entry, index) => [String(index), entry] as const)
+      : Object.entries(value as Record<string, Loose>);
+    for (const [key, child] of entries) {
+      if (child && typeof child === "object" && current.depth < 10) {
+        queue.push({ value: child, path: current.path + "." + key, depth: current.depth + 1 });
+      }
+    }
+  }
+
+  const messageThread = candidates.find(({ value }) =>
+    (value as Loose).thread_key || (value as Loose).messages != null
+  )?.value || candidates[0]?.value;
   const messageConnection = messageThread?.messages;
   const normalizeMessageEntries = (entries: Loose) =>
     Array.isArray(entries) ? entries.map((entry: Loose) => entry?.node || entry).filter(Boolean) : null;
@@ -337,14 +366,16 @@ export function formatMessagesGraphQLResponse(data: Loose) {
     normalizeMessageEntries(messageConnection?.connection?.nodes) ||
     normalizeMessageEntries(messageConnection?.connection?.edges);
   if (!messageThread || !Array.isArray(messageNodes)) {
-    const rootKeys = roots.map((root: Loose) => Object.keys(root).slice(0, 12).join(",")).join(" | ");
+    const rootKeys = [...new Set(diagnosticRoots)].slice(0, 20).join(",");
     const threadKeys = messageThread ? Object.keys(messageThread).slice(0, 16).join(",") : "missing";
     const messageKeys = messageConnection && typeof messageConnection === "object"
       ? Object.keys(messageConnection).slice(0, 16).join(",")
       : String(messageConnection);
+    const candidatePaths = candidates.map(({ path }) => path).slice(0, 5).join(",");
     throw new Error(
       "getThreadHistory: invalid message_thread response (unsupported Facebook response envelope; roots: " +
-      rootKeys.slice(0, 120) + "; thread: " + threadKeys + "; messages: " + messageKeys + ")"
+      rootKeys.slice(0, 120) + "; thread: " + threadKeys + "; messages: " + messageKeys +
+      "; candidates: " + (candidatePaths || "none") + ")"
     );
   }
   const threadKey = messageThread.thread_key || {};
