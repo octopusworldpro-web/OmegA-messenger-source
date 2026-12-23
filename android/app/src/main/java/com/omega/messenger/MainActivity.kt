@@ -102,6 +102,7 @@ open class MainActivity : Activity() {
     private var threadListContainer: LinearLayout? = null
     private var threadListScroll: ScrollView? = null
     private var threadRefreshIndicator: View? = null
+    private var threadRefreshQueued = false
     private var messageListContainer: LinearLayout? = null
     private var messageScroll: ScrollView? = null
     private var searchQuery = ""
@@ -115,6 +116,9 @@ open class MainActivity : Activity() {
     private val messageMemoryCache = mutableMapOf<String, JSONArray>()
     private val conversationScrollPositions = mutableMapOf<String, Int>()
     private var messageRefreshRequestId = 0
+    private var messageRefreshInFlightThreadId = ""
+    private var messageRefreshQueuedThreadId = ""
+    private val messageRefreshCallbacks = mutableListOf<() -> Unit>()
     private var lastConversationRefreshAt = 0L
     private var conversationRefreshInProgress = false
     private var loadingOlderMessages = false
@@ -1668,6 +1672,7 @@ open class MainActivity : Activity() {
             return
         }
         if (!threadRefreshInFlight.compareAndSet(false, true)) {
+            threadRefreshQueued = true
             if (onComplete != null) threadRefreshCallbacks.add(onComplete)
             return
         }
@@ -1705,6 +1710,12 @@ open class MainActivity : Activity() {
         val callbacks = threadRefreshCallbacks.toList()
         threadRefreshCallbacks.clear()
         callbacks.forEach { it.invoke() }
+        // If an event arrived during the previous request, run one fresh fetch
+        // after it completes instead of silently dropping the newer inbox state.
+        if (threadRefreshQueued) {
+            threadRefreshQueued = false
+            if (sessionUserId.isNotBlank() && currentScreen == "chats") refreshThreads()
+        }
     }
 
     private fun renderThreadRows() {
@@ -2110,6 +2121,16 @@ open class MainActivity : Activity() {
 
     private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId) { onComplete?.invoke(); return }
+        if (messageRefreshInFlightThreadId.isNotBlank()) {
+            // Coalesce bursts of MQTT events. Keep only one follow-up fetch per
+            // currently selected conversation; never let overlapping responses
+            // race and invalidate one another.
+            messageRefreshQueuedThreadId = threadId
+            if (onComplete != null) messageRefreshCallbacks.add(onComplete)
+            return
+        }
+        messageRefreshInFlightThreadId = threadId
+        if (onComplete != null) messageRefreshCallbacks.add(onComplete)
         val wasAtBottom = messageScroll?.let { scroll ->
             val child = scroll.getChildAt(0)
             child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
@@ -2133,45 +2154,61 @@ open class MainActivity : Activity() {
                     }
                 }
                 handler.post {
-                    if (threadId != selectedThreadId || requestId != messageRefreshRequestId) { onComplete?.invoke(); return@post }
-                    if (messages.length() == 0 && currentMessages.length() > 0) { onComplete?.invoke(); return@post }
-                    val mergedMessages = mergeMessages(currentMessages, messages)
-                    val messagesChanged = mergedMessages.toString() != currentMessages.toString()
-                    currentMessages = mergedMessages
-                    hasMoreMessages = messages.length() >= 30 || currentMessages.length() > messages.length()
-                    if (messages.length() > 0) {
-                        try { MessageCache.save(this, sessionUserId, threadId, currentMessages) }
-                        catch (error: Exception) { android.util.Log.w("OmegAMessages", "Message cache save failed", error) }
-                    }
-                    // A no-change background refresh must not rebuild every bubble. That
-                    // expensive full layout pass caused the short freeze on every chat revisit.
-                    if (!messagesChanged && currentMessages.length() > 0) {
-                        messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
-                    } else if (currentMessages.length() == 0) {
+                    val stillCurrent = threadId == selectedThreadId &&
+                        requestId == messageRefreshRequestId && currentScreen == "conversation"
+                    if (stillCurrent && !(messages.length() == 0 && currentMessages.length() > 0)) {
+                        val mergedMessages = mergeMessages(currentMessages, messages)
+                        val messagesChanged = mergedMessages.toString() != currentMessages.toString()
+                        currentMessages = mergedMessages
+                        hasMoreMessages = messages.length() >= 30 || currentMessages.length() > messages.length()
+                        if (messages.length() > 0) {
+                            try { MessageCache.save(this, sessionUserId, threadId, currentMessages) }
+                            catch (error: Exception) { android.util.Log.w("OmegAMessages", "Message cache save failed", error) }
+                        }
+                        if (!messagesChanged && currentMessages.length() > 0) {
+                            messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
+                        } else if (currentMessages.length() == 0) {
+                            messageListContainer?.removeAllViews()
+                            messageListContainer?.addView(label("No messages yet", 13, muted, false).apply {
+                                gravity = Gravity.CENTER
+                                setPadding(dp(8), dp(24), dp(8), dp(24))
+                            })
+                        } else renderMessages(currentMessages, scrollToBottom = wasAtBottom)
+                        if (threadId == selectedThreadId && currentScreen == "conversation") markRead(threadId)
+                    } else if (stillCurrent && messages.length() == 0 && currentMessages.length() == 0) {
                         messageListContainer?.removeAllViews()
                         messageListContainer?.addView(label("No messages yet", 13, muted, false).apply {
                             gravity = Gravity.CENTER
                             setPadding(dp(8), dp(24), dp(8), dp(24))
                         })
-                    } else renderMessages(currentMessages, scrollToBottom = wasAtBottom)
-                    // Mark as read only after message history loaded and the user
-                    // is still viewing this conversation.
-                    if (threadId == selectedThreadId && currentScreen == "conversation") {
-                        markRead(threadId)
                     }
-                    onComplete?.invoke()
+                    finishMessageRefresh(threadId)
                 }
             } catch (error: Exception) {
                 handler.post {
-                    onComplete?.invoke()
                     if (threadId == selectedThreadId && currentMessages.length() == 0) {
                         messageListContainer?.removeAllViews()
                         messageListContainer?.addView(label("Could not load messages. Tap to retry.", 13, muted, false)
                             .apply { setPadding(dp(8), dp(20), dp(8), dp(20)); setOnClickListener { refreshMessages(threadId) } })
                         toast("Could not load messages: ${safeMessage(error)}")
                     }
+                    finishMessageRefresh(threadId)
                 }
             }
+        }
+    }
+
+    private fun finishMessageRefresh(completedThreadId: String) {
+        if (messageRefreshInFlightThreadId != completedThreadId) return
+        messageRefreshInFlightThreadId = ""
+        val callbacks = messageRefreshCallbacks.toList()
+        messageRefreshCallbacks.clear()
+        callbacks.forEach { it.invoke() }
+        val queuedThreadId = messageRefreshQueuedThreadId
+        messageRefreshQueuedThreadId = ""
+        if (queuedThreadId.isNotBlank() && queuedThreadId == selectedThreadId &&
+            currentScreen == "conversation") {
+            refreshMessages(queuedThreadId)
         }
     }
 
