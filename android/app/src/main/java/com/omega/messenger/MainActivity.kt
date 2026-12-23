@@ -1733,7 +1733,7 @@ open class MainActivity : Activity() {
                 } else {
                     AppDebugLog.record("INFO", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect)")
                 }
-                if (fetchedDirect > 0 || requestedFolder != "INBOX" || items.length() == fetched.length()) {
+                if (fetchedDirect > 0 || requestedFolder != "INBOX") {
                     ThreadCache.save(this, requestedUser, requestedFolder, items)
                 }
                 handler.post {
