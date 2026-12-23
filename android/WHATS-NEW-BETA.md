@@ -10,12 +10,19 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
 - Latest published Beta: [`0.1.6-beta.528`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
-- Next Beta sequence: **0.1.6-beta.529**, allocated from the latest Beta manifest.
+- Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
 
-<!-- Add only user-visible changes included in the next Beta commit as: - **[FEATURE]** ... -->
-No Beta changes are queued yet.
+<!-- These entries are the user-visible changes queued for the 0.1.7 Beta line. -->
+
+- **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
+- **[FIX] Independent Chat Head window:** Open the service-owned expanded overlay directly; switch conversations inside that same window, minimize without removing the bubble, or close the selected bubble.
+- **[IMPROVEMENT] Update download diagnostics:** Show DownloadManager state and pause/failure reasons, and record status transitions and stalled-at-zero progress in private on-device diagnostics.
+- **[FIX] Stuck update downloads:** Retry a stale paused request with a fresh transfer instead of reopening the same request at zero bytes.
+- **[FIX] Hidden download access:** Hiding the progress panel no longer loses the active download; Settings shows Downloading and reopens the existing transfer.
+- **[FIX] Download cancellation:** Cancel remains the explicit action to stop and remove the active APK download.
+- **[IMPROVEMENT] Session polling:** Remove the extra periodic Facebook thread-list request used only for background session validation while retaining FCA checkpoint and session-invalid handling.
 
 ### Included in Stable 0.1.5
 
@@ -51,30 +58,13 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 4. Keep all pending entries until a Stable release is published and its `latest-stable.json` manifest is verified.
 5. When Stable is published, move the accumulated pending entries into the Stable release notes, update the baseline at the top, and start a fresh pending section for changes after that Stable release.
 6. Beta release notes may contain only the changes for that Beta update; this cumulative file must retain the full set of changes waiting for Stable.
-- **[FIX] Chat Head positioning and task isolation:** Preserve each conversation bubble's screen position across service restarts, correct left/right drag direction and edge snapping, keep avatars tied to the right conversation, and open bubble conversations in a separate single-task floating window without bringing the main app task forward.
-- **[FIX] Independent Chat Head window:** Bubble taps now open the service-owned expanded overlay directly instead of launching the separate MainActivity-based floating Activity. Switching from the overlay's conversation list stays inside that same expanded window; minimize dismisses only the expanded panel, while closing removes the selected bubble.
-\n### Beta updater diagnostics\n\n- **[FIX] Update download diagnostics:** Show Android DownloadManager state and pause/failure reasons instead of displaying only bytes received; record status transitions and stalled-at-zero progress in private on-device debug logs. Preserve resumable downloads, Hide, and explicit Cancel behavior.
-
-### Beta updater retry fix
-
-- **[FIX] Stuck update downloads:** When the user retries an update, discard a previously paused DownloadManager request and enqueue a fresh transfer instead of reopening the same request at 0 bytes. Corrected DownloadManager status diagnostics so Android CI can compile them.
-
-### Update download Hide behavior
-- Hiding the progress dialog no longer causes the saved DownloadManager request to be discarded on the next update check.
-- Check for Updates can reopen the same existing download progress, including when Android temporarily reports the request as paused.
-- The existing Cancel download action and other updater features remain unchanged.
-
-### Session polling stability
-- Removed the extra one-minute Facebook thread-list request used only for background session validation.
-- Kept the existing FCA checkpoint/session-invalid event handling; normal message polling and user-initiated actions remain unchanged.
-
-
-### Beta updater simplification and hidden-download access
-
-- **[FIX] Stable-style update downloads:** Restore the straightforward Android DownloadManager enqueue flow instead of reusing old requests during a new update check.
-- **[IMPROVEMENT] Hidden download access:** After Hide, Settings shows **Downloading** in place of **Check for Updates**; tapping it reopens the existing download progress. Cancel remains available to stop and remove the download.
-
 
 ## Pending changes for the next Stable release
 
-No post-0.1.6 user-visible changes have been recorded yet.
+- **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
+- **[FIX] Independent Chat Head window:** Open the service-owned expanded overlay directly; switch conversations inside that same window, minimize without removing the bubble, or close the selected bubble.
+- **[IMPROVEMENT] Update download diagnostics:** Show DownloadManager state and pause/failure reasons, and record status transitions and stalled-at-zero progress in private on-device diagnostics.
+- **[FIX] Stuck update downloads:** Retry a stale paused request with a fresh transfer instead of reopening the same request at zero bytes.
+- **[FIX] Hidden download access:** Hiding the progress panel no longer loses the active download; Settings shows Downloading and reopens the existing transfer.
+- **[FIX] Download cancellation:** Cancel remains the explicit action to stop and remove the active APK download.
+- **[IMPROVEMENT] Session polling:** Remove the extra periodic Facebook thread-list request used only for background session validation while retaining FCA checkpoint and session-invalid handling.
