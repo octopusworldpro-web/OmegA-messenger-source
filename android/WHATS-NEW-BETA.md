@@ -14,6 +14,9 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Muted conversation notifications:** Respect Messenger mute expiry for direct chats and groups in background push alerts and the in-app Notifications feed. Persist the mute expiry locally after a successful mute action so alerts are suppressed immediately, including when the app moves to the background.
+- **[FIX] CI compatibility:** Preserve the established `invalid message_thread response` error contract while retaining the expanded Facebook response-envelope diagnostics.
+
 - **[FIX] Personal inbox recovery:** Detect groups-only Facebook inbox responses, preserve previously cached one-to-one conversations instead of overwriting them, and log safe direct/group thread counts for diagnosis.
 - **[FIX] Message history compatibility:** Accept supported Facebook GraphQL message-thread response envelopes using either nodes or edges, and report safe response-key diagnostics when Facebook returns an unsupported shape.
 - **[FIX] E2EE readiness:** Wait for the encrypted transport to become connected before reporting success or checking Secure Storage, with a bounded timeout and clear failure reason.
