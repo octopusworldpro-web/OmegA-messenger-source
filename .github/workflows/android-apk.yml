@@ -243,7 +243,6 @@ jobs:
             [FIX] Keep Cancel as the explicit action to stop and remove the active APK download; retry stale paused requests with a fresh transfer.
             [IMPROVEMENT] Record DownloadManager state transitions and pause/failure reasons in private on-device diagnostics.
             [FIX] Remove the extra periodic Facebook thread-list request used only for background session validation while retaining existing FCA checkpoint and session-invalid handling.
-            [FEATURE] Add selected-text Bold, Italic, Strikethrough and Monospace formatting; compatible Latin characters are sent as Unicode styled text.
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
       - name: Publish Beta update manifest

@@ -171,7 +171,7 @@ jobs:
           ' android/WHATS-NEW-BETA.md > "$RUNNER_TEMP/omega-stable-whats-new.md"
           {
             printf 'OOMEGA_VERSION_CODE: %s\n\n' "$VERSION_CODE"
-            if grep -Eq '^- \\*\\*\\[[A-Z]+\\]\\*\\*' "$RUNNER_TEMP/omega-stable-whats-new.md"; then
+            if grep -Eq '^- \*\*\[[A-Z]+\]\*\*' "$RUNNER_TEMP/omega-stable-whats-new.md"; then
               cat "$RUNNER_TEMP/omega-stable-whats-new.md"
             else
               printf 'No additional user-visible changes have been recorded since the previous Stable release.\n'
