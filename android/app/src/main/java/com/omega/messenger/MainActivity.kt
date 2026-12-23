@@ -6077,22 +6077,99 @@ open class MainActivity : Activity() {
 
     private fun promptE2EEPin(statusView: TextView?) {
         val pinInput = EditText(this).apply {
-            hint = "6-digit Messenger Secure Storage PIN"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
             filters = arrayOf(android.text.InputFilter.LengthFilter(6))
             setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            // The real EditText owns input, paste, selection and backspace. The six
+            // Messenger-style cells below are a visual representation of its value.
+            alpha = 0.01f
+            background = null
+            setPadding(0, 0, 0, 0)
         }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Restore encrypted history")
-            .setMessage("Enter the PIN you set in Messenger Secure Storage. The PIN is used only for this recovery attempt and is never saved.")
-            .setView(pinInput)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Restore") { _, _ ->
-                val pin = pinInput.text?.toString().orEmpty()
-                if (pin.length != 6 || pin.any { it !in '0'..'9' }) {
-                    toast("Enter the six-digit Messenger PIN.")
-                    return@setPositiveButton
+        val pinCells = (0 until 6).map {
+            TextView(this).apply {
+                gravity = Gravity.CENTER
+                textSize = 22f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ink)
+                includeFontPadding = false
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(surface)
+                    setStroke(dp(1), separator)
                 }
+                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                    if (it > 0) marginStart = dp(7)
+                }
+            }
+        }
+        val cellsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                pinInput.requestFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(pinInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        pinCells.forEach { cellsRow.addView(it) }
+        val helper = label("Enter your 6-digit Messenger Secure Storage PIN", 13, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(18))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(10), dp(24), dp(4))
+            addView(helper, LinearLayout.LayoutParams(-1, -2))
+            addView(cellsRow, LinearLayout.LayoutParams(-1, -2))
+            addView(pinInput, LinearLayout.LayoutParams(dp(1), dp(1)))
+        }
+        fun renderPin() {
+            val value = pinInput.text?.toString().orEmpty()
+            pinCells.forEachIndexed { index, cell ->
+                cell.text = if (index < value.length) "●" else ""
+                val active = index == value.length && value.length < 6
+                val stroke = when {
+                    active -> blue
+                    index < value.length -> if (themeMode == "LIGHT") Color.rgb(133, 183, 245) else Color.rgb(76, 119, 184)
+                    else -> separator
+                }
+                cell.background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(surface)
+                    setStroke(dp(if (active) 2 else 1), stroke)
+                }
+            }
+        }
+        pinInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderPin()
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        cellsRow.setOnClickListener {
+            pinInput.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(pinInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+        renderPin()
+
+        val dialog = dialogBuilder()
+            .setTitle("Restore encrypted history")
+            .setView(content)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Restore", null)
+            .create()
+        dialog.setOnShowListener {
+            val restoreButton = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            restoreButton.isEnabled = false
+            restoreButton.setOnClickListener {
+                val pin = pinInput.text?.toString().orEmpty()
+                if (pin.length != 6 || pin.any { it !in '0'..'9' }) return@setOnClickListener
+                dialog.dismiss()
                 statusView?.text = "Restoring encrypted history…"
                 E2EEBridgeManager.restorePin(sessionUserId, pin) { result, error ->
                     handler.post {
@@ -6151,7 +6228,20 @@ open class MainActivity : Activity() {
                     }
                 }
             }
-            .show()
+            pinInput.requestFocus()
+            pinInput.post {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(pinInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        pinInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = s?.length == 6
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        dialog.show()
     }
 
     private fun requestE2EEHistoryRestore(statusView: TextView) {
