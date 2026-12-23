@@ -39,9 +39,46 @@ object ReplyMetadata {
                     val text = value.optString(key)
                     text.isNotBlank() && text != "null"
                 }) return true
+            val nestedMessage = value.optJSONObject("message")
+            val nestedText = nestedMessage?.optString("text").orEmpty()
+            if (nestedText.isNotBlank() && nestedText != "null") return true
             if ((value.optJSONArray("attachments")?.length() ?: 0) > 0) return true
+            if ((value.optJSONArray("blob_attachments")?.length() ?: 0) > 0) return true
             val media = value.optJSONObject("attachment")
             return media != null && media.length() > 0
+        }
+
+        fun normalizeEmbeddedMessage(value: JSONObject): JSONObject {
+            val normalized = JSONObject(value.toString())
+            val id = messageId(value)
+            if (id.isNotBlank()) normalized.put("messageID", id)
+
+            val nestedMessage = value.optJSONObject("message")
+            val nestedText = nestedMessage?.optString("text").orEmpty()
+            if (normalized.optString("body").isBlank() && nestedText.isNotBlank() && nestedText != "null") {
+                normalized.put("body", nestedText)
+            }
+            if (normalized.optString("snippet").isBlank()) {
+                val nestedSnippet = nestedMessage?.optString("snippet").orEmpty()
+                if (nestedSnippet.isNotBlank() && nestedSnippet != "null") normalized.put("snippet", nestedSnippet)
+            }
+
+            val sender = value.optJSONObject("message_sender")
+            if (normalized.optString("senderID").isBlank()) {
+                val senderId = sender?.optString("id").orEmpty()
+                if (senderId.isNotBlank() && senderId != "null") normalized.put("senderID", senderId)
+            }
+            if (normalized.optString("senderName").isBlank()) {
+                val senderName = sender?.optString("name").orEmpty()
+                    .ifBlank { sender?.optString("full_name").orEmpty() }
+                    .ifBlank { sender?.optString("short_name").orEmpty() }
+                if (senderName.isNotBlank() && senderName != "null") normalized.put("senderName", senderName)
+            }
+            if (normalized.optJSONArray("attachments") == null &&
+                (value.optJSONArray("blob_attachments")?.length() ?: 0) > 0) {
+                normalized.put("hasReplyAttachments", true)
+            }
+            return normalized
         }
 
         fun findEmbeddedId(value: JSONObject): String? {
@@ -63,7 +100,7 @@ object ReplyMetadata {
                 is JSONObject -> {
                     if (inReplyContext) {
                         findEmbeddedId(node)?.let { lookup(it)?.let { found -> return found } }
-                        if (hasMessageContent(node) && messageId(node) != currentId) return node
+                        if (hasMessageContent(node) && messageId(node) != currentId) return normalizeEmbeddedMessage(node)
                     }
 
                     val keys = node.keys()
@@ -76,7 +113,7 @@ object ReplyMetadata {
                             is JSONObject -> {
                                 if (context) {
                                     findEmbeddedId(value)?.let { lookup(it)?.let { found -> return found } }
-                                    if (hasMessageContent(value) && messageId(value) != currentId) return value
+                                    if (hasMessageContent(value) && messageId(value) != currentId) return normalizeEmbeddedMessage(value)
                                 }
                                 walk(value, depth + 1, context)?.let { return it }
                             }
@@ -125,7 +162,10 @@ object ReplyMetadata {
             if (text.isNotBlank() && text != "null") return text
         }
         val attachments = message.optJSONArray("attachments")
-        if ((attachments?.length() ?: 0) > 0 || message.optJSONObject("attachment") != null) return "Attachment"
+        if ((attachments?.length() ?: 0) > 0 ||
+            (message.optJSONArray("blob_attachments")?.length() ?: 0) > 0 ||
+            message.optBoolean("hasReplyAttachments", false) ||
+            message.optJSONObject("attachment") != null) return "Attachment"
         return "Message"
     }
 
