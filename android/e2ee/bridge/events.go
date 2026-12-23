@@ -832,6 +832,19 @@ func (c *Client) threadMeta(threadID int64) (string, int) {
 	return thread.Name, thread.Type
 }
 
+ // GetThreadType returns the Messenger local-sync thread type cached during
+ // the authenticated initial sync and subsequent LightSpeed table updates.
+ // A zero value means the thread has not appeared in the local sync cache.
+func (c *Client) GetThreadType(threadID int64) int64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	thread := c.threadCache[threadID]
+	if thread == nil {
+		return 0
+	}
+	return int64(thread.Type)
+}
+
 // convertBlobAttachment converts a blob attachment to our format
 func (c *Client) convertBlobAttachment(blob *table.LSInsertBlobAttachment) *Attachment {
 	att := &Attachment{
