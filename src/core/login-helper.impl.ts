@@ -909,7 +909,7 @@ function loginHelper(
               return false;
             }
           };
-        };
+        }
         const api = createApiFacade({
           globalOptions,
           jar,
