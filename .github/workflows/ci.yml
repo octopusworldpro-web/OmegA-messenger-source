@@ -76,3 +76,26 @@ jobs:
       # the independent build, test, type, lint, package, and audit results.
       - name: Verify SQLite native source build
         run: npm_config_build_from_source=true npm rebuild sqlite3 --build-from-source
+
+  e2ee-go:
+    name: Messenger E2EE Go tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: android/e2ee/go.mod
+          cache: true
+          cache-dependency-path: android/e2ee/go.sum
+
+      - name: Run E2EE unit tests
+        working-directory: android/e2ee
+        run: go test ./...
+
+      - name: Run Go vet
+        working-directory: android/e2ee
+        run: go vet ./...
