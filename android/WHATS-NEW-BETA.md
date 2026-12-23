@@ -4,10 +4,13 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Release baseline
 
-- Latest verified Stable: **0.1.5**
-- Stable tag: `v0.1.5`
+- Latest verified Stable: **0.1.6**
+- Stable tag: [`v0.1.6`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6)
+- Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.6/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Next planned Beta: **0.1.6-beta** (version line configured; build is not yet published).
+- Latest published Beta: [`0.1.6-beta.528`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528)
+- Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
+- Next Beta sequence: **0.1.6-beta.529**, allocated from the latest Beta manifest.
 
 ### Included in Stable 0.1.5
 
@@ -19,9 +22,9 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 - Enabled Android high-importance background message notifications for Messenger-style heads-up pop-ups, retaining inline Quick Reply.
 - Refined app-wide action buttons with graphite monochrome styling in dark mode and blue-accent styling in light mode, plus cleaner spacing, rounded surfaces, subtle borders, and restrained elevation.
 
-## Pending changes for the next Stable release
+## Included in Stable 0.1.6
 
-### Beta 0.1.6 work
+### Changes delivered during Beta 0.1.6 development
 
 - **[FIX] Resumable update downloads:** Keep the DownloadManager ID while the user hides the progress panel; reopen the existing progress view from Check for Updates, resume tracking after returning to the app, and avoid enqueuing a duplicate for the same APK URL. Cancel remains the explicit action that stops and removes the download.
 - **[UI] Conversation long-press menu:** Show a Messenger-style action sheet for a conversation, with Open conversation, Conversation details, Mute notifications, Archive/Unarchive, and Delete actions.
@@ -39,7 +42,7 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 
 1. After every Beta code update, append its user-visible changes here under a new dated or versioned entry. Do not overwrite earlier Beta entries.
 2. Keep the changes concise and user-facing; omit internal implementation details unless they explain a user-visible fix.
-3. Include only changes actually committed to the Android `messenger` branch. Do not claim an item is built, tested, or released without evidence.
+3. Include only changes actually committed to the authoritative Android `main` branch. Do not claim an item is built, tested, or released without evidence.
 4. Keep all pending entries until a Stable release is published and its `latest-stable.json` manifest is verified.
 5. When Stable is published, move the accumulated pending entries into the Stable release notes, update the baseline at the top, and start a fresh pending section for changes after that Stable release.
 6. Beta release notes may contain only the changes for that Beta update; this cumulative file must retain the full set of changes waiting for Stable.
@@ -65,3 +68,8 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 
 - **[FIX] Stable-style update downloads:** Restore the straightforward Android DownloadManager enqueue flow instead of reusing old requests during a new update check.
 - **[IMPROVEMENT] Hidden download access:** After Hide, Settings shows **Downloading** in place of **Check for Updates**; tapping it reopens the existing download progress. Cancel remains available to stop and remove the download.
+
+
+## Pending changes for the next Stable release
+
+No post-0.1.6 user-visible changes have been recorded yet.

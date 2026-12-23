@@ -1,18 +1,18 @@
 name: OmegA Messenger Android APK
 
 on:
+  workflow_dispatch: {}
   # Build and publish the APK automatically when Messenger app/runtime sources change.
   push:
     branches: [main]
     paths:
       - "android/**"
       - "!android/WHATS-NEW-BETA.md"
+      - "!android/STABLE-RELEASE-TRIGGER.txt"
       - "src/**"
       - "package.json"
       - "package-lock.json"
       - "scripts/**"
-      - ".github/workflows/android-apk.yml"
-      - ".github/workflows/android-release.yml"
 
 permissions:
   contents: write
@@ -108,35 +108,39 @@ jobs:
           test -s android/app/omega-release.jks
           keytool -list -keystore android/app/omega-release.jks -storepass "$ANDROID_SIGNING_PASSWORD" -alias omega-messenger >/dev/null
 
-      - name: Select one-time stable or normal beta version
+      - name: Select Beta version and monotonic versionCode
         id: version
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
           CHANNEL="beta"
-          VERSION_NAME="0.1.6-beta.${GITHUB_RUN_NUMBER}"
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
 
-          # Only the explicitly marked one-time commit becomes Stable.
-          if [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
-            CHANNEL="stable"
-            VERSION_NAME="0.1.5"
-            BUILD_TASK="assembleRelease"
-            APK_DIR="android/app/build/outputs/apk/release"
-            if ! [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "::error::Invalid stable version: $VERSION_NAME"
+          # Continue the public Beta sequence; this repository's Actions run
+          # number restarted when Android source moved to its dedicated repo.
+          manifest_version() {
+            local manifest="$1" encoded
+            encoded="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$manifest" --jq '.content' 2>/dev/null || true)"
+            [ -n "$encoded" ] || return 1
+            printf '%s' "$encoded" | base64 --decode | jq -r '.versionName // empty'
+          }
+          CURRENT_BETA="$(manifest_version latest-beta.json || true)"
+          if [[ "$CURRENT_BETA" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)$ ]]; then
+            BETA_BASE="${BASH_REMATCH[1]}"
+            NEXT_BETA_SEQUENCE="$((BASH_REMATCH[2] + 1))"
+          else
+            STABLE_VERSION="$(manifest_version latest-stable.json || true)"
+            if ! [[ "$STABLE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Cannot determine the next Beta version from the published manifests."
               exit 1
             fi
-            RELEASE_TAG="v$VERSION_NAME"
-            if gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-              echo "::error::Stable release $RELEASE_TAG already exists; refusing to overwrite it."
-              exit 1
-            fi
+            BETA_BASE="$STABLE_VERSION"
+            NEXT_BETA_SEQUENCE=1
           fi
+          VERSION_NAME="${BETA_BASE}-beta.${NEXT_BETA_SEQUENCE}"
 
           # Keep Android versionCode monotonic across both release channels.
           latest_code() {
@@ -194,15 +198,6 @@ jobs:
           unzip -t "$APK" >/dev/null
           sha256sum "$APK"
 
-      - name: Rename stable APK for updater
-        if: steps.version.outputs.channel == 'stable'
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="$(find "${{ steps.version.outputs.apk_dir }}" -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          test -n "$APK"
-          mv "$APK" "${{ steps.version.outputs.apk_dir }}/omega-messenger-stable.apk"
-
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -233,11 +228,21 @@ jobs:
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
 
-            [FEATURE] User-controlled, draggable Chat Head bubbles that appear or update automatically for incoming messages when enabled.
-            [FEATURE] Open each bubble in a floating window that reuses the exact MainActivity chat list and conversation UI, including message rendering, attachments, reactions, reply context, formatting and composer.
-            [FIX] Keep Chat Head sending explicitly user-initiated; add minimize and close controls, with minimize preserving the bubble.
-            [FIX] Resolve nested reply metadata and show original sender plus quoted message context in the shared conversation screen.
-            [UI] Add Bengali Android restricted-settings and Display over other apps permission guidance.
+            [FEATURE] User-controlled Chat Heads: enable draggable conversation bubbles that appear or update for incoming messages; Chat Heads remain off until the user enables them.
+            [FEATURE] Independent floating Chat Head window with the shared Messenger conversation list and conversation UI, including message rendering, attachments, reactions, reply context, formatting and composer.
+            [IMPROVEMENT] Switch conversations inside the floating window; minimize the panel while keeping its bubble active, or close the selected bubble.
+            [FIX] Preserve bubble positions across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
+            [FIX] Keep Chat Head message sending explicitly user-initiated; no automatic replies or unsolicited outbound messages.
+            [FEATURE] Create or update a Chat Head for incoming messages when enabled and overlay access is granted, independently of notification-posting permission.
+            [UI] Add Bengali step-by-step guidance for Android restricted settings and Display over other apps permission.
+            [FIX] Resolve nested reply metadata and show the original sender plus quoted text or attachment context in the conversation.
+            [FEATURE] Add selected-text Bold, Italic, Strikethrough and Monospace formatting; compatible Latin characters are sent as Unicode styled text.
+            [UI] Add a Messenger-style conversation long-press action sheet with Open conversation, Conversation details, Mute, Archive/Unarchive and Delete actions.
+            [UI] Replace the Settings tab and gear navigation with a hamburger Menu entry while retaining existing settings.
+            [FIX] Keep an active APK download running when its progress panel is hidden; show Downloading in Settings and reopen the existing download instead of creating a duplicate.
+            [FIX] Keep Cancel as the explicit action to stop and remove the active APK download; retry stale paused requests with a fresh transfer.
+            [IMPROVEMENT] Record DownloadManager state transitions and pause/failure reasons in private on-device diagnostics.
+            [FIX] Remove the extra periodic Facebook thread-list request used only for background session validation while retaining existing FCA checkpoint and session-invalid handling.
             [FEATURE] Add selected-text Bold, Italic, Strikethrough and Monospace formatting; compatible Latin characters are sent as Unicode styled text.
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
@@ -270,55 +275,3 @@ jobs:
           ARGS=(-f message="Publish $CHANNEL update manifest for $RELEASE_TAG" -f content="$CONTENT" -f branch=main)
           if [ -n "$FILE_SHA" ]; then ARGS+=(-f sha="$FILE_SHA"); fi
           gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
-
-      - name: Publish stable GitHub Release
-        if: steps.version.outputs.channel == 'stable'
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: nirzon-islam/OmegA-Messenger-Releases
-          token: ${{ secrets.RELEASES_REPO_TOKEN }}
-          tag_name: v${{ steps.version.outputs.version_name }}
-          name: OmegA Messenger v${{ steps.version.outputs.version_name }}
-          prerelease: false
-          draft: false
-          body: |
-            OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
-
-            [FIX] Preserved locally cached original unsent-message content—including available text, attachments, reply context, and reactions—when conversation history refreshes.
-            [FIX] Prevented generic unsent/deleted placeholders from replacing previously cached original message content.
-            [FIX] Improved single-conversation Seen receipts by sending them after message history loads, checking confirmation, logging failures, and retrying transient errors while the conversation remains open.
-            [IMPROVEMENT] Enabled Android high-importance background message notifications for Messenger-style heads-up pop-ups, retaining inline Quick Reply.
-            [UI] Refined app-wide action buttons with graphite monochrome styling in dark mode and blue-accent styling in light mode, plus cleaner spacing, rounded surfaces, subtle borders, and restrained elevation.
-          files: ${{ steps.version.outputs.apk_dir }}/*.apk
-
-      - name: Publish Stable update manifest
-        if: steps.version.outputs.channel == 'stable'
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
-          RELEASE_TAG: v${{ steps.version.outputs.version_name }}
-          MANIFEST_PATH: latest-stable.json
-          CHANNEL: stable
-          APK_ASSET: omega-messenger-stable.apk
-        shell: bash
-        run: |
-          set -euo pipefail
-          RELEASE_JSON="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$RELEASE_TAG")"
-          MANIFEST="$(jq -ce --arg channel "$CHANNEL" --arg asset "$APK_ASSET" '
-            {
-              channel: $channel,
-              versionName: (.tag_name | sub("^v"; "")),
-              versionCode: ((.body | capture("OOMEGA_VERSION_CODE: (?<code>[0-9]+)").code) | tonumber),
-              notes: (.body // ""),
-              apkUrl: ([.assets[] | select(.name == $asset) | .browser_download_url][0] // ""),
-              publishedAtMillis: ((.published_at | fromdateiso8601) * 1000),
-              tagName: .tag_name,
-              releaseUrl: .html_url
-            } | select(.versionCode > 0 and .apkUrl != "" and .publishedAtMillis > 0)
-          ' <<< "$RELEASE_JSON")"
-          CONTENT="$(printf '%s' "$MANIFEST" | base64 -w0)"
-          FILE_SHA="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH?ref=main" --jq .sha 2>/dev/null || true)"
-          ARGS=(-f message="Publish $CHANNEL update manifest for $RELEASE_TAG" -f content="$CONTENT" -f branch=main)
-          if [ -n "$FILE_SHA" ]; then ARGS+=(-f sha="$FILE_SHA"); fi
-          gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
-
-
