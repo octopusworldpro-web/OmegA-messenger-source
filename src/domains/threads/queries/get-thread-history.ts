@@ -306,15 +306,36 @@ function formatEventData(event: Loose) {
 }
 
 export function formatMessagesGraphQLResponse(data: Loose) {
-  const messageThread = data?.o0?.data?.message_thread;
-  if (!messageThread || !Array.isArray(messageThread.messages?.nodes)) {
-    throw new Error("getThreadHistory: invalid message_thread response");
+  // Facebook has returned the same GraphQL object under several batch envelopes.
+  // Resolve only known message_thread locations and support both nodes and edges.
+  const roots = [
+    data?.o0?.data,
+    data?.o0?.data?.viewer,
+    data?.data?.o0?.data,
+    data?.data,
+    data?.o0,
+    data
+  ].filter((value: Loose) => value && typeof value === "object");
+  const messageThread = roots
+    .map((root: Loose) => root.message_thread || root.viewer?.message_thread)
+    .find((value: Loose) => value && typeof value === "object");
+  const messageConnection = messageThread?.messages;
+  const messageNodes = Array.isArray(messageConnection?.nodes)
+    ? messageConnection.nodes
+    : Array.isArray(messageConnection?.edges)
+      ? messageConnection.edges.map((edge: Loose) => edge?.node).filter(Boolean)
+      : null;
+  if (!messageThread || !Array.isArray(messageNodes)) {
+    const rootKeys = roots.map((root: Loose) => Object.keys(root).slice(0, 12).join(",")).join(" | ");
+    throw new Error("getThreadHistory: unsupported Facebook response envelope (keys: " + rootKeys.slice(0, 180) + ")");
   }
-  const threadID = messageThread.thread_key.thread_fbid
-    ? messageThread.thread_key.thread_fbid
-    : messageThread.thread_key.other_user_id;
+  const threadKey = messageThread.thread_key || {};
+  const threadID = threadKey.thread_fbid || threadKey.other_user_id;
+  if (!threadID) {
+    throw new Error("getThreadHistory: Facebook response did not include a conversation ID");
+  }
 
-  return messageThread.messages.nodes.map((message: Loose) => {
+  return messageNodes.map((message: Loose) => {
     switch (message.__typename) {
       case "UserMessage": {
         let maybeStickerAttachment;
