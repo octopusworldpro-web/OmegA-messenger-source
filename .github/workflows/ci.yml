@@ -3,15 +3,15 @@ name: OmegA-Messenger
 on:
   workflow_dispatch: {}
   push:
-    branches: [main, messenger, 'feature/**', 'investigation/**', 'fix/**']
+    branches: [main]
   pull_request:
-    branches: [main, messenger, 'feature/**']
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: omega-fca-ci-${{ github.ref }}
+  group: omega-messenger-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
