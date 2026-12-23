@@ -12,6 +12,9 @@ require (
 	go.mau.fi/whatsmeow v0.0.0-20261216125811-64f1e9c15737
 	golang.org/x/sys v0.51.0
 	google.golang.org/protobuf v1.36.12
+	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca
 )
+
+tool golang.org/x/mobile/cmd/gobind
 
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13
