@@ -162,6 +162,20 @@ func (b *Bridge) IsGroupThreadType(threadType int64) bool {
 	return threadType == 8 || threadType == 16
 }
 
+// GetThreadType reads the numeric thread type from the authenticated
+// Messenger local-sync cache. Zero means that the thread is not cached yet.
+func (b *Bridge) GetThreadType(threadID string) int64 {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return 0
+	}
+	threadKey, err := strconv.ParseInt(strings.TrimSpace(threadID), 10, 64)
+	if err != nil || threadKey <= 0 {
+		return 0
+	}
+	return client.GetThreadType(threadKey)
+}
+
 func (b *Bridge) ChatJID(threadID int64, isGroup bool) string {
 	server := types.MessengerServer
 	if isGroup {
