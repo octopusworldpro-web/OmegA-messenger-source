@@ -16,6 +16,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 <!-- These entries are the user-visible changes queued for the 0.1.7 Beta line. -->
 
+- **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
+
 - **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
 - **[FIX] Independent Chat Head window:** Open the service-owned expanded overlay directly; switch conversations inside that same window, minimize without removing the bubble, or close the selected bubble.
 - **[IMPROVEMENT] Update download diagnostics:** Show DownloadManager state and pause/failure reasons, and record status transitions and stalled-at-zero progress in private on-device diagnostics.
@@ -64,6 +66,7 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 
 ## Pending changes for the next Stable release
 
+- **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
 - **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
 - **[FIX] Independent Chat Head window:** Open the service-owned expanded overlay directly; switch conversations inside that same window, minimize without removing the bubble, or close the selected bubble.
 - **[IMPROVEMENT] Update download diagnostics:** Show DownloadManager state and pause/failure reasons, and record status transitions and stalled-at-zero progress in private on-device diagnostics.

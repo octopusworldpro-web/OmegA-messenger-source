@@ -3,6 +3,7 @@
 import attachment from "./attachment";
 import delta from "./delta";
 import { formatID } from "./utils";
+import { extractReplyMetadata } from "./reply-metadata";
 
 const { formatAttachment } = attachment;
 const { getAdminTextMessageType } = delta;
@@ -50,6 +51,7 @@ function formatMessage(m: Loose) {
     tags: originalMessage.tags,
     reactions: originalMessage.reactions ? originalMessage.reactions : [],
     isUnread: originalMessage.is_unread,
+    replyMetadata: extractReplyMetadata(m),
   };
   if (m.type === "pages_messaging")
     obj.pageID = m.realtime_viewer_fbid.toString();

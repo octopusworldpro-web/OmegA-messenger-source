@@ -1,6 +1,7 @@
 import { createLegacyPromise } from "../../../compat/legacy-promise";
 import { postGraphqlBatch } from "../../../transport/http/graphql";
 import formatMod from "../../../utils/format";
+import { extractReplyMetadata } from "../../../utils/format/reply-metadata";
 
 const { getAdminTextMessageType } = formatMod;
 
@@ -372,7 +373,8 @@ export function formatMessagesGraphQLResponse(data: Loose) {
             ? message.message_reactions.filter((reaction: Loose) => reaction?.user?.id != null).map(formatReactionsGraphQL)
             : null,
           isSponsored: message.is_sponsored,
-          snippet: message.snippet
+          snippet: message.snippet,
+          replyMetadata: extractReplyMetadata(message)
         };
       }
       case "ThreadNameMessage":

@@ -1,0 +1,54 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { formatMessagesGraphQLResponse } = require("../dist/index.js");
+
+const quoted = {
+  message_id: "quoted-message-42",
+  message: { text: "Original message text" },
+  message_sender: { id: "sender-7" }
+};
+const rawMessage = {
+  __typename: "UserMessage",
+  message_id: "reply-message-99",
+  message_sender: { id: "sender-8" },
+  timestamp_precise: "1766500000000",
+  message: { text: "This is my reply", ranges: [] },
+  blob_attachments: [],
+  extensible_attachment: null,
+  sticker: null,
+  message_reactions: [],
+  replied_to_message: quoted,
+  message_metadata: {
+    reply_context: {
+      reply_source_message_id: "quoted-message-42"
+    }
+  }
+};
+const response = {
+  o0: {
+    data: {
+      message_thread: {
+        thread_key: { thread_fbid: "thread-1" },
+        thread_type: "GROUP",
+        messages: { nodes: [rawMessage] }
+      }
+    }
+  }
+};
+
+const [formatted] = formatMessagesGraphQLResponse(response);
+assert.equal(formatted.messageID, "reply-message-99");
+assert.equal(formatted.body, "This is my reply");
+assert.deepEqual(formatted.replyMetadata.replied_to_message, quoted);
+assert.deepEqual(formatted.replyMetadata.message_metadata.reply_context, {
+  reply_source_message_id: "quoted-message-42"
+});
+
+// Metadata can also be nested inside the GraphQL message body envelope.
+const nestedResponse = structuredClone(response);
+delete nestedResponse.o0.data.message_thread.messages.nodes[0].replied_to_message;
+nestedResponse.o0.data.message_thread.messages.nodes[0].message.reply_to_message = quoted;
+const [nestedFormatted] = formatMessagesGraphQLResponse(nestedResponse);
+assert.deepEqual(nestedFormatted.replyMetadata.message.reply_to_message, quoted);
+
+console.log("Reply metadata preservation tests passed");
