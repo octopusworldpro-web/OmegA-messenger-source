@@ -37,6 +37,14 @@ assertFormatted(thread([message]), "direct messages array");
 assertFormatted(thread({ data: [message] }), "data array");
 assertFormatted(thread({ edges: { nodes: [message] } }), "nested edges/nodes");
 assertFormatted({ data: { o0: { data: thread({ nodes: [message] }) } } }, "nested batch data envelope");
+assertFormatted(
+  { data: { o0: { payload: { result: { data: { message_thread: thread({ nodes: [message] }).message_thread } } } } } },
+  "deeply nested Facebook response envelope"
+);
+assertFormatted(
+  { message_thread: null, data: { o0: { data: { result: thread({ nodes: [message] }) } } } },
+  "null top-level field with nested valid response"
+);
 
 assert.throws(
   () => formatMessagesGraphQLResponse({ message_thread: { thread_key: { other_user_id: "12345" }, messages: { cursor: "x" } } }),
