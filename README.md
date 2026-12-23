@@ -7,11 +7,11 @@ OmegA Messenger is an unofficial Android Messenger client. Its authoritative sou
 - **Required working branch:** `main`
 - **Android project:** [`android/`](android/)
 - **Current Stable baseline:** `0.1.6` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6))
-- **Latest published Beta:** `0.1.6-beta.528` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528))
+- **Latest published Beta:** `0.1.7-beta.22` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.22))
 - **Next Beta sequence:** `0.1.7-beta.N` (N is the Android APK workflow run number in this repository)
 - **Next Beta notes:** add only that build's changes under `## Next Beta release notes` in [`android/WHATS-NEW-BETA.md`](android/WHATS-NEW-BETA.md).
 - **Prepared next Stable line:** **0.1.7**; concise candidate notes are in [`android/WHATS-NEW-STABLE.md`](android/WHATS-NEW-STABLE.md). Stable 0.1.6 remains the current published baseline until the release workflow and manifest complete.
-- **Stable publishing:** use [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml); the normal APK workflow is Beta-only.
+- **Stable publishing (normal method):** push the Stable source commit to `main` with `[stable-release]` in its commit message. The Android APK workflow detects the marker and builds/publishes Stable `0.1.7`; no manual Actions dispatch or tag creation is needed. [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) remains the manual/tag fallback.
 - **Release downloads and manifests:** [OmegA Messenger Releases](https://github.com/nirzon-islam/OmegA-Messenger-Releases)
 
 This repository is the sole source of truth for OmegA Messenger Android work. Do not use `OmegA-FCA-test` or its `messenger` branch for Android changes. The repository root also contains Node.js FCA package material used by the embedded integration; do not confuse that package with the Android app itself.
@@ -32,7 +32,7 @@ The app's configured Android minimum SDK is 30. Release builds require the confi
 
 ## Release channels and What's New policy
 
-Stable and Beta are separate release channels with separate manifests in the release repository. The next Beta line is `0.1.7-beta.N`; N is the Android APK workflow run number in this repository.
+Stable and Beta are separate release channels with separate manifests in the release repository. The next Beta line is `0.1.7-beta.N`; N is the Android APK workflow run number in this repository. The same workflow selects Stable `0.1.7` only when a `push` event's HEAD commit message contains the exact marker `[stable-release]`; manual `workflow_dispatch` runs remain Beta.
 
 Every Beta update must add its user-visible changes to [the cumulative Beta What's New log](android/WHATS-NEW-BETA.md). Keep the entries in chronological order and retain them across Beta releases. When preparing a Stable release, carry all still-pending entries since the previous Stable baseline into that Stable release's What's New notes. Only reset the pending section after the new Stable release and its manifest have been verified.
 
@@ -44,4 +44,4 @@ Keep session data and credentials private. Never commit AppState files, cookies,
 
 ## Validation and releases
 
-Verify the exact commit's Android CI result before describing a build as successful. Verify the release artifact, tag, channel manifest, version, and release notes before describing a release as published. A Stable release must not overwrite the Beta manifest, and a Beta release must not overwrite the Stable manifest.
+Verify the exact commit's Android CI result before describing a build as successful. Verify the release artifact, tag, channel manifest, version, and release notes before describing a release as published. A Stable release must not overwrite the Beta manifest, and a Beta release must not overwrite the Stable manifest. Follow [`RELEASE-PROCESS.md`](RELEASE-PROCESS.md) exactly; do not substitute a Beta build for Stable or assume that an ordinary commit publishes Stable.

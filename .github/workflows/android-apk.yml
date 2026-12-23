@@ -110,19 +110,36 @@ jobs:
           test -s android/app/omega-release.jks
           keytool -list -keystore android/app/omega-release.jks -storepass "$ANDROID_SIGNING_PASSWORD" -alias omega-messenger >/dev/null
 
-      - name: Select Beta version
+      - name: Select Stable or Beta version
         id: version
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          # This workflow is Beta-only. Stable publishing is handled exclusively
-          # by android-release.yml with an explicit semantic version.
           CHANNEL="beta"
           VERSION_NAME="0.1.7-beta.${GITHUB_RUN_NUMBER}"
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
+
+          # A commit containing [stable-release] on main publishes Stable.
+          # workflow_dispatch without that commit marker remains Beta-only.
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
+            CHANNEL="stable"
+            VERSION_NAME="0.1.7"
+            BUILD_TASK="assembleRelease"
+            APK_DIR="android/app/build/outputs/apk/release"
+            if ! [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Invalid stable version: $VERSION_NAME"
+              exit 1
+            fi
+            RELEASE_TAG="v$VERSION_NAME"
+            if gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+              echo "::error::Stable release $RELEASE_TAG already exists; refusing to overwrite it."
+              exit 1
+            fi
+          fi
 
           # Keep Android versionCode monotonic across both release channels.
           latest_code() {
@@ -258,6 +275,13 @@ jobs:
           if [ -n "$FILE_SHA" ]; then ARGS+=(-f sha="$FILE_SHA"); fi
           gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
 
+      - name: Prepare Stable release notes
+        if: steps.version.outputs.channel == 'stable'
+        shell: bash
+        run: |
+          set -euo pipefail
+          { printf 'OOMEGA_VERSION_CODE: %s\n\n' '${{ steps.version.outputs.version_code }}'; cat android/WHATS-NEW-STABLE.md; } > "$RUNNER_TEMP/omega-stable-release-notes.md"
+
       - name: Publish stable GitHub Release
         if: steps.version.outputs.channel == 'stable'
         uses: softprops/action-gh-release@v2
@@ -268,23 +292,7 @@ jobs:
           name: OmegA Messenger v${{ steps.version.outputs.version_name }}
           prerelease: false
           draft: false
-          body: |
-            OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
-
-            [FEATURE] User-controlled Chat Heads with draggable conversation bubbles and an independent floating Messenger-style conversation window.
-            [IMPROVEMENT] Share the conversation list and full conversation UI in Chat Heads, including messages, attachments, reactions, reply context, formatting and composer.
-            [FIX] Preserve bubble positions across service restarts, correct drag direction and edge snapping, and keep each bubble avatar tied to its conversation.
-            [FIX] Keep Chat Head message sending explicitly user-initiated; no automatic replies or unsolicited outbound messages.
-            [FEATURE] Create or update Chat Heads for incoming messages when enabled and overlay access is granted.
-            [UI] Add Bengali step-by-step guidance for Android restricted settings and Display over other apps permission.
-            [FIX] Resolve nested reply metadata and show the original sender with quoted text or attachment context.
-            [FEATURE] Add selected-text Bold, Italic, Strikethrough and Monospace formatting; compatible Latin characters are sent as Unicode styled text.
-            [UI] Add a Messenger-style conversation long-press action sheet with Open conversation, Conversation details, Mute, Archive/Unarchive and Delete actions.
-            [UI] Replace the Settings tab and gear navigation with a hamburger Menu entry while retaining existing settings.
-            [FIX] Keep active APK downloads running when hidden; show Downloading in Settings and reopen the existing transfer instead of creating duplicates.
-            [FIX] Keep Cancel as the explicit action to stop and remove an active APK download; retry stale paused requests with a fresh transfer.
-            [IMPROVEMENT] Record DownloadManager state transitions and pause/failure reasons in private on-device diagnostics.
-            [FIX] Remove the extra periodic Facebook thread-list request used only for background session validation while retaining FCA checkpoint and session-invalid handling.
+          body_path: ${{ runner.temp }}/omega-stable-release-notes.md
           files: ${{ steps.version.outputs.apk_dir }}/*.apk
 
       - name: Publish Stable update manifest
