@@ -1,3 +1,4 @@
+- **[FIX] FCA history error diagnostics:** Preserve structured Facebook/FCA error codes and messages in Android bridge logs instead of collapsing object errors to `[object Object]`.
 # OmegA Messenger — Cumulative Beta What's New
 
 - **[IMPROVEMENT] Smaller Android APK:** Compress native Android libraries inside the APK to reduce download size without removing app features, changing the UI, or minifying runtime code.
