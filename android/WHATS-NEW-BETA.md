@@ -2,6 +2,7 @@
 
 - **[FIX] Encrypted media bridge:** Connect Android's E2EE composer and attachment download action to the existing Signal/Noise media transport for encrypted images, videos, audio/voice, stickers, and documents. Encrypted media never uses the regular FCA upload path.
 - **[FIX] Android E2EE media build:** Match gomobile's 64-bit integer parameters for media dimensions and duration so the Android Kotlin module compiles.
+- **[FIX] E2EE read receipt build:** Include the Go formatting package used for read-receipt validation so the E2EE bridge tests compile.
 - **[FIX] Messenger read receipts:** Send read watermarks through Messenger's local-sync thread task using the newest loaded message timestamp; retain the FCA read path as a fallback when the secure bridge is unavailable.
 
 This file is the running record of user-visible changes made after the latest verified Stable release. It is the source for the next Stable release's What's New notes.
