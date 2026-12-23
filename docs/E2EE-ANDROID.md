@@ -5,6 +5,7 @@ Status: Android integration is wired into the opt-in Menu controls, one-to-one e
 ## Intended architecture
 
 - Android uses a Go Mobile AAR around the Messenger E2EE bridge and Meta's mautrix/meta protocol implementation. The legacy Node N-API Signal addon is intentionally not part of the Android runtime.
+- Android reuses the FCA-authenticated Facebook cookie session, so the E2EE bridge bootstraps against `www.facebook.com/messages` rather than the separate `www.messenger.com` origin. This keeps the initial-data account identity aligned with the active FCA session.
 - Messenger encrypted threads are identified by Meta thread types ENCRYPTED_OVER_WA_ONE_TO_ONE (15) and ENCRYPTED_OVER_WA_GROUP (16). They must never silently fall back to plaintext sending.
 - Secure Storage uses Meta's actual Labyrinth/Vesta flow: backup discovery, OPAQUE PIN recovery, virtual-device enrollment, epoch derivation, and paginated message decryption.
 - The PIN is entered only inside OmegA Messenger. It is never stored or logged. The recovery code is used in memory and cleared after enrollment.
