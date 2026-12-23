@@ -27,9 +27,26 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-const g = globalThis as Loose;
-
 const { config } = loadConfig();
+
+function assertNoAutomationCheckpoint(response: Loose) {
+  const responseUrl = String(
+    response?.request?.res?.responseUrl ||
+    response?.config?.url ||
+    ""
+  );
+  const responseBody = typeof response?.data === "string"
+    ? response.data
+    : String(response?.data ?? "");
+  const checkpointOrWarning = /checkpoint\/601051028565049|\/checkpoint\/block\/\?next|we suspect automated behavior|automated behavior on your account/i;
+  if (checkpointOrWarning.test(responseUrl) || checkpointOrWarning.test(responseBody)) {
+    throw new Error(
+      "Facebook security checkpoint or automation warning detected. Login stopped; complete any verification in the official Facebook app or website before reconnecting."
+    );
+  }
+  return response;
+}
+
 const axiosBase = axios;
 const requestCore = createRequestCore();
 const { get, post, makeDefaults } = requestCore;
@@ -460,7 +477,7 @@ async function tryAutoLoginIfNeeded(
       logger(`tryAutoLoginIfNeeded: Refreshing ${urlToUse} (attempt ${retryCount + 1}/${maxRetries})...`, "info");
       
       const initial2 = await get(urlToUse, targetJar, null, globalOptions).then(saveCookies(targetJar));
-      res2 = (await ctxRef.bypassAutomation(initial2, targetJar)) || initial2;
+      res2 = (await ctxRef.assertNoAutomationCheckpoint(initial2)) || initial2;
       html2 = res2 && res2.data ? res2.data : "";
 
       if (html2.includes("/checkpoint/block/?next")) {
@@ -627,68 +644,18 @@ function loginHelper(
         options: globalOptions,
         reconnectAttempts: 0
       } as Loose;
-      ctx.bypassAutomation = async function (resp: Loose, j: Loose) {
-        g.fca = g.fca || {};
-        (g.fca as Loose).BypassAutomationNotification = this.bypassAutomation.bind(this);
-        const s = (x: Loose) => (typeof x === "string" ? x : String(x ?? ""));
-        const u = (r: Loose) =>
-          r?.request?.res?.responseUrl ||
-          (r?.config?.baseURL ? new URL(String(r.config.url || "/"), String(r.config.baseURL)).toString() : r?.config?.url || "");
-        const isCp = (r: Loose) => typeof u(r) === "string" && u(r).includes("checkpoint/601051028565049");
-        const cookieUID = async () => {
-          try {
-            const cookies = typeof j?.getCookies === "function" ? await j.getCookies("https://www.facebook.com") : [];
-            return cookies.find((c: Loose) => c.key === "i_user")?.value || cookies.find((c: Loose) => c.key === "c_user")?.value;
-          } catch { return undefined; }
-        };
-        const htmlUID = (body: Loose) => s(body).match(/"USER_ID"\s*:\s*"(\d+)"/)?.[1] || s(body).match(/\["CurrentUserInitialData",\[\],\{.*?"USER_ID":"(\d+)".*?\},\d+\]/)?.[1];
-        const getUID = async (body: Loose) => (await cookieUID()) || htmlUID(body);
-        const refreshJar = async () => get("https://www.facebook.com/", j, null, this.options).then(saveCookies(j));
-        const bypass = async (body: Loose) => {
-          const b = s(body);
-          const UID = await getUID(b);
-          const fb_dtsg = getFrom(b, '"DTSGInitData",[],{"token":"', '",') || b.match(/name="fb_dtsg"\s+value="([^"]+)"/)?.[1];
-          const jazoest = getFrom(b, 'name="jazoest" value="', '"') || getFrom(b, "jazoest=", '",') || b.match(/name="jazoest"\s+value="([^"]+)"/)?.[1];
-          const lsd = getFrom(b, '["LSD",[],{"token":"', '"}') || b.match(/name="lsd"\s+value="([^"]+)"/)?.[1];
-          const form = { av: UID, fb_dtsg, jazoest, lsd, fb_api_caller_class: "RelayModern", fb_api_req_friendly_name: "FBScrapingWarningMutation", variables: "{}", server_timestamps: true, doc_id: 6339492849481770 };
-          await post("https://www.facebook.com/api/graphql/", j, form, null, this.options).then(saveCookies(j));
-          logger("Facebook automation warning detected, handling...", "warn");
-          this.reconnectAttempts = 0;
-        };
-        try {
-          if (resp) {
-            if (isCp(resp)) {
-              await bypass(s(resp.data));
-              const refreshed = await refreshJar();
-              if (isCp(refreshed)) logger("Checkpoint still present after refresh", "warn");
-              else logger("Bypass complete, cookies refreshed", "info");
-              return refreshed;
-            }
-            return resp;
-          }
-          const first = await get("https://www.facebook.com/", j, null, this.options).then(saveCookies(j));
-          if (isCp(first)) {
-            await bypass(s(first.data));
-            const refreshed = await refreshJar();
-            if (!isCp(refreshed)) logger("Bypass complete, cookies refreshed", "info");
-            else logger("Checkpoint still present after refresh", "warn");
-            return refreshed;
-          }
-          return first;
-        } catch (e: unknown) {
-          logger(`Bypass automation error: ${errMsg(e)}`, "error");
-          return resp;
-        }
+      ctx.assertNoAutomationCheckpoint = async function (resp: Loose) {
+        return assertNoAutomationCheckpoint(resp);
       };
       if (appState || Cookie) {
         const initial = await get("https://www.facebook.com/", jar, null, globalOptions).then(saveCookies(jar));
-        return (await ctx.bypassAutomation(initial, jar)) || initial;
+        return (await ctx.assertNoAutomationCheckpoint(initial)) || initial;
       }
       const hydrated = await hydrateJarFromDB(null, jar);
       if (hydrated) {
         logger("AppState backup live — proceeding to login", "info");
         const initial = await get("https://www.facebook.com/", jar, null, globalOptions).then(saveCookies(jar));
-        return (await ctx.bypassAutomation(initial, jar)) || initial;
+        return (await ctx.assertNoAutomationCheckpoint(initial)) || initial;
       }
       logger("AppState expired — proceeding to email/password login", "warn");
       return get("https://www.facebook.com/", jar, null, globalOptions)
@@ -701,49 +668,13 @@ function loginHelper(
       .then(async function (res: Loose) {
         const ctx = {} as Loose;
         ctx.options = globalOptions;
-        ctx.bypassAutomation = async function (resp: Loose, j: Loose) {
-          g.fca = g.fca || {};
-          (g.fca as Loose).BypassAutomationNotification = this.bypassAutomation.bind(this);
-          const s = (x: Loose) => (typeof x === "string" ? x : String(x ?? ""));
-          const u = (r: Loose) =>
-            r?.request?.res?.responseUrl ||
-            (r?.config?.baseURL ? new URL(String(r.config.url || "/"), String(r.config.baseURL)).toString() : r?.config?.url || "");
-          const isCp = (r: Loose) => typeof u(r) === "string" && u(r).includes("checkpoint/601051028565049");
-          const cookieUID = async () => {
-            try {
-              const cookies = typeof j?.getCookies === "function" ? await j.getCookies("https://www.facebook.com") : [];
-              return cookies.find((c: Loose) => c.key === "c_user")?.value || cookies.find((c: Loose) => c.key === "i_user")?.value;
-            } catch { return undefined; }
-          };
-          const htmlUID = (body: Loose) => s(body).match(/"USER_ID"\s*:\s*"(\d+)"/)?.[1] || s(body).match(/\["CurrentUserInitialData",\[\],\{.*?"USER_ID":"(\d+)".*?\},\d+\]/)?.[1];
-          const getUID = async (body: Loose) => (await cookieUID()) || htmlUID(body);
-          const refreshJar = async () => get("https://www.facebook.com/", j, null, this.options).then(saveCookies(j));
-          const bypass = async (body: Loose) => {
-            const b = s(body);
-            const UID = await getUID(b);
-            const fb_dtsg = getFrom(b, '"DTSGInitData",[],{"token":"', '",') || b.match(/name="fb_dtsg"\s+value="([^"]+)"/)?.[1];
-            const jazoest = getFrom(b, 'name="jazoest" value="', '"') || getFrom(b, "jazoest=", '",') || b.match(/name="jazoest"\s+value="([^"]+)"/)?.[1];
-            const lsd = getFrom(b, '["LSD",[],{"token":"', '"}') || b.match(/name="lsd"\s+value="([^"]+)"/)?.[1];
-            const form = { av: UID, fb_dtsg, jazoest, lsd, fb_api_caller_class: "RelayModern", fb_api_req_friendly_name: "FBScrapingWarningMutation", variables: "{}", server_timestamps: true, doc_id: 6339492849481770 };
-            await post("https://www.facebook.com/api/graphql/", j, form, null, this.options).then(saveCookies(j));
-            logger("Facebook automation warning detected, handling...", "warn");
-          };
-          try {
-            if (res && isCp(res)) {
-              await bypass(s(res.data));
-              const refreshed = await refreshJar();
-              if (!isCp(refreshed)) logger("Bypass complete, cookies refreshed", "info");
-              return refreshed;
-            }
-            return res;
-          } catch {
-            return res;
-          }
+        ctx.assertNoAutomationCheckpoint = async function (resp: Loose) {
+          return assertNoAutomationCheckpoint(resp);
         };
         if (typeof ui.startSpinner === "function") {
           loginFlow.spinner = await ui.startSpinner("fca: Checking session status...");
         }
-        const processed = (await ctx.bypassAutomation(res, jar)) || res;
+        const processed = (await ctx.assertNoAutomationCheckpoint(res, jar)) || res;
         if (typeof ui.persistCheckpointOk === "function") {
           ui.persistCheckpointOk(loginFlow.spinner);
         } else if (loginFlow.spinner && typeof loginFlow.spinner.stopAndPersist === "function") {
@@ -959,7 +890,7 @@ function loginHelper(
           clientID: ((Math.random() * 2147483648) | 0).toString(16),
           clientId: getFrom(html, '["MqttWebDeviceID",[],{"clientID":"', '"}') || "",
           emitter,
-          bypassAutomation: ctx.bypassAutomation
+          assertNoAutomationCheckpoint: ctx.assertNoAutomationCheckpoint
         });
         ctxMain.performAutoLogin = async () => {
           try {
