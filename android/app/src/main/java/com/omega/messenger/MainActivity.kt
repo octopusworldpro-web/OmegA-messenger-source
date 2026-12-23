@@ -3282,6 +3282,17 @@ open class MainActivity : Activity() {
         val sourceToSentOffset = serializedText.second
         val attachmentUri = pendingAttachment
         val attachmentName = pendingAttachmentName
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.optInt("threadType", activeThread.optInt("thread_type", 0)) ?: 0
+        val isE2EEThread = E2EEBridgeManager.isE2EEThreadType(activeThreadType)
+        if (isE2EEThread && attachmentUri != null) {
+            toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
+            return
+        }
+        if (isE2EEThread && !E2EEBridgeManager.isConnected(sessionUserId)) {
+            toast("Connect end-to-end encryption in Menu before sending to this encrypted conversation.")
+            return
+        }
         val originalImage = sendOriginalImage
         val mentionPayload = JSONArray()
         val explicitMentionRanges = mutableSetOf<Pair<Int, Int>>()
@@ -3446,15 +3457,40 @@ open class MainActivity : Activity() {
                 if (uploadCancelRequested) throw IOException("Attachment upload canceled")
                 AppDebugLog.record("INFO", "MENTION", "Outgoing send: mentionCount=${mentionPayload.length()}, attachment=${attachmentUri != null}, bodyLength=${body.length}")
                 payload.put("userInitiated", true)
-                FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
-                    if (attachmentUri != null && attachmentTotalBytes > 0L && totalBytes > 0L) {
-                        val fraction = (loadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
-                        val shownLoaded = (attachmentTotalBytes * fraction).toLong().coerceIn(0L, attachmentTotalBytes)
-                        val percent = (fraction * 100.0).toInt().coerceIn(0, 99)
-                        handler.post {
-                            pendingProgressLabel?.text =
-                                "Sending: ${formatUploadSize(shownLoaded)} / ${formatUploadSize(attachmentTotalBytes)} · $percent%"
-                            pendingUploadProgressBar?.progress = percent
+                if (isE2EEThread) {
+                    val replySenderId = if (replyToMessageId.isNullOrBlank()) "" else {
+                        (0 until currentMessages.length()).mapNotNull { currentMessages.optJSONObject(it) }
+                            .firstOrNull { it.optString("messageID") == replyToMessageId }
+                            ?.optString("senderID").orEmpty()
+                    }
+                    val sent = sendEncryptedTextBlocking(
+                        threadId,
+                        activeThreadType == 16,
+                        body,
+                        replyToMessageId.orEmpty(),
+                        if (replySenderId.isBlank()) "" else "$replySenderId@msgr"
+                    )
+                    val localMessage = JSONObject()
+                        .put("messageID", sent.optString("messageId"))
+                        .put("threadID", threadId)
+                        .put("senderID", sessionUserId)
+                        .put("senderName", "You")
+                        .put("body", body)
+                        .put("timestamp", sent.optLong("timestampMs", System.currentTimeMillis()))
+                        .put("type", "message")
+                        .put("isE2EE", true)
+                    handler.post { applyIncomingMessageEvent(localMessage) }
+                } else {
+                    FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
+                        if (attachmentUri != null && attachmentTotalBytes > 0L && totalBytes > 0L) {
+                            val fraction = (loadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                            val shownLoaded = (attachmentTotalBytes * fraction).toLong().coerceIn(0L, attachmentTotalBytes)
+                            val percent = (fraction * 100.0).toInt().coerceIn(0, 99)
+                            handler.post {
+                                pendingProgressLabel?.text =
+                                    "Sending: " + formatUploadSize(shownLoaded) + " / " + formatUploadSize(attachmentTotalBytes) + " · " + percent + "%"
+                                pendingUploadProgressBar?.progress = percent
+                            }
                         }
                     }
                 }
