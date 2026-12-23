@@ -327,7 +327,7 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       : null;
   if (!messageThread || !Array.isArray(messageNodes)) {
     const rootKeys = roots.map((root: Loose) => Object.keys(root).slice(0, 12).join(",")).join(" | ");
-    throw new Error("getThreadHistory: unsupported Facebook response envelope (keys: " + rootKeys.slice(0, 180) + ")");
+    throw new Error("getThreadHistory: invalid message_thread response (unsupported Facebook response envelope; keys: " + rootKeys.slice(0, 180) + ")");
   }
   const threadKey = messageThread.thread_key || {};
   const threadID = threadKey.thread_fbid || threadKey.other_user_id;
