@@ -158,26 +158,6 @@ jobs:
           echo "channel=stable" >> "$GITHUB_OUTPUT"
           echo "Building stable version $VERSION_NAME"
 
-      - name: Prepare Stable release notes from cumulative Beta log
-        shell: bash
-        env:
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-        run: |
-          set -euo pipefail
-          awk '
-            $0 == "## Pending changes for the next Stable release" { pending=1; next }
-            pending && /^## / { exit }
-            pending { print }
-          ' android/WHATS-NEW-BETA.md > "$RUNNER_TEMP/omega-stable-whats-new.md"
-          {
-            printf 'OOMEGA_VERSION_CODE: %s\n\n' "$VERSION_CODE"
-            if grep -Eq '^- \*\*\[[A-Z]+\]\*\*' "$RUNNER_TEMP/omega-stable-whats-new.md"; then
-              cat "$RUNNER_TEMP/omega-stable-whats-new.md"
-            else
-              printf 'No additional user-visible changes have been recorded since the previous Stable release.\n'
-            fi
-          } > release-notes.md
-
       - name: Build APK with persistent signature
         working-directory: android
         env:
@@ -228,7 +208,11 @@ jobs:
           name: OmegA Messenger v${{ steps.version.outputs.version_name }}
           prerelease: false
           draft: false
-          body_path: release-notes.md
+          body: |
+            OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+
+            [UI] Replaced the legacy update progress dialog with a Messenger-style download panel.
+            [FIX] Added a confirmed Cancel action that stops the active APK download; Hide keeps the download running.
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-stable.apk
 
       - name: Publish Stable update manifest
