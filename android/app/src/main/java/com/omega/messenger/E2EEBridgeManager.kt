@@ -70,6 +70,21 @@ object E2EEBridgeManager {
                         throw IOException("Messenger account does not match the active OmegA account")
                     }
                     candidate.connectE2EE()
+                    // connectE2EE() starts the transport asynchronously. Do not report
+                    // success or allow Secure Storage calls until the bridge itself is ready.
+                    val readyDeadline = System.currentTimeMillis() + 30_000L
+                    var ready = false
+                    while (System.currentTimeMillis() < readyDeadline) {
+                        if (candidate.isE2EEConnected()) {
+                            ready = true
+                            break
+                        }
+                        try { Thread.sleep(250L) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw IOException("Secure messaging connection wait was interrupted")
+                        }
+                    }
+                    if (!ready) throw IOException("Secure messaging did not become ready within 30 seconds")
                     persistState(appContext, userId, candidate)
 
                     val run = generation.incrementAndGet()
