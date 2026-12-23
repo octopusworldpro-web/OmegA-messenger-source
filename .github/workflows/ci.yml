@@ -1,4 +1,4 @@
-name: OmegA-FCA CI
+name: OmegA-Messenger
 
 on:
   workflow_dispatch: {}
