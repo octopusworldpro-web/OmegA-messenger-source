@@ -307,27 +307,45 @@ function formatEventData(event: Loose) {
 
 export function formatMessagesGraphQLResponse(data: Loose) {
   // Facebook has returned the same GraphQL object under several batch envelopes.
-  // Resolve only known message_thread locations and support both nodes and edges.
+  // Resolve known batch/data wrappers and tolerate both GraphQL connections and
+  // direct arrays used by newer message_thread responses.
   const roots = [
     data?.o0?.data,
+    data?.o0?.data?.data,
     data?.o0?.data?.viewer,
     data?.data?.o0?.data,
+    data?.data?.o0,
+    data?.data?.data,
     data?.data,
     data?.o0,
     data
   ].filter((value: Loose) => value && typeof value === "object");
   const messageThread = roots
-    .map((root: Loose) => root.message_thread || root.viewer?.message_thread)
+    .map((root: Loose) => root.message_thread || root.viewer?.message_thread || root.data?.message_thread)
     .find((value: Loose) => value && typeof value === "object");
   const messageConnection = messageThread?.messages;
-  const messageNodes = Array.isArray(messageConnection?.nodes)
-    ? messageConnection.nodes
-    : Array.isArray(messageConnection?.edges)
-      ? messageConnection.edges.map((edge: Loose) => edge?.node).filter(Boolean)
-      : null;
+  const normalizeMessageEntries = (entries: Loose) =>
+    Array.isArray(entries) ? entries.map((entry: Loose) => entry?.node || entry).filter(Boolean) : null;
+  const messageNodes =
+    normalizeMessageEntries(messageConnection) ||
+    normalizeMessageEntries(messageConnection?.nodes) ||
+    normalizeMessageEntries(messageConnection?.edges) ||
+    normalizeMessageEntries(messageConnection?.data) ||
+    normalizeMessageEntries(messageConnection?.messages) ||
+    normalizeMessageEntries(messageConnection?.edges?.nodes) ||
+    normalizeMessageEntries(messageConnection?.nodes?.edges) ||
+    normalizeMessageEntries(messageConnection?.connection?.nodes) ||
+    normalizeMessageEntries(messageConnection?.connection?.edges);
   if (!messageThread || !Array.isArray(messageNodes)) {
     const rootKeys = roots.map((root: Loose) => Object.keys(root).slice(0, 12).join(",")).join(" | ");
-    throw new Error("getThreadHistory: invalid message_thread response (unsupported Facebook response envelope; keys: " + rootKeys.slice(0, 180) + ")");
+    const threadKeys = messageThread ? Object.keys(messageThread).slice(0, 16).join(",") : "missing";
+    const messageKeys = messageConnection && typeof messageConnection === "object"
+      ? Object.keys(messageConnection).slice(0, 16).join(",")
+      : String(messageConnection);
+    throw new Error(
+      "getThreadHistory: invalid message_thread response (roots: " + rootKeys.slice(0, 120) +
+      "; thread: " + threadKeys + "; messages: " + messageKeys + ")"
+    );
   }
   const threadKey = messageThread.thread_key || {};
   const threadID = threadKey.thread_fbid || threadKey.other_user_id;
