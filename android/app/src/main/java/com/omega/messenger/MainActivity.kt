@@ -97,6 +97,7 @@ open class MainActivity : Activity() {
     private var foreground = true
     private var polling = false
     private var threadItems = JSONArray()
+    private var threadLoadError: String? = null
     private val notificationEvents = mutableListOf<JSONObject>()
     private var threadListContainer: LinearLayout? = null
     private var threadListScroll: ScrollView? = null
@@ -1679,13 +1680,16 @@ open class MainActivity : Activity() {
                 handler.post {
                     if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
+                        threadLoadError = null
                         renderThreadRows()
                     }
                     finishThreadRefresh(onComplete)
                 }
             } catch (error: Exception) {
                 handler.post {
-                    if (currentScreen == "chats" && currentFolder == requestedFolder && threadItems.length() == 0) {
+                    if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder && threadItems.length() == 0) {
+                        threadLoadError = "Could not load conversations. Check your connection and pull down to retry."
+                        renderThreadRows()
                         toast("Could not load conversations: ${safeMessage(error)}")
                     }
                     finishThreadRefresh(onComplete)
@@ -1750,7 +1754,7 @@ open class MainActivity : Activity() {
         }
         if (shown == 0) {
             container.addView(label(
-                if (query.isEmpty()) "No conversations were returned for this account." else "No matching conversations.",
+                if (query.isEmpty()) threadLoadError ?: "No conversations were returned for this account." else "No matching conversations.",
                 14, muted, false
             ).apply { setPadding(dp(8), dp(24), dp(8), dp(24)) })
         }
