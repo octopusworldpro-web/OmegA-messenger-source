@@ -14,7 +14,7 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
-- **[FIX] Facebook message history envelope compatibility:** Resolve nested and dynamically wrapped `message_thread` responses instead of assuming a fixed GraphQL batch depth; add regression coverage for deeply nested and shadowed response fields.
+- **[FIX] Facebook message history compatibility:** Update the legacy history query to a newer known Facebook GraphQL document ID and cover the documented `o0.data.message_thread` batch response shape, alongside nested response-envelope regression tests.
 
 - **[IMPROVEMENT] Messenger-style Secure Storage PIN entry:** Replace the plain PIN field with six rounded, individually highlighted digit cells showing entered digits, numeric-only input, six-digit limit, and automatic keyboard focus. Keep the existing Secure Storage verification and recovery flow unchanged.
 
