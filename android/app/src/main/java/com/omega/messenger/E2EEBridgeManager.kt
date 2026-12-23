@@ -3,6 +3,7 @@ package com.omega.messenger
 import android.content.Context
 import android.content.Intent
 import com.omega.messenger.e2ee.mobile.Bridge
+import com.omega.messenger.e2ee.mobile.Mobile
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -56,7 +57,7 @@ object E2EEBridgeManager {
                 closeCurrent(appContext)
                 status = "Connecting…"
                 val stored = E2EEStateVault.load(appContext, userId)
-                val candidate = Bridge.newBridge()
+                val candidate = Mobile.newBridge()
                 try {
                     candidate.init(
                         cookieHeader,
@@ -65,7 +66,7 @@ object E2EEBridgeManager {
                         stored?.historyDeviceData.orEmpty()
                     )
                     val profile = JSONObject(candidate.connect())
-                    if (profile.optString("userId") != userId) {
+                    if (profile.get("userId").toString() != userId) {
                         throw IOException("Messenger account does not match the active OmegA account")
                     }
                     candidate.connectE2EE()
@@ -162,7 +163,7 @@ object E2EEBridgeManager {
         controlExecutor.execute {
             try {
                 val current = currentBridge(userId)
-                val result = current.fetchHistory(threadId, isGroup, beforeTimestamp, count)
+                val result = current.fetchHistory(threadId, isGroup, beforeTimestamp, count.toLong())
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
