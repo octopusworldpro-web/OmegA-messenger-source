@@ -87,6 +87,7 @@ open class MainActivity : Activity() {
     private val threadRefreshInFlight = AtomicBoolean(false)
     private val threadRefreshCallbacks = mutableListOf<() -> Unit>()
     private val sessionRestoreStarted = AtomicBoolean(false)
+    private var e2eeRestorePromptedForUser = ""
     private var stableExpiryTask: Runnable? = null
     private var stableMonitorTask: Runnable? = null
     private var betaExpiryTask: Runnable? = null
@@ -5564,9 +5565,47 @@ open class MainActivity : Activity() {
                 AppDebugLog.record("INFO", "BROWSER", "Page load started: " + (Uri.parse(url).host ?: "unknown host"))
                 super.onPageStarted(view, url, favicon)
             }
+            private var logoutNavigationObserved = false
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                val uri = Uri.parse(url)
+                if (uri.host?.lowercase()?.let { it == "facebook.com" || it.endsWith(".facebook.com") } == true &&
+                    uri.path.orEmpty().contains("logout", ignoreCase = true)) {
+                    logoutNavigationObserved = true
+                }
+                pageLoadStartedAt = android.os.SystemClock.elapsedRealtime()
+                AppDebugLog.record("INFO", "BROWSER", "Page load started: " + (uri.host ?: "unknown host"))
+                super.onPageStarted(view, url, favicon)
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 val elapsed = (android.os.SystemClock.elapsedRealtime() - pageLoadStartedAt).coerceAtLeast(0L)
-                AppDebugLog.record("INFO", "BROWSER", "Page load finished: " + (Uri.parse(url).host ?: "unknown host") + " (" + elapsed + " ms)")
+                val uri = Uri.parse(url)
+                val host = uri.host?.lowercase().orEmpty()
+                val isFacebook = host == "facebook.com" || host.endsWith(".facebook.com")
+                val loginDestination = uri.path.orEmpty().let {
+                    it.equals("/login", true) || it.equals("/login/", true) ||
+                        it.endsWith("/login.php", true)
+                }
+                val cookies = if (isFacebook) CookieManager.getInstance()
+                    .getCookie("https://www.facebook.com").orEmpty() else ""
+                val hasSessionCookies =
+                    Regex("""(?:^|;\\s*)c_user=([^;]+)""").containsMatchIn(cookies) &&
+                    Regex("""(?:^|;\\s*)xs=([^;]+)""").containsMatchIn(cookies)
+                val explicitLogout = uri.getQueryParameter("logged_out") == "1" ||
+                    uri.getQueryParameter("logout") == "1"
+                if (currentScreen == "in-app-browser" && isFacebook &&
+                    (explicitLogout || (logoutNavigationObserved && (loginDestination || !hasSessionCookies)) ||
+                        (loginDestination && !hasSessionCookies))) {
+                    logoutNavigationObserved = false
+                    AppDebugLog.record("WARN", "BROWSER", "Facebook logout detected; invalidating the OmegA session")
+                    handler.post {
+                        if (!isFinishing && !isDestroyed && currentScreen == "in-app-browser" && sessionUserId.isNotBlank()) {
+                            handleRemoteSessionInvalidation("Facebook was logged out in the in-app browser. Sign in again to continue.")
+                        }
+                    }
+                    super.onPageFinished(view, url)
+                    return
+                }
+                AppDebugLog.record("INFO", "BROWSER", "Page load finished: " + (uri.host ?: "unknown host") + " (" + elapsed + " ms)")
                 super.onPageFinished(view, url)
             }
             override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
@@ -5734,13 +5773,60 @@ open class MainActivity : Activity() {
     }
 
     private fun resumeE2EEIfEnabled(cookie: String, userId: String) {
-        if (!ExternalPreferences.get(this, "omega_e2ee").getBoolean("enabled", false)) return
+        val prefs = ExternalPreferences.get(this, "omega_e2ee")
+        // E2EE is enabled by default for newly signed-in accounts; an explicit
+        // user choice to turn it off remains respected.
+        if (!prefs.getBoolean("enabled", true)) return
+        prefs.edit().putBoolean("enabled", true).apply()
         E2EEBridgeManager.start(this, cookie, userId) { ok, message ->
             val detail = if (ok) "Encrypted transport reconnected" else "Encrypted transport reconnect failed: " + message.take(160)
             AppDebugLog.record(if (ok) "INFO" else "WARN", "E2EE", detail)
-            if (ok) handler.post {
-                if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+            if (!ok) return@start
+            handler.post {
+                if (sessionUserId == userId && currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                     maybeLoadE2EEHistory(selectedThreadId)
+                }
+            }
+            E2EEBridgeManager.getSecureStorageStatus(userId) { raw, error ->
+                if (error != null) {
+                    AppDebugLog.record("WARN", "E2EE", "Secure Storage status unavailable: " + error.take(160))
+                    return@getSecureStorageStatus
+                }
+                val secureStatus = try { JSONObject(raw.orEmpty()) } catch (_: Exception) {
+                    AppDebugLog.record("WARN", "E2EE", "Secure Storage returned an unreadable status")
+                    return@getSecureStorageStatus
+                }
+                if (secureStatus.optBoolean("historyRestored", false)) {
+                    prefs.edit().putBoolean("history_restored", true).apply()
+                }
+                if (secureStatus.optBoolean("enrollmentPending", false)) {
+                    E2EEBridgeManager.retryHistoryEnrollment(userId) { result, retryError ->
+                        val restored = try {
+                            val state = JSONObject(result.orEmpty()).optString("status")
+                            state == "restored" || state == "already_restored"
+                        } catch (_: Exception) { false }
+                        if (retryError == null && restored) {
+                            prefs.edit().putBoolean("history_restored", true).apply()
+                            AppDebugLog.record("INFO", "E2EE", "Pending Secure Storage history enrollment completed")
+                            handler.post {
+                                if (sessionUserId == userId && currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                                    maybeLoadE2EEHistory(selectedThreadId, force = true)
+                                }
+                            }
+                        } else if (retryError != null) {
+                            AppDebugLog.record("WARN", "E2EE", "Secure Storage enrollment retry failed: " + retryError.take(160))
+                        }
+                    }
+                } else if (secureStatus.optBoolean("hasBackup", false) &&
+                    secureStatus.optBoolean("hasPIN", false) &&
+                    !secureStatus.optBoolean("historyRestored", false)) {
+                    handler.post {
+                        if (!isFinishing && !isDestroyed && sessionUserId == userId &&
+                            currentScreen != "login" && e2eeRestorePromptedForUser != userId) {
+                            e2eeRestorePromptedForUser = userId
+                            promptE2EEPin(null)
+                        }
+                    }
                 }
             }
         }
@@ -5817,7 +5903,7 @@ open class MainActivity : Activity() {
         return JSONObject(result ?: throw IOException("Encrypted message send returned no result"))
     }
 
-    private fun promptE2EEPin(statusView: TextView) {
+    private fun promptE2EEPin(statusView: TextView?) {
         val pinInput = EditText(this).apply {
             hint = "6-digit Messenger Secure Storage PIN"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
@@ -5835,18 +5921,18 @@ open class MainActivity : Activity() {
                     toast("Enter the six-digit Messenger PIN.")
                     return@setPositiveButton
                 }
-                statusView.text = "Restoring encrypted history…"
+                statusView?.text = "Restoring encrypted history…"
                 E2EEBridgeManager.restorePin(sessionUserId, pin) { result, error ->
                     handler.post {
                         if (error != null) {
-                            statusView.text = error
+                            statusView?.text = error
                             toast("History restore failed: " + error)
                         } else {
                             val status = try { JSONObject(result.orEmpty()).optString("status") } catch (_: Exception) { "" }
                             when (status) {
                                 "restored", "already_restored" -> {
                                     ExternalPreferences.get(this, "omega_e2ee").edit().putBoolean("history_restored", true).apply()
-                                    statusView.text = "Secure Storage restored. Open an encrypted conversation to load its older messages."
+                                    statusView?.text = "Secure Storage restored. Open an encrypted conversation to load its older messages."
                                     if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                                         maybeLoadE2EEHistory(selectedThreadId, force = true)
                                     }
@@ -5855,24 +5941,24 @@ open class MainActivity : Activity() {
                                 "invalid_pin" -> {
                                     val attempts = try { JSONObject(result.orEmpty()).optInt("attemptsRemaining", -1) } catch (_: Exception) { -1 }
                                     val suffix = if (attempts >= 0) " Attempts remaining: " + attempts + "." else ""
-                                    statusView.text = "Incorrect Secure Storage PIN." + suffix
+                                    statusView?.text = "Incorrect Secure Storage PIN." + suffix
                                     toast("Incorrect PIN." + suffix)
                                 }
                                 "enrollment_pending" -> {
-                                    statusView.text = "Secure Storage enrollment is pending. Try restore again when the connection is stable."
+                                    statusView?.text = "Secure Storage enrollment is pending. Try restore again when the connection is stable."
                                     toast("Secure Storage enrollment is pending.")
                                 }
                                 "no_backup" -> {
-                                    statusView.text = "No Messenger Secure Storage backup was found."
+                                    statusView?.text = "No Messenger Secure Storage backup was found."
                                     toast("No Secure Storage backup found.")
                                 }
                                 "pin_not_enabled" -> {
-                                    statusView.text = "This Messenger backup does not have a PIN enabled."
+                                    statusView?.text = "This Messenger backup does not have a PIN enabled."
                                     toast("Secure Storage PIN is not enabled.")
                                 }
                                 else -> {
-                                    statusView.text = "Secure Storage recovery status: " + status.ifBlank { "unknown" }
-                                    toast(statusView.text.toString())
+                                    statusView?.text = "Secure Storage recovery status: " + status.ifBlank { "unknown" }
+                                    toast(statusView?.text?.toString() ?: "Secure Storage recovery status: " + status.ifBlank { "unknown" })
                                 }
                             }
                         }
@@ -5981,7 +6067,7 @@ open class MainActivity : Activity() {
         }
         e2eeRow.addView(label("Enable encrypted messaging", 14, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
         val e2eeSwitch = android.widget.Switch(this).apply {
-            isChecked = e2eePrefs.getBoolean("enabled", false)
+            isChecked = e2eePrefs.getBoolean("enabled", true)
             textOn = "ON"
             textOff = "OFF"
             showText = true

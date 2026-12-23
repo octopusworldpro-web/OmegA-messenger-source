@@ -36,6 +36,7 @@ class BackgroundMessagingService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val pollExecutor = Executors.newSingleThreadExecutor()
     private val pollGeneration = AtomicLong(0)
+    private val sessionRestoreInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var appVisible = false
     @Volatile private var sessionReady = false
     @Volatile private var latestEventId = 0L
@@ -56,11 +57,12 @@ class BackgroundMessagingService : Service() {
             ACTION_BACKGROUND -> {
                 appVisible = false
                 latestEventId = maxOf(latestEventId, intent.getLongExtra(EXTRA_AFTER, 0L))
-                startPollingIfNeeded()
+                if (sessionReady) startPollingIfNeeded() else ensureRuntimeAndSession()
             }
             ACTION_FOREGROUND -> {
                 appVisible = true
                 pollGeneration.incrementAndGet()
+                if (!sessionReady) ensureRuntimeAndSession()
             }
             ACTION_REPLY -> {
                 appVisible = false
@@ -87,9 +89,17 @@ class BackgroundMessagingService : Service() {
     }
 
     private fun ensureRuntimeAndSession() {
-        if (sessionReady) return
+        if (sessionReady || !sessionRestoreInFlight.compareAndSet(false, true)) return
         NodeRuntime.start(this) { status ->
-            if (!status.contains("FCA bridge connected")) return@start
+            if (!status.contains("FCA bridge connected")) {
+                val terminalFailure = status.contains("failed", true) ||
+                    status.contains("unavailable", true) ||
+                    status.contains("exited", true) ||
+                    status.contains("did not report ready", true) ||
+                    status.contains("storage", true)
+                if (terminalFailure) sessionRestoreInFlight.set(false)
+                return@start
+            }
             worker.execute {
                 try {
                     val stored = SessionVault.load(this) ?: throw IOException("No saved FCA session")
@@ -113,6 +123,8 @@ class BackgroundMessagingService : Service() {
                     updateServiceNotification("Reconnect needed • open OmegA Messenger")
                     AppDebugLog.recordException("ERROR", "BACKGROUND", "Background session restore failed", error)
                     android.util.Log.w("OmegaBackground", "Background session restore failed", error)
+                } finally {
+                    sessionRestoreInFlight.set(false)
                 }
             }
         }
@@ -372,6 +384,12 @@ class BackgroundMessagingService : Service() {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(4302, paused)
         }
         stopSelf(startId)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        AppDebugLog.record("INFO", "BACKGROUND", "App task removed; preserving the started background connection")
+        if (sessionReady) startPollingIfNeeded() else ensureRuntimeAndSession()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

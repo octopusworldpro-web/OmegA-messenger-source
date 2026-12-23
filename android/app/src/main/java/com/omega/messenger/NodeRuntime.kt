@@ -90,17 +90,17 @@ object NodeRuntime {
                 if (!isDirectory || !canRead() || !canWrite()) throw IllegalStateException("Runtime directory is unavailable")
             }
         } catch (error: Exception) {
-            publish("Android/data storage unavailable: ${error.javaClass.simpleName}", onStatus)
+            publishStartupFailure("Android/data storage unavailable: ${error.javaClass.simpleName}", onStatus)
             return
         }
         if (!runtimeDir.exists() && !runtimeDir.mkdirs()) {
-            publish("Runtime storage could not be initialized", onStatus)
+            publishStartupFailure("Runtime storage could not be initialized", onStatus)
             return
         }
         try {
             AppStorage.migrateDirectory(File(appContext.filesDir, "node-runtime"), runtimeDir)
         } catch (error: Exception) {
-            publish("Existing runtime data could not be migrated safely: ${error.javaClass.simpleName}", onStatus)
+            publishStartupFailure("Existing runtime data could not be migrated safely: ${error.javaClass.simpleName}", onStatus)
             return
         }
 
@@ -117,7 +117,7 @@ object NodeRuntime {
                 bundleBytes.fill(0)
             }
         } catch (error: Exception) {
-            publish("Runtime bootstrap asset missing: ${error.javaClass.simpleName}", onStatus)
+            publishStartupFailure("Runtime bootstrap asset missing: ${error.javaClass.simpleName}", onStatus)
             return
         }
 
@@ -128,20 +128,20 @@ object NodeRuntime {
                 copyAssetTree(appContext, "node/node_modules", File(runtimeDir, "node_modules"))
             }
         } catch (error: Exception) {
-            publish("Optional Node modules could not be installed: ${error.javaClass.simpleName}", onStatus)
+            publishStartupFailure("Optional Node modules could not be installed: ${error.javaClass.simpleName}", onStatus)
             return
         }
 
         val statusFile = File(runtimeDir, "runtime-status.json")
         if (statusFile.exists() && !statusFile.delete()) {
-            publish("Previous runtime status could not be cleared", onStatus)
+            publishStartupFailure("Previous runtime status could not be cleared", onStatus)
             return
         }
 
         try {
             ensureLibrariesLoaded()
         } catch (error: Throwable) {
-            publish("Native Node.js runtime unavailable: ${error.javaClass.simpleName}", onStatus)
+            publishStartupFailure("Native Node.js runtime unavailable: ${error.javaClass.simpleName}", onStatus)
             return
         }
 
@@ -219,5 +219,12 @@ object NodeRuntime {
     private fun publish(value: String, callback: (String) -> Unit) {
         lastStatus = value
         mainHandler.post { callback(value) }
+    }
+
+    private fun publishStartupFailure(value: String, callback: (String) -> Unit) {
+        // Failures before node::Start is entered are safe to retry in this process.
+        started.set(false)
+        bridgeVerificationStarted.set(false)
+        publish(value, callback)
     }
 }

@@ -14,6 +14,11 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Browser logout synchronization:** Logging out of Facebook in the in-app browser now invalidates the matching OmegA session and returns to sign-in, while preserving encrypted device keys and history.
+- **[FIX] Automatic encrypted messaging recovery:** Enable E2EE by default after sign-in, check Messenger Secure Storage, prompt for the PIN only when a PIN-protected backup needs restoring, and retry an already-started history enrollment.
+- **[FIX] Background session recovery:** Retry a failed service session restore when the app moves between foreground/background or its task is removed, without clearing the saved session.
+- **[FIX] Runtime startup retry:** Allow retry after storage/bootstrap failures that occur before the embedded Node runtime starts.
+
 - **[FIX] E2EE session refresh:** Use the live FCA cookie jar when handing the authenticated session to Secure Messaging, so rotated Facebook cookies are not replaced by an older login snapshot.
 
 - **[IMPROVEMENT] Browser diagnostics and loading:** Keep the WebView's normal HTTP cache enabled, record page-load duration, and capture main-frame network and HTTP failures in Debug Logs without recording full URLs or query parameters.
