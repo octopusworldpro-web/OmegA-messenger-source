@@ -343,8 +343,8 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       ? Object.keys(messageConnection).slice(0, 16).join(",")
       : String(messageConnection);
     throw new Error(
-      "getThreadHistory: invalid message_thread response (roots: " + rootKeys.slice(0, 120) +
-      "; thread: " + threadKeys + "; messages: " + messageKeys + ")"
+      "getThreadHistory: invalid message_thread response (unsupported Facebook response envelope; roots: " +
+      rootKeys.slice(0, 120) + "; thread: " + threadKeys + "; messages: " + messageKeys + ")"
     );
   }
   const threadKey = messageThread.thread_key || {};
