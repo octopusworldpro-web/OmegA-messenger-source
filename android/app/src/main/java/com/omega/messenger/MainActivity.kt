@@ -4218,7 +4218,7 @@ open class MainActivity : Activity() {
                             ?: throw IOException("Android could not create the download file")
                         if (item.encrypted != null) {
                             plaintext = downloadEncryptedMediaBlocking(item.encrypted)
-                            if (plaintext!!.size > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
+                            if (plaintext!!.size.toLong() > 1024L * 1024L * 1024L) throw IOException("File exceeds the 1 GB download limit")
                             resolver.openOutputStream(savedUri, "w")?.use { it.write(plaintext!!); it.flush() }
                                 ?: throw IOException("Could not open the destination file")
                         } else {
