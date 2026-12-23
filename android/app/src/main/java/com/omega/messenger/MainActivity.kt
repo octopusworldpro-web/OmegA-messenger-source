@@ -2422,7 +2422,7 @@ open class MainActivity : Activity() {
         val activeThreadType = activeThread?.let {
             it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
         } ?: 0
-        if (isE2EEThread(activeThread, activeThreadType)) {
+        if (isE2EEThread(threadId, activeThread, activeThreadType)) {
             val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (!historyRestored || !E2EEBridgeManager.isConnected(sessionUserId)) {
                 loadingOlderMessages = false
@@ -3500,7 +3500,7 @@ open class MainActivity : Activity() {
         val attachmentName = pendingAttachmentName
         val activeThread = findThread(threadId)
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
-        val encryptedThread = isE2EEThread(activeThread, activeThreadType)
+        val encryptedThread = isE2EEThread(threadId, activeThread, activeThreadType)
         val isE2EEGroup = isE2EEGroupThread(threadId, activeThread, activeThreadType)
         if (encryptedThread && attachmentUri != null) {
             toast("Encrypted media sending is not enabled yet. No unencrypted fallback was used.")
