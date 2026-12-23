@@ -372,6 +372,27 @@ func (ds *DeviceStore) PutArchived(ctx context.Context, chat waTypes.JID, archiv
 	return unsupportedStoreOperation(ctx, "PutArchived")
 }
 
+func (ds *DeviceStore) PutWASARootSecretID(ctx context.Context, chat waTypes.JID, id waTypes.MessageID) error {
+	return ds.mutateAndSave(ctx, func() {
+		if id == "" {
+			delete(ds.wasaRootSecretIDs, chat.String())
+		} else {
+			ds.wasaRootSecretIDs[chat.String()] = id
+		}
+	})
+}
+
+func (ds *DeviceStore) GetWASARootSecretID(ctx context.Context, chat waTypes.JID) (waTypes.MessageID, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
+	ds.mu.RLock()
+	defer ds.mu.RUnlock()
+	return ds.wasaRootSecretIDs[chat.String()], nil
+}
+
 func (ds *DeviceStore) GetChatSettings(ctx context.Context, chat waTypes.JID) (waTypes.LocalChatSettings, error) {
 	return waTypes.LocalChatSettings{}, unsupportedStoreOperation(ctx, "GetChatSettings")
 }

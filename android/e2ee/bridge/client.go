@@ -546,8 +546,9 @@ type DeviceStore struct {
 	preKeys       map[uint32]*keys.PreKey
 	uploadedKeys  map[uint32]struct{}
 	senderKeys    map[string][]byte
-	privacyTokens map[string]store.PrivacyToken
-	nctSalt       []byte
+	privacyTokens    map[string]store.PrivacyToken
+	wasaRootSecretIDs map[string]waTypes.MessageID
+	nctSalt          []byte
 	nextPreKeyID  uint32
 	deleted       bool
 	dataChanges   *deviceDataDispatcher
@@ -684,6 +685,7 @@ type DeviceJSON struct {
 	SenderKeys       map[string]string           `json:"sender_keys,omitempty"`
 	PrivacyTokens    map[string]PrivacyTokenJSON `json:"privacy_tokens,omitempty"`
 	NCTSalt          string                      `json:"nct_salt,omitempty"`
+	WASARootSecretIDs map[string]string           `json:"wasa_root_secret_ids,omitempty"`
 	NextPreKeyID     uint32                      `json:"next_pre_key_id"`
 }
 
@@ -703,8 +705,9 @@ func newEmptyDeviceStore(path string) *DeviceStore {
 		preKeys:       make(map[uint32]*keys.PreKey),
 		uploadedKeys:  make(map[uint32]struct{}),
 		senderKeys:    make(map[string][]byte),
-		privacyTokens: make(map[string]store.PrivacyToken),
-		nextPreKeyID:  1,
+		privacyTokens:     make(map[string]store.PrivacyToken),
+		wasaRootSecretIDs: make(map[string]waTypes.MessageID),
+		nextPreKeyID:      1,
 	}
 }
 
@@ -869,6 +872,13 @@ func (ds *DeviceStore) loadDeviceJSON(deviceJSON *DeviceJSON) error {
 		}
 		ds.senderKeys[storageKey] = decoded
 	}
+	for chatString, id := range deviceJSON.WASARootSecretIDs {
+		chat, parseErr := waTypes.ParseJID(chatString)
+		if parseErr != nil {
+			return fmt.Errorf("parse WASA root secret chat %q: %w", chatString, parseErr)
+		}
+		ds.wasaRootSecretIDs[chat.String()] = waTypes.MessageID(id)
+	}
 	for userString, encoded := range deviceJSON.PrivacyTokens {
 		user, parseErr := waTypes.ParseJID(userString)
 		if parseErr != nil {
@@ -1014,6 +1024,7 @@ func (ds *DeviceStore) marshalDeviceDataLocked() ([]byte, error) {
 		UploadedPreKeys:  make([]uint32, 0, len(ds.uploadedKeys)),
 		SenderKeys:       make(map[string]string),
 		PrivacyTokens:    make(map[string]PrivacyTokenJSON),
+		WASARootSecretIDs: make(map[string]string, len(ds.wasaRootSecretIDs)),
 	}
 	if len(ds.nctSalt) > 0 {
 		deviceJSON.NCTSalt = base64.StdEncoding.EncodeToString(ds.nctSalt)
@@ -1054,6 +1065,9 @@ func (ds *DeviceStore) marshalDeviceDataLocked() ([]byte, error) {
 	for k, v := range ds.senderKeys {
 		deviceJSON.SenderKeys[k] = base64.StdEncoding.EncodeToString(v)
 	}
+	for chat, id := range ds.wasaRootSecretIDs {
+		deviceJSON.WASARootSecretIDs[chat] = string(id)
+	}
 	for user, token := range ds.privacyTokens {
 		encoded := PrivacyTokenJSON{
 			Token: base64.StdEncoding.EncodeToString(token.Token),
@@ -1078,8 +1092,9 @@ type mutableDeviceStoreState struct {
 	preKeys       map[uint32]*keys.PreKey
 	uploadedKeys  map[uint32]struct{}
 	senderKeys    map[string][]byte
-	privacyTokens map[string]store.PrivacyToken
-	nctSalt       []byte
+	privacyTokens    map[string]store.PrivacyToken
+	wasaRootSecretIDs map[string]waTypes.MessageID
+	nctSalt          []byte
 	nextPreKeyID  uint32
 }
 
@@ -1090,8 +1105,9 @@ func (ds *DeviceStore) captureMutableStateLocked() mutableDeviceStoreState {
 		preKeys:       make(map[uint32]*keys.PreKey, len(ds.preKeys)),
 		uploadedKeys:  make(map[uint32]struct{}, len(ds.uploadedKeys)),
 		senderKeys:    make(map[string][]byte, len(ds.senderKeys)),
-		privacyTokens: make(map[string]store.PrivacyToken, len(ds.privacyTokens)),
-		nctSalt:       cloneBytes(ds.nctSalt),
+		privacyTokens:     make(map[string]store.PrivacyToken, len(ds.privacyTokens)),
+		wasaRootSecretIDs: make(map[string]waTypes.MessageID, len(ds.wasaRootSecretIDs)),
+		nctSalt:          cloneBytes(ds.nctSalt),
 		nextPreKeyID:  ds.nextPreKeyID,
 	}
 	for address, identity := range ds.identities {
@@ -1113,6 +1129,9 @@ func (ds *DeviceStore) captureMutableStateLocked() mutableDeviceStoreState {
 		token.Token = cloneBytes(token.Token)
 		state.privacyTokens[user] = token
 	}
+	for chat, id := range ds.wasaRootSecretIDs {
+		state.wasaRootSecretIDs[chat] = id
+	}
 	return state
 }
 
@@ -1123,6 +1142,7 @@ func (ds *DeviceStore) restoreMutableStateLocked(state mutableDeviceStoreState) 
 	ds.uploadedKeys = state.uploadedKeys
 	ds.senderKeys = state.senderKeys
 	ds.privacyTokens = state.privacyTokens
+	ds.wasaRootSecretIDs = state.wasaRootSecretIDs
 	ds.nctSalt = state.nctSalt
 	ds.nextPreKeyID = state.nextPreKeyID
 }
