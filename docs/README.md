@@ -1,32 +1,30 @@
-# OmegA-FCA documentation
+# OmegA Messenger documentation
 
-This directory documents the current source in `octopusworldpro-web/OmegA-FCA-test`, working branch `investigation/autoseen/logout`. The package metadata on this branch is `0.2.6-beta.6`.
+## Authoritative Android source
 
-## Current documentation
+- Repository: https://github.com/octopusworldpro-web/OmegA-messenger-source
+- Required branch: `main`
+- Android project: `android/`
+- Project overview: [../README.md](../README.md)
+- Android build, architecture, release and verification policy: [ANDROID-APK.md](ANDROID-APK.md)
+- Runtime compatibility notes: [ANDROID-RUNTIME-COMPATIBILITY.md](ANDROID-RUNTIME-COMPATIBILITY.md)
 
-- [API and compatibility](API.md) — public entry points, API areas, compatibility and validation rules.
-- [Architecture](ARCHITECTURE.md) — source ownership, runtime flow, E2EE components and integration boundaries.
-- [Authentication](AUTHENTICATION.md) — accepted session input, login behavior and secret-handling rules.
-- [Humanizer configuration](HUMANIZER-CONFIG.md) — delay, cooldown and runtime option behavior.
-- [Compatibility contract](COMPATIBILITY.md) — project-owned guarantees and verification requirements.
-- [0.2.6-beta.6 release gates](RELEASE-0.2.6-beta.6.md) — candidate metadata, evidence requirements and publish boundary.
+All OmegA Messenger Android source changes, fixes, tests, documentation and GitHub Actions changes must be made in this repository on `main`. Do not use `octopusworldpro-web/OmegA-FCA-test`, its `messenger` branch, or any other repository as the Android source of truth.
 
-## Historical record
+## Documentation scope
 
-- [Logout investigation](LOGOUT-INVESTIGATION.md) — dated investigation notes. Treat its findings as historical evidence, not as the current runtime status unless re-verified against current source and logs.
+Some files in this directory describe the Node.js FCA package and its historical investigations. Those documents are scoped to the FCA package only; they do not change the authoritative Android repository or branch. Keep Android-specific instructions in [ANDROID-APK.md](ANDROID-APK.md).
+
+## Working rules
+
+1. Confirm repository is `octopusworldpro-web/OmegA-messenger-source` and branch is `main` before every Android task.
+2. Inspect the current Android source and related tests before editing.
+3. Preserve existing features and file-detection behavior. Make minimal, reviewable changes.
+4. Verify syntax, build compatibility and relevant tests after changes. Never claim a fix without evidence.
+5. Do not change Stable release state unless explicitly requested. Beta notes are cumulative in `android/WHATS-NEW-BETA.md`.
+6. Never commit secrets, cookies, AppState, passwords, signing material, or populated secret files. NPM publishing is not part of the Android workflow; do not add `NPM_TOKEN`.
+7. Keep all outbound messaging explicitly user-initiated. Do not add unsolicited messages, automatic replies, or platform-detection evasion.
 
 ## Source of truth
 
-When documentation conflicts, use this order:
-
-1. Current implementation on the working branch.
-2. Tests that exercise that implementation.
-3. CI results for the exact commit under review.
-4. Authorized live runtime evidence for Facebook/Messenger behavior.
-5. Documentation and historical investigation notes.
-
-A test, mock, build, type check or package dry-run proves only the behavior it actually exercises. It does not prove live Facebook acceptance.
-
-## Safety
-
-Never include session cookies, AppState, passwords, 2FA seeds, API keys, private keys or populated runtime configuration in documentation. Do not bypass account challenges. Keep normal FCA login independent from optional E2EE initialization failures.
+Use current implementation on `main`, tests for that implementation, and CI results for the exact commit. Historical notes and documentation do not override current source or test evidence.
