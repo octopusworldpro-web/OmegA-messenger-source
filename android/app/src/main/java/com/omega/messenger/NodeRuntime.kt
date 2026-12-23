@@ -121,10 +121,14 @@ object NodeRuntime {
             return
         }
 
+        // The Android E2EE engine is provided by the Go Mobile AAR. The legacy
+        // Node N-API Signal package is optional and is not bundled on Android.
         try {
-            copyAssetTree(appContext, "node/node_modules", File(runtimeDir, "node_modules"))
+            if (!appContext.assets.list("node/node_modules").isNullOrEmpty()) {
+                copyAssetTree(appContext, "node/node_modules", File(runtimeDir, "node_modules"))
+            }
         } catch (error: Exception) {
-            publish("Signal runtime assets could not be installed: ${error.javaClass.simpleName}", onStatus)
+            publish("Optional Node modules could not be installed: ${error.javaClass.simpleName}", onStatus)
             return
         }
 
@@ -185,7 +189,7 @@ object NodeRuntime {
                                     }
                                     val signal = health.optJSONObject("signal")
                                     val signalAvailable = signal?.optBoolean("available", false) == true
-                                    val signalStatus = if (signalAvailable) "Signal crypto: available" else "Signal crypto: unavailable (${signal?.optString("reason", "native module missing") ?: "diagnostic missing"})"
+                                    val signalStatus = if (signalAvailable) "Node Signal crypto: available" else "Node Signal crypto: disabled (Android E2EE uses the Go bridge)"
                                     val value = "Embedded Node.js $version (mobile $mobile) • SQLite: ${if (sqlite) "available" else "unavailable"} • $signalStatus • FCA bridge connected"
                                     Log.i(TAG, "OMEGA_NODE_RUNTIME_READY $value")
                                     AppDebugLog.record("INFO", "Runtime", "FCA bridge connected; $value")

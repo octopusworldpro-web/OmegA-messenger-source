@@ -68,57 +68,6 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
 
-      - name: Build and package Signal Node addon for Android ARM64
-        shell: bash
-        run: |
-          set -euo pipefail
-          SIGNAL_VERSION="0.70.0"
-          SIGNAL_DIR="$RUNNER_TEMP/libsignal-$SIGNAL_VERSION"
-          git clone --depth 1 --branch "v$SIGNAL_VERSION" https://github.com/signalapp/libsignal.git "$SIGNAL_DIR"
-
-          rustup toolchain install nightly-2025-02-25 --profile minimal
-          rustup target add aarch64-linux-android --toolchain nightly-2025-02-25
-          sudo apt-get update
-          sudo apt-get install -y binutils-aarch64-linux-gnu protobuf-compiler libclang-dev
-
-          NDK="$ANDROID_HOME/ndk/27.3.13750724"
-          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$TOOLCHAIN/aarch64-linux-android24-clang"
-          export ANDROID_NDK_HOME="$NDK"
-          export ANDROID_NDK_ROOT="$NDK"
-          export PATH="$TOOLCHAIN:$PATH"
-          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
-          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang++"
-          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
-          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-
-          cd "$SIGNAL_DIR"
-          python3 node/build_node_bridge.py \
-            --os-name=android \
-            --cargo-target=aarch64-linux-android \
-            --node-arch=arm64 \
-            --out-dir="$RUNNER_TEMP/libsignal-android-prebuild" \
-            --cargo-build-dir="$RUNNER_TEMP/libsignal-android-cargo"
-
-          ADDON="$RUNNER_TEMP/libsignal-android-prebuild/libsignal_client_android_arm64.node"
-          test -s "$ADDON"
-          readelf -h "$ADDON" | grep -q "AArch64"
-
-          SIGNAL_PACKAGE="android/app/src/main/assets/node/node_modules/@signalapp/libsignal-client"
-          mkdir -p "$SIGNAL_PACKAGE"
-          cp -R "$GITHUB_WORKSPACE/node_modules/@signalapp/libsignal-client/." "$SIGNAL_PACKAGE/"
-          rm -rf "$SIGNAL_PACKAGE/prebuilds"
-          mkdir -p "$SIGNAL_PACKAGE/prebuilds/android-arm64"
-          cp "$ADDON" "$SIGNAL_PACKAGE/prebuilds/android-arm64/libsignal_client_android_arm64.node"
-
-          NODE_GYP_BUILD_PACKAGE="android/app/src/main/assets/node/node_modules/node-gyp-build"
-          mkdir -p "$NODE_GYP_BUILD_PACKAGE"
-          cp -R "$GITHUB_WORKSPACE/node_modules/node-gyp-build/." "$NODE_GYP_BUILD_PACKAGE/"
-          test -s "$SIGNAL_PACKAGE/Native.js"
-          test -s "$SIGNAL_PACKAGE/prebuilds/android-arm64/libsignal_client_android_arm64.node"
-          test -s "$NODE_GYP_BUILD_PACKAGE/node-gyp-build.js"
-          echo "Packaged Signal libsignal-client $SIGNAL_VERSION for Android arm64"
       - name: Fetch and verify embedded Node.js 24 Android runtime
         shell: bash
         run: |

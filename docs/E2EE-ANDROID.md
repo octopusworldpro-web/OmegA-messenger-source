@@ -4,7 +4,7 @@ Status: implementation in progress. The Go engine and Labyrinth adapter are bein
 
 ## Intended architecture
 
-- Android uses a Go Mobile AAR around the Messenger E2EE bridge and Meta's mautrix/meta protocol implementation.
+- Android uses a Go Mobile AAR around the Messenger E2EE bridge and Meta's mautrix/meta protocol implementation. The legacy Node N-API Signal addon is intentionally not part of the Android runtime.
 - Messenger encrypted threads are identified by Meta thread types ENCRYPTED_OVER_WA_ONE_TO_ONE (15) and ENCRYPTED_OVER_WA_GROUP (16). They must never silently fall back to plaintext sending.
 - Secure Storage uses Meta's actual Labyrinth/Vesta flow: backup discovery, OPAQUE PIN recovery, virtual-device enrollment, epoch derivation, and paginated message decryption.
 - The PIN is entered only inside OmegA Messenger. It is never stored or logged. The recovery code is used in memory and cleared after enrollment.
