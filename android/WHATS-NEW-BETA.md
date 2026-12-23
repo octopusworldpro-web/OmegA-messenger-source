@@ -8,7 +8,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable tag: [`v0.1.6`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6)
 - Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.6/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.46`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.46)
+- Latest published Beta: [`0.1.7-beta.59`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.59)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
@@ -20,6 +20,10 @@ This file is the running record of user-visible changes made after the latest ve
 - **[FIX] Personal inbox recovery:** Detect groups-only Facebook inbox responses, preserve previously cached one-to-one conversations instead of overwriting them, and log safe direct/group thread counts for diagnosis.
 - **[FIX] Message history compatibility:** Accept supported Facebook GraphQL message-thread response envelopes using either nodes or edges, and report safe response-key diagnostics when Facebook returns an unsupported shape.
 - **[FIX] E2EE readiness:** Wait for the encrypted transport to become connected before reporting success or checking Secure Storage, with a bounded timeout and clear failure reason.
+- **[FIX] Messenger E2EE thread recognition:** Recognize Facebook's native encrypted Tincan thread types (7, 8, 13) as well as encrypted-over-WhatsApp types (15, 16), including encrypted groups (8 and 16).
+- **[FIX] Automatic E2EE connection:** Start the secure transport after every successful login; remove the global E2EE on/off switch and local per-chat "start encryption" control. Encryption is selected from Facebook's actual thread metadata rather than a local preference.
+- **[FIX] Secure Storage PIN reporting:** Distinguish a cryptographically verified PIN from an already-restored device or a pending enrollment, so an unchecked PIN is never reported as accepted. Keep restore state separate for each Facebook account.
+- **[FIX] Encrypted history loading:** Route Messenger-encrypted conversations through Secure Storage history and pagination instead of the legacy plaintext GraphQL history endpoint. Expand Facebook message-history response handling for direct arrays and nested batch envelopes.
 
 - **[FIX] Facebook trusted-device persistence:** On app logout, clear only account authentication cookies while preserving Facebook device-recognition cookies and browser storage, so future sign-ins can reuse the remembered device. Backing out of sign-in no longer clears browser cookies.
 
@@ -37,7 +41,7 @@ This file is the running record of user-visible changes made after the latest ve
 
 <!-- These entries are the user-visible changes queued for the 0.1.7 Beta line. -->
 
-- **[FEATURE] End-to-end encrypted chats:** Enable E2EE for one-to-one conversations, send and receive Messenger encrypted text, recover older encrypted history with the Secure Storage PIN, and keep decrypted E2EE messages out of the general plaintext cache. Encrypted media sending and creation of new encrypted groups remain unavailable.
+- **[FEATURE] End-to-end encrypted chats:** Automatically connect the secure transport after login, recognize Facebook's native encrypted direct and group thread types, send and receive encrypted text, and restore older encrypted history through Messenger Secure Storage. The app does not locally force encryption onto unencrypted chats. Encrypted media sending and creation of new encrypted groups remain unavailable.
 - **[FIX] Error diagnostics:** Preserve exception stack traces for bridge and E2EE failures, and include user-visible error notifications in Debug Logs. Raw E2EE event payloads and decrypted message content are not logged.
 - **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
 
@@ -89,7 +93,7 @@ These changes are already included in the Stable 0.1.5 release notes. They are r
 
 ## Pending changes for the next Stable release
 
-- **[FEATURE] End-to-end encrypted chats:** Enable E2EE for one-to-one conversations, send and receive Messenger encrypted text, recover older encrypted history with the Secure Storage PIN, and keep decrypted E2EE messages out of the general plaintext cache. Encrypted media sending and creation of new encrypted groups remain unavailable.
+- **[FEATURE] End-to-end encrypted chats:** Automatically connect the secure transport after login, recognize Facebook's native encrypted direct and group thread types, send and receive encrypted text, and restore older encrypted history through Messenger Secure Storage. The app does not locally force encryption onto unencrypted chats. Encrypted media sending and creation of new encrypted groups remain unavailable.
 - **[FIX] Incoming reply detection:** Preserve Facebook's nested reply/quote metadata through GraphQL and legacy FCA message formatting so the conversation renderer can identify the original message and show its sender and quoted preview.
 - **[FIX] Chat Head positioning:** Preserve each conversation bubble's screen position across service restarts, correct drag direction and edge snapping, and keep each bubble's avatar tied to its conversation.
 - **[FIX] Independent Chat Head window:** Open the service-owned expanded overlay directly; switch conversations inside that same window, minimize without removing the bubble, or close the selected bubble.
