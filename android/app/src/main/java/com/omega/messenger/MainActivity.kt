@@ -5897,7 +5897,7 @@ open class MainActivity : Activity() {
             isVerticalScrollBarEnabled = true
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
             clipToPadding = false
-            addView(notesPanel, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(notesPanel, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         card.addView(notesScroll, LinearLayout.LayoutParams(-1, dp(176)))
 
