@@ -216,9 +216,10 @@ open class MainActivity : Activity() {
                                 val looksLikeMessage = eventType == "message" || eventType == "event" ||
                                     event.has("messageID") || event.optJSONObject("message") != null
                                 if (currentScreen == "conversation" && eventThread == selectedThreadId && looksLikeMessage) {
-                                    // Render a complete MQTT message immediately. History is
-                                    // reconciled asynchronously after the visible bubble appears.
-                                    if (eventType == "message") applyIncomingMessageEvent(event)
+                                    // FCA may wrap a normal incoming message in a generic
+                                    // "event" envelope. Let the normalizer inspect both shapes;
+                                    // it rejects incomplete/system events without drawing bubbles.
+                                    applyIncomingMessageEvent(event)
                                     activeConversationNeedsRefresh = true
                                 }
                             }
