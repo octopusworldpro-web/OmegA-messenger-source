@@ -146,8 +146,20 @@ func (b *Bridge) IsE2EEConnected() bool {
 	return err == nil && client.IsE2EEConnected()
 }
 
+// Messenger's default end-to-end encrypted conversations use Tincan thread
+// types 7, 8 and 13. WhatsApp-interoperable encrypted conversations use 15
+// and 16. Treating only IsWhatsApp() as encrypted misses normal Messenger E2EE.
 func (b *Bridge) IsE2EEThreadType(threadType int64) bool {
-	return table.ThreadType(threadType).IsWhatsApp()
+	switch threadType {
+	case 7, 8, 13, 15, 16:
+		return true
+	default:
+		return false
+	}
+}
+
+func (b *Bridge) IsGroupThreadType(threadType int64) bool {
+	return threadType == 8 || threadType == 16
 }
 
 func (b *Bridge) ChatJID(threadID int64, isGroup bool) string {
