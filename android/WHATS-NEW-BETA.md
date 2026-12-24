@@ -22,6 +22,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Android event polling build:** Remove a duplicate local event-type declaration that prevented the Beta APK from compiling; preserve existing event and mute-filter behavior.
+
 - **[FIX] Reply metadata resolution:** Handle FCA Delta `messageReply` / `repliedToMessage`, GraphQL quote metadata, nested message IDs, and outgoing E2EE reply previews.
 - **[FIX] E2EE live message retention:** Keep decrypted events for inactive conversations in session memory without writing plaintext E2EE content to the persistent message cache; log transport/decrypt errors without logging message bodies.
 - **[FIX] Muted reply notifications:** Apply conversation mute filtering to `message_reply` events and resolve thread IDs from nested Messenger event metadata in foreground and background paths.
