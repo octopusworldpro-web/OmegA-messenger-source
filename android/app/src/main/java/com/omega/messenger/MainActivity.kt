@@ -3887,12 +3887,16 @@ open class MainActivity : Activity() {
                     }
                     encryptedMediaBytes?.fill(0)
                     encryptedMediaBytes = null
+                    val hasSeparateEncryptedCaption = encryptedMediaType.isNotBlank() &&
+                        encryptedMediaType !in setOf("image", "video") && body.isNotBlank()
                     val localMessage = JSONObject()
                         .put("messageID", sent.optString("messageId"))
                         .put("threadID", threadId)
                         .put("senderID", sessionUserId)
                         .put("senderName", "You")
-                        .put("body", body)
+                        // Audio/document captions are sent as their own encrypted text
+                        // message, so never render the caption inside the media bubble.
+                        .put("body", if (hasSeparateEncryptedCaption) "" else body)
                         .put("timestamp", sent.optLong("timestampMs", System.currentTimeMillis()))
                         .put("type", "message")
                         .put("isE2EE", true)
@@ -3915,7 +3919,27 @@ open class MainActivity : Activity() {
                         JSONObject().put("type", encryptedMediaType).put("fileName", encryptedMediaName)
                             .put("mimeType", encryptedMediaMime)
                     ))
-                    handler.post { applyIncomingMessageEvent(localMessage) }
+                    handler.post {
+                        applyIncomingMessageEvent(localMessage)
+                        if (hasSeparateEncryptedCaption) {
+                            val captionMessageId = sent.optString("captionMessageId")
+                            if (captionMessageId.isNotBlank()) {
+                                val captionMessage = JSONObject()
+                                    .put("messageID", captionMessageId)
+                                    .put("threadID", threadId)
+                                    .put("senderID", sessionUserId)
+                                    .put("senderName", "You")
+                                    .put("body", body)
+                                    .put("timestamp", sent.optLong("captionTimestampMs", System.currentTimeMillis()))
+                                    .put("type", "message")
+                                    .put("isE2EE", true)
+                                localMessage.optJSONObject("replyTo")?.let {
+                                    captionMessage.put("replyTo", JSONObject(it.toString()))
+                                }
+                                applyIncomingMessageEvent(captionMessage)
+                            }
+                        }
+                    }
                 } else {
                     FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
                         if (attachmentUri != null && attachmentTotalBytes > 0L && totalBytes > 0L) {
@@ -6426,13 +6450,24 @@ open class MainActivity : Activity() {
         }
         val mediaResult = JSONObject(result ?: throw IOException("Encrypted media send returned no result"))
         if (caption.isNotBlank() && mediaType !in setOf("image", "video")) {
-            // The current encrypted audio/document wire format has no inline caption
-            // field. Preserve the user's text as a separate encrypted message.
-            AppDebugLog.record("INFO", "E2EE_MEDIA", "Sending media caption as a separate encrypted text message: type=$mediaType")
+            // Messenger's encrypted audio/document format has no inline caption field.
+            // Send the caption as a second E2EE text message to the exact same chat.
+            AppDebugLog.record("INFO", "E2EE_MEDIA",
+                "Sending separate encrypted caption: type=$mediaType, group=$isGroup")
             try {
-                sendEncryptedTextBlocking(threadId, isGroup, caption, replyToId, replyToSenderJid)
+                val captionResult = sendEncryptedTextBlocking(threadId, isGroup, caption, replyToId, replyToSenderJid)
+                val captionMessageId = captionResult.optString("messageId")
+                if (captionMessageId.isBlank()) {
+                    throw IOException("Encrypted caption send returned no message ID")
+                }
+                mediaResult.put("captionMessageId", captionMessageId)
+                    .put("captionTimestampMs", captionResult.optLong("timestampMs", System.currentTimeMillis()))
+                AppDebugLog.record("INFO", "E2EE_MEDIA",
+                    "Separate encrypted caption sent: type=$mediaType, group=$isGroup, messageId=$captionMessageId, delivery=${captionResult.optString("deliveryStatus", "unknown")}")
             } catch (error: Exception) {
-                throw IOException("Media was sent, but its caption could not be sent: ${safeMessage(error).take(140)}", error)
+                AppDebugLog.record("ERROR", "E2EE_MEDIA",
+                    "Separate encrypted caption failed: type=$mediaType, group=$isGroup, error=${safeMessage(error).take(160)}")
+                throw IOException("Media was sent, but its encrypted caption could not be sent: ${safeMessage(error).take(140)}", error)
             }
         }
         AppDebugLog.record("INFO", "E2EE_MEDIA", "Encrypted media send completed: type=$mediaType")
