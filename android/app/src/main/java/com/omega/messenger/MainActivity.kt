@@ -2441,7 +2441,7 @@ open class MainActivity : Activity() {
             }
             E2EEBridgeManager.fetchHistory(
                 sessionUserId, threadId,
-                E2EEBridgeManager.isGroupThreadType(activeThreadType) || activeThread?.optBoolean("isGroup", false) == true,
+                isE2EEGroupThread(threadId, activeThread, activeThreadType),
                 before, 50
             ) { raw, error ->
                 handler.post {
@@ -6515,7 +6515,7 @@ open class MainActivity : Activity() {
         val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
         val encrypted = isE2EEThread(threadId, thread, threadType)
         if (!encrypted) return
-        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, E2EEBridgeManager.isGroupThreadType(threadType) || thread.optBoolean("isGroup", false), 0L, 50) { raw, error ->
+        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, isE2EEGroupThread(threadId, thread, threadType), 0L, 50) { raw, error ->
             handler.post {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
