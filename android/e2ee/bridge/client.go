@@ -513,10 +513,10 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 		c.mu.Lock()
 		name := strings.TrimSpace(row.Name)
 		if name == "" { name = c.contactCache[row.ContactID] }
-		if name != "" {
-			if c.participantCache[row.ThreadKey] == nil { c.participantCache[row.ThreadKey] = make(map[int64]string) }
-			c.participantCache[row.ThreadKey][row.ContactID] = name
-		}
+		if c.participantCache[row.ThreadKey] == nil { c.participantCache[row.ThreadKey] = make(map[int64]string) }
+		// Keep the participant ID even when the name is not available yet; a
+		// later contact row can then fill this participant before/after thread creation.
+		c.participantCache[row.ThreadKey][row.ContactID] = name
 		var thread *Thread
 		if preferredID := c.preferredThreadIDs[row.ThreadKey]; preferredID > 0 {
 			thread = c.threadCache[preferredID]
