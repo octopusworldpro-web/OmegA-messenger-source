@@ -1865,10 +1865,14 @@ open class MainActivity : Activity() {
                 val resolvedDisplayName = sourceDisplayName.ifBlank { participantDisplayName }
                 if (resolvedDisplayName.isNotBlank() && isFallbackName) existing.put("name", resolvedDisplayName)
                 val existingParticipants = existing.optJSONArray("participants") ?: JSONArray()
+                val hasFakeParticipant = existingParticipants.length() == 1 &&
+                    participantId(existingParticipants.optJSONObject(0) ?: JSONObject()) == id
                 if (sourceParticipants.length() > 0) {
+                    // Drop only the synthetic thread-as-user row; preserve every real participant.
+                    val participantBase = if (hasFakeParticipant) JSONArray() else existingParticipants
                     // Merge by participant ID instead of replacing/ignoring one source.
                     // FCA rows often have avatar URLs while E2EE rows carry the resolved name.
-                    val mergedParticipants = mergeParticipantRecords(existingParticipants, sourceParticipants)
+                    val mergedParticipants = mergeParticipantRecords(participantBase, sourceParticipants)
                     existing.put("participants", mergedParticipants)
                     val participantIDs = JSONArray()
                     for (participantIndex in 0 until mergedParticipants.length()) {
@@ -5569,7 +5573,8 @@ open class MainActivity : Activity() {
     private fun isEncryptedPlaceholderName(value: String): Boolean {
         val name = value.trim()
         return name.equals("Encrypted", true) || name.startsWith("Encrypted chat ·", true) ||
-            name.startsWith("Encrypted group ·", true) || name.equals("Messenger conversation", true)
+            name.startsWith("Encrypted group ·", true) || name.equals("Messenger conversation", true) ||
+            name.equals("Conversation Messenger", true)
     }
 
     private fun participantTitle(participants: JSONArray): String {
