@@ -293,6 +293,49 @@ async function handle(method, payload) {
       return { folder, threads: safeValue([...rowsById.values()]), pages };
     }
 
+    case 'userInfo': {
+      const api = requireContext().api;
+      if (typeof api.getUserInfo !== 'function') return { users: {} };
+      const ids = [...new Set((Array.isArray(payload.userIds) ? payload.userIds : [])
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^\\d{1,30}$/.test(id)))].slice(0, 200);
+      if (!ids.length) return { users: {} };
+      const now = Date.now();
+      const missing = ids.filter((id) => {
+        const cached = senderProfileCache.get(id);
+        if (cached && cached.expiresAt > now) return false;
+        if (cached) senderProfileCache.delete(id);
+        return true;
+      });
+      if (missing.length) {
+        try {
+          const fetched = await api.getUserInfo(missing);
+          for (const id of missing) {
+            const user = fetched && fetched[id];
+            if (!user) continue;
+            senderProfileCache.set(id, {
+              name: user.name || user.fullName || user.firstName || '',
+              photo: user.thumbSrc || user.profileUrl || user.profilePicture || '',
+              expiresAt: now + SENDER_PROFILE_TTL_MS
+            });
+          }
+        } catch {
+          // Profile metadata is optional; never make encrypted inbox loading depend on it.
+        }
+      }
+      const users = {};
+      for (const id of ids) {
+        const cached = senderProfileCache.get(id);
+        if (!cached || cached.expiresAt <= Date.now()) continue;
+        users[id] = {
+          name: cached.name || '',
+          thumbSrc: cached.photo || '',
+          profileUrl: cached.photo || ''
+        };
+      }
+      return { users: safeValue(users) };
+    }
+
     case 'searchThreads': {
       const api = requireContext().api;
       const query = String(payload.query || '').trim();
