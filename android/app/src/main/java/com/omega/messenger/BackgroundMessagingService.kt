@@ -256,7 +256,6 @@ class BackgroundMessagingService : Service() {
             nested?.optString("threadId").orEmpty(),
             logData?.optString("threadID").orEmpty(),
             logData?.optString("threadId").orEmpty(),
-            logData?.optString("threadKey").orEmpty(),
             threadKey?.optString("threadFbId").orEmpty(),
             threadKey?.optString("otherUserFbId").orEmpty(),
             item.optString("threadID"),
