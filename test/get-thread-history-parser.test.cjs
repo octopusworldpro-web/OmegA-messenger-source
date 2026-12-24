@@ -38,6 +38,7 @@ assertFormatted(thread({ data: [message] }), "data array");
 assertFormatted(thread({ edges: { nodes: [message] } }), "nested edges/nodes");
 assertFormatted({ data: { o0: { data: thread({ nodes: [message] }) } } }, "nested batch data envelope");
 assertFormatted({ o0: { data: thread({ nodes: [message] }) } }, "Facebook GraphQL batch o0.data.message_thread envelope");
+assertFormatted({ o0: JSON.stringify({ data: thread({ nodes: [message] }) }) }, "serialized Facebook GraphQL batch o0 envelope");
 assertFormatted(
   { data: { o0: { payload: { result: { data: { message_thread: thread({ nodes: [message] }).message_thread } } } } } },
   "deeply nested Facebook response envelope"
