@@ -2852,6 +2852,19 @@ open class MainActivity : Activity() {
                 private var swipeDistance = 0f
                 private val replyThreshold get() = dp(72)
 
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val maximumBubbleWidth = (resources.displayMetrics.widthPixels * 0.76f).toInt()
+                    val parentWidth = when (MeasureSpec.getMode(widthMeasureSpec)) {
+                        MeasureSpec.UNSPECIFIED -> maximumBubbleWidth
+                        else -> MeasureSpec.getSize(widthMeasureSpec)
+                    }
+                    val boundedWidth = minOf(maximumBubbleWidth, parentWidth).coerceAtLeast(1)
+                    super.onMeasure(
+                        MeasureSpec.makeMeasureSpec(boundedWidth, MeasureSpec.AT_MOST),
+                        heightMeasureSpec
+                    )
+                }
+
                 override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
                     when (event.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN -> {
@@ -2948,8 +2961,8 @@ open class MainActivity : Activity() {
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
-                quote.addView(quoteText, LinearLayout.LayoutParams(0, -2, 1f))
-                bubble.addView(quote, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(6)) })
+                quote.addView(quoteText, LinearLayout.LayoutParams(-2, -2))
+                bubble.addView(quote, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, 0, 0, dp(6)) })
             }
             if (text.isNotBlank()) bubble.addView(messageBodyView(text, message.opt("mentions"), mine, singleEmoji))
             if (viewOnceMessage && attachments.length() == 0) {
@@ -3085,7 +3098,7 @@ open class MainActivity : Activity() {
                 }
             }
             attachMessageLongPress(bubble)
-            row.addView(bubble, LinearLayout.LayoutParams(if (singleEmoji) -2 else (resources.displayMetrics.widthPixels * 0.76f).toInt(), -2))
+            row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
             container.addView(row)
         }
         messageScroll?.post {
