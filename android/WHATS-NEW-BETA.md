@@ -1,3 +1,4 @@
+- **[FIX] Conversation history compatibility:** Retry a failed Facebook thread-history GraphQL response once with the alternate Messenger history document before reporting the conversation as unavailable. Existing parser and session handling remain intact.
 - **[FIX] FCA history error diagnostics:** Preserve structured Facebook/FCA error codes and messages in Android bridge logs instead of collapsing object errors to `[object Object]`.
 # OmegA Messenger — Cumulative Beta What's New
 
