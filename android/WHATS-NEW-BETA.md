@@ -23,6 +23,8 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 - **[FIX] Native E2EE inbox discovery:** Wait for Messenger's initial local-sync inbox range, fetch older inbox pages, cache encrypted direct/group thread metadata, and create/update thread-cache entries from live encrypted messages. Add thread-type and pagination diagnostics without touching saved E2EE keys or history.
+- **[FIX] E2EE participant identity:** resolve encrypted direct-chat names from Messenger contact-participant sync rows instead of displaying a fabricated thread-ID label.
+- **[FIX] Hybrid E2EE archive history:** retain both Messenger ThreadJID and server ThreadKey and send the distinct identifiers in Secure Storage range-restore requests.
 ## Included in Stable 0.1.6
 
 ### Changes delivered during Beta 0.1.6 development

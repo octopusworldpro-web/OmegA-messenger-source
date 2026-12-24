@@ -74,6 +74,7 @@ type Client struct {
 	cancel               context.CancelFunc
 	mu                   sync.RWMutex
 	threadCache          map[int64]*Thread
+	contactCache         map[int64]string
 	recentUnreactions    map[string]int64 // key: messageId+actorId, value: timestamp
 	recentUnreactionsMu  sync.RWMutex
 	recentMessages       map[string]recentMessageEvent
@@ -217,6 +218,7 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 		ctx:                ctx,
 		cancel:             cancel,
 		threadCache:        make(map[int64]*Thread),
+		contactCache:       make(map[int64]string),
 		recentUnreactions:  make(map[string]int64),
 		recentMessages:     make(map[string]recentMessageEvent),
 		recentE2EEMessages: make(map[string]int64),
@@ -384,79 +386,94 @@ func (c *Client) cacheThreadRows(rows []*table.LSDeleteThenInsertThread) int {
 // The E2EE sync group can publish verified, updated, and hybrid thread rows in
 // addition to LSDeleteThenInsertThread.
 func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
-	if tbl == nil {
-		return 0
-	}
+	if tbl == nil { return 0 }
 	cached := c.cacheThreadRows(tbl.LSDeleteThenInsertThread)
-	for _, row := range tbl.LSUpdateOrInsertThread {
-		if row == nil || row.ThreadKey <= 0 {
-			continue
+
+	// Messenger contact-participant rows contain the real names for hybrid E2EE DMs.
+	c.mu.Lock()
+	if c.contactCache == nil { c.contactCache = make(map[int64]string) }
+	for _, row := range tbl.LSDeleteThenInsertContact {
+		if row != nil && row.Id > 0 && strings.TrimSpace(row.Name) != "" {
+			c.contactCache[row.Id] = strings.TrimSpace(row.Name)
 		}
-		c.cacheThread(&Thread{
-			ID:                      row.ThreadKey,
-			Type:                    int(row.ThreadType),
-			Name:                    row.ThreadName,
-			LastActivityTimestampMs: row.LastActivityTimestampMs,
-			Snippet:                 row.Snippet,
-		})
+	}
+	for _, row := range tbl.LSVerifyContactRowExists {
+		if row != nil && row.ContactId > 0 && strings.TrimSpace(row.Name) != "" {
+			c.contactCache[row.ContactId] = strings.TrimSpace(row.Name)
+		}
+	}
+	c.mu.Unlock()
+
+	for _, row := range tbl.LSUpdateOrInsertThread {
+		if row == nil || row.ThreadKey <= 0 { continue }
+		c.cacheThread(&Thread{ID: row.ThreadKey, ServerThreadKey: row.ThreadKey, Type: int(row.ThreadType), Name: row.ThreadName, LastActivityTimestampMs: row.LastActivityTimestampMs, Snippet: row.Snippet})
 		cached++
 	}
 	for _, row := range tbl.LSVerifyThreadExists {
-		if row == nil || row.ThreadKey <= 0 {
-			continue
-		}
-		c.cacheThread(&Thread{ID: row.ThreadKey, Type: int(row.ThreadType)})
+		if row == nil || row.ThreadKey <= 0 { continue }
+		c.cacheThread(&Thread{ID: row.ThreadKey, ServerThreadKey: row.ThreadKey, Type: int(row.ThreadType)})
 		cached++
 	}
 	for _, row := range tbl.LSUpsertFolder {
-		if row == nil || row.ThreadKey <= 0 {
-			continue
-		}
-		c.cacheThread(&Thread{
-			ID:                      row.ThreadKey,
-			Name:                    row.ThreadName,
-			LastActivityTimestampMs: row.LastActivityTimestampMS,
-		})
+		if row == nil || row.ThreadKey <= 0 { continue }
+		c.cacheThread(&Thread{ID: row.ThreadKey, ServerThreadKey: row.ThreadKey, Name: row.ThreadName, LastActivityTimestampMs: row.LastActivityTimestampMS})
 		cached++
 	}
 	for _, row := range tbl.LSApplyNewGroupThread {
-		if row == nil || row.ThreadKey <= 0 {
-			continue
-		}
-		c.cacheThread(&Thread{
-			ID:                      row.ThreadKey,
-			Type:                    int(row.ThreadType),
-			LastActivityTimestampMs: row.LastActivityTimestampMs,
-		})
+		if row == nil || row.ThreadKey <= 0 { continue }
+		c.cacheThread(&Thread{ID: row.ThreadKey, ServerThreadKey: row.ThreadKey, Type: int(row.ThreadType), LastActivityTimestampMs: row.LastActivityTimestampMs})
 		cached++
 	}
 	for _, row := range tbl.LSVerifyHybridThreadExists {
-		if row == nil || row.ThreadJID <= 0 || !isE2EEThreadType(int(row.ThreadType)) {
-			continue
+		if row == nil || row.ThreadJID <= 0 || row.ThreadKey <= 0 || !isE2EEThreadType(int(row.ThreadType)) { continue }
+		c.cacheThread(&Thread{ID: row.ThreadJID, ServerThreadKey: row.ThreadKey, Type: int(row.ThreadType), LastActivityTimestampMs: row.LastActivityTimestampMS})
+		if row.ThreadJID != row.ThreadKey {
+			c.mu.Lock(); delete(c.threadCache, row.ThreadKey); c.mu.Unlock()
 		}
-		c.cacheThread(&Thread{
-			ID:                      row.ThreadJID,
-			Type:                    int(row.ThreadType),
-			LastActivityTimestampMs: row.LastActivityTimestampMS,
-		})
 		cached++
 	}
 	for _, row := range tbl.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID {
-		if row == nil || row.ThreadJID <= 0 || row.ThreadKey <= 0 {
-			continue
-		}
+		if row == nil || row.ThreadJID <= 0 || row.ThreadKey <= 0 { continue }
 		var mapped *Thread
 		c.mu.RLock()
 		if existing := c.threadCache[row.ThreadKey]; existing != nil {
-			copyOfThread := *existing
-			mapped = &copyOfThread
+			copyOfThread := *existing; mapped = &copyOfThread
+		} else if existing := c.threadCache[row.ThreadJID]; existing != nil {
+			copyOfThread := *existing; mapped = &copyOfThread
 		}
 		c.mu.RUnlock()
 		if mapped != nil && isE2EEThreadType(mapped.Type) {
 			mapped.ID = row.ThreadJID
+			mapped.ServerThreadKey = row.ThreadKey
 			c.cacheThread(mapped)
+			if row.ThreadJID != row.ThreadKey {
+				c.mu.Lock(); delete(c.threadCache, row.ThreadKey); c.mu.Unlock()
+			}
 			cached++
 		}
+	}
+	for _, row := range tbl.LSVerifyContactParticipantExist {
+		if row == nil || row.ThreadKey <= 0 || row.ContactID <= 0 || row.ContactID == c.FBID { continue }
+		c.mu.Lock()
+		name := strings.TrimSpace(row.Name)
+		if name == "" { name = c.contactCache[row.ContactID] }
+		var thread *Thread
+		if candidate := c.threadCache[row.ThreadKey]; candidate != nil {
+			thread = candidate
+		} else {
+			for _, candidate := range c.threadCache {
+				if candidate != nil && candidate.ServerThreadKey == row.ThreadKey { thread = candidate; break }
+			}
+		}
+		if thread != nil {
+			found := false
+			for _, participant := range thread.Participants {
+				if participant.UserID == row.ContactID { found = true; break }
+			}
+			if !found { thread.Participants = append(thread.Participants, ThreadParticipant{UserID: row.ContactID, Name: name}) }
+			if thread.Name == "" && name != "" && !isGroupThreadType(thread.Type) { thread.Name = name }
+		}
+		c.mu.Unlock()
 	}
 	return cached
 }
@@ -1603,6 +1620,7 @@ func (c *Client) RegisterPushNotifications(ctx context.Context, opts *RegisterPu
 func convertThread(t *table.LSDeleteThenInsertThread) *Thread {
 	return &Thread{
 		ID:                      t.ThreadKey,
+		ServerThreadKey:         t.ThreadKey,
 		Type:                    int(t.ThreadType),
 		Name:                    t.ThreadName,
 		LastActivityTimestampMs: t.LastActivityTimestampMs,

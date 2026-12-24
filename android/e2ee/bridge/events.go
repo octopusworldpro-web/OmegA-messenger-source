@@ -80,12 +80,19 @@ type InitialData struct {
 }
 
 // Thread represents a conversation thread
+type ThreadParticipant struct {
+	UserID int64  `json:"userID"`
+	Name   string `json:"name"`
+}
+
 type Thread struct {
-	ID                      int64  `json:"id"`
-	Type                    int    `json:"type"`
-	Name                    string `json:"name"`
-	LastActivityTimestampMs int64  `json:"lastActivityTimestampMs"`
-	Snippet                 string `json:"snippet"`
+	ID                      int64               `json:"id"`
+	ServerThreadKey         int64               `json:"serverThreadKey"`
+	Type                    int                 `json:"type"`
+	Name                    string              `json:"name"`
+	Participants            []ThreadParticipant `json:"participants,omitempty"`
+	LastActivityTimestampMs int64               `json:"lastActivityTimestampMs"`
+	Snippet                 string              `json:"snippet"`
 }
 
 // Attachment represents a media attachment
@@ -824,6 +831,9 @@ func (c *Client) cacheThread(thread *Thread) {
 	if thread == nil || thread.ID == 0 {
 		return
 	}
+	if thread.ServerThreadKey <= 0 {
+		thread.ServerThreadKey = thread.ID
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.threadCache == nil {
@@ -834,6 +844,12 @@ func (c *Client) cacheThread(thread *Thread) {
 		// later sync row arrives. Do not downgrade that classification.
 		if isE2EEThreadType(existing.Type) && !isE2EEThreadType(thread.Type) {
 			thread.Type = existing.Type
+		}
+		if thread.ServerThreadKey <= 0 {
+			thread.ServerThreadKey = existing.ServerThreadKey
+		}
+		if len(thread.Participants) == 0 && len(existing.Participants) > 0 {
+			thread.Participants = append([]ThreadParticipant(nil), existing.Participants...)
 		}
 		if thread.Name == "" {
 			thread.Name = existing.Name
@@ -866,7 +882,7 @@ func (c *Client) cacheE2EEThreadFromJID(chat waTypes.JID, timestampMs int64) {
 	}
 	thread := c.threadCache[threadID]
 	if thread == nil {
-		thread = &Thread{ID: threadID, Type: threadType}
+		thread = &Thread{ID: threadID, ServerThreadKey: threadID, Type: threadType}
 		c.threadCache[threadID] = thread
 	} else if !isE2EEThreadType(thread.Type) {
 		thread.Type = threadType
@@ -910,6 +926,7 @@ func (c *Client) GetThreads() []*Thread {
 			continue
 		}
 		copyOfThread := *thread
+		copyOfThread.Participants = append([]ThreadParticipant(nil), thread.Participants...)
 		threads = append(threads, &copyOfThread)
 	}
 	return threads

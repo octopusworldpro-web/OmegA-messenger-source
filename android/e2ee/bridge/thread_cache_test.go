@@ -1,8 +1,10 @@
 package bridge
 
 import (
+	"encoding/json"
 	"testing"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
@@ -68,5 +70,43 @@ func TestCacheE2EEThreadFromJIDPreservesKnownEncryptedSubtype(t *testing.T) {
 	threads := client.GetThreads()
 	if len(threads) != 1 || threads[0].LastActivityTimestampMs != 300 {
 		t.Fatalf("live E2EE event did not update existing thread activity: %+v", threads)
+	}
+}
+
+
+func TestCacheThreadTablePreservesHybridServerKeyAndParticipantName(t *testing.T) {
+	client := &Client{FBID: 999, threadCache: make(map[int64]*Thread), contactCache: make(map[int64]string)}
+	tbl := &table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{{ThreadKey: 1001, ThreadType: table.ThreadType(15)}},
+		LSUpdateThreadAuthorityAndMappingWithOTIDFromJID: []*table.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID{{ThreadJID: 2002, ThreadKey: 1001}},
+		LSVerifyContactParticipantExist: []*table.LSVerifyContactParticipantExist{{ContactID: 3003, ThreadKey: 1001, Name: "Alice Example"}},
+	}
+	client.cacheThreadTable(tbl)
+	threads := client.GetThreads()
+	if len(threads) != 1 { t.Fatalf("hybrid thread cache has %d rows, want 1: %+v", len(threads), threads) }
+	thread := threads[0]
+	if thread.ID != 2002 || thread.ServerThreadKey != 1001 {
+		t.Fatalf("hybrid IDs = jid:%d server:%d, want jid:2002 server:1001", thread.ID, thread.ServerThreadKey)
+	}
+	if thread.Name != "Alice Example" { t.Fatalf("thread name = %q, want participant name", thread.Name) }
+	if len(thread.Participants) != 1 || thread.Participants[0].UserID != 3003 || thread.Participants[0].Name != "Alice Example" {
+		t.Fatalf("participant metadata not cached: %+v", thread.Participants)
+	}
+}
+
+func TestBuildArchiveRangePayloadSeparatesHybridThreadIdentifiers(t *testing.T) {
+	device := &securehistory.Device{
+		ID: "device-id", BackupID: "backup-id", MailboxRootKey: []byte("mailbox-root-key"),
+		OCMFClientState: []byte("ocmf-state"), Epochs: map[string]securehistory.Epoch{"epoch-1": {ID: "epoch-1"}},
+	}
+	raw, err := buildArchiveRangePayload(device, "2002", "1001", true, 0, 50)
+	if err != nil { t.Fatalf("buildArchiveRangePayload returned error: %v", err) }
+	var payload struct {
+		RestoreContext struct { ActThreadID string `json:"act_thread_id"` } `json:"restore_context"`
+		Success struct { ServerThreadKey int64 `json:"server_thread_key"` } `json:"success"`
+	}
+	if err = json.Unmarshal(raw, &payload); err != nil { t.Fatalf("unmarshal archive payload: %v", err) }
+	if payload.RestoreContext.ActThreadID != "2002" || payload.Success.ServerThreadKey != 1001 {
+		t.Fatalf("archive IDs = act:%q server:%d, want act:2002 server:1001", payload.RestoreContext.ActThreadID, payload.Success.ServerThreadKey)
 	}
 }

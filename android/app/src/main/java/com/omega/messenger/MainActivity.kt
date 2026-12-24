@@ -1842,13 +1842,17 @@ open class MainActivity : Activity() {
             val isGroup = E2EEBridgeManager.isGroupThreadType(type)
             val sourceName = source.optString("name").trim()
             val sourceSnippet = source.optString("snippet").trim()
+            val serverThreadKey = source.optString("serverThreadKey").trim().ifBlank { id }
+            val sourceParticipants = try { JSONArray(source.optJSONArray("participants")?.toString() ?: "[]") } catch (_: Exception) { JSONArray() }
             val timestamp = source.optLong("lastActivityTimestampMs", 0L)
             val existing = byId[id]
             if (existing != null) {
                 existing.put("isE2EE", true)
                 existing.put("threadType", type)
+                existing.put("serverThreadKey", serverThreadKey)
                 existing.put("isGroup", isGroup)
                 if (existing.optString("name").isBlank() && sourceName.isNotBlank()) existing.put("name", sourceName)
+                if ((existing.optJSONArray("participants")?.length() ?: 0) == 0 && sourceParticipants.length() > 0) existing.put("participants", sourceParticipants)
                 if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
                 if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
                 continue
@@ -1856,10 +1860,16 @@ open class MainActivity : Activity() {
             val displayName = sourceName.ifBlank {
                 if (isGroup) "Encrypted group · ${id.takeLast(4)}" else "Encrypted chat · ${id.takeLast(4)}"
             }
-            val participants = JSONArray()
-            if (!isGroup) participants.put(JSONObject().put("userID", id).put("name", displayName))
+            val participants = sourceParticipants
+            val participantIDs = JSONArray()
+            for (participantIndex in 0 until participants.length()) {
+                val participant = participants.optJSONObject(participantIndex) ?: continue
+                val participantID = participant.optString("userID").ifBlank { participant.optString("contactID") }
+                if (participantID.isNotBlank() && participantID != "null") participantIDs.put(participantID)
+            }
             val row = JSONObject()
                 .put("threadID", id)
+                .put("serverThreadKey", serverThreadKey)
                 .put("name", displayName)
                 .put("isGroup", isGroup)
                 .put("threadType", type)
@@ -1868,7 +1878,7 @@ open class MainActivity : Activity() {
                 .put("lastMessageTimestamp", timestamp)
                 .put("snippet", sourceSnippet.ifBlank { "End-to-end encrypted conversation" })
                 .put("participants", participants)
-                .put("participantIDs", JSONArray())
+                .put("participantIDs", participantIDs)
                 .put("unreadCount", 0)
                 .put("folder", "INBOX")
             byId[id] = row
@@ -2510,8 +2520,9 @@ open class MainActivity : Activity() {
                 onComplete?.invoke()
                 return
             }
+            val serverThreadKey = activeThread?.optString("serverThreadKey")?.takeIf { it.isNotBlank() && it != "null" } ?: threadId
             E2EEBridgeManager.fetchHistory(
-                sessionUserId, threadId,
+                sessionUserId, threadId, serverThreadKey,
                 isE2EEGroupThread(threadId, activeThread, activeThreadType),
                 before, 50
             ) { raw, error ->
@@ -6633,7 +6644,8 @@ open class MainActivity : Activity() {
             "Encrypted history routing: threadType=" + effectiveType + " encrypted=" + encrypted +
                 " group=" + groupHistory + " restored=" + historyRestored + " connected=true")
         if (!encrypted) return
-        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, groupHistory, 0L, 50) { raw, error ->
+        val serverThreadKey = thread.optString("serverThreadKey").takeIf { it.isNotBlank() && it != "null" } ?: threadId
+        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, serverThreadKey, groupHistory, 0L, 50) { raw, error ->
             handler.post {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {

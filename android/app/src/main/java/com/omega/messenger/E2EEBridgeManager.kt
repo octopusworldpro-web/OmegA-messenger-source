@@ -210,6 +210,7 @@ object E2EEBridgeManager {
     fun fetchHistory(
         userId: String,
         threadId: String,
+        serverThreadKey: String,
         isGroup: Boolean,
         beforeTimestamp: Long,
         count: Int,
@@ -218,7 +219,7 @@ object E2EEBridgeManager {
         controlExecutor.execute {
             try {
                 val current = currentBridge(userId)
-                val result = current.fetchHistory(threadId, isGroup, beforeTimestamp, count.toLong())
+                val result = current.fetchHistory(threadId, serverThreadKey, isGroup, beforeTimestamp, count.toLong())
                 persistStateForCurrent(current, userId)
                 callback(result, null)
             } catch (error: Exception) {
