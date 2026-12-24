@@ -6532,7 +6532,8 @@ open class MainActivity : Activity() {
         if (raw.isNullOrBlank()) return
         try {
             val envelope = JSONObject(raw)
-            when (envelope.optString("type")) {
+            val type = envelope.optString("type")
+            when (type) {
                 "e2eeMessage" -> {
                     val data = envelope.optJSONObject("data") ?: run {
                         AppDebugLog.record("WARN", "E2EE", "Decrypted message event had no data object")
