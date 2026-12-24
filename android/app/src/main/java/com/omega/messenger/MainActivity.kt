@@ -228,7 +228,7 @@ open class MainActivity : Activity() {
                                     }
                                     continue
                                 }
-                                val eventType = event.optString("type").lowercase()
+                                val eventTypeLower = event.optString("type").lowercase()
                                 if (currentScreen == "conversation" && eventThread == selectedThreadId && isReactionEvent(event)) {
                                     applyReactionEvent(event)
                                     // Coalesce canonical reconciliation with any message events
@@ -236,7 +236,7 @@ open class MainActivity : Activity() {
                                     activeConversationNeedsRefresh = true
                                     continue
                                 }
-                                val looksLikeMessage = eventType == "message" || eventType == "event" ||
+                                val looksLikeMessage = eventTypeLower == "message" || eventTypeLower == "event" ||
                                     event.has("messageID") || event.optJSONObject("message") != null
                                 if (currentScreen == "conversation" && eventThread == selectedThreadId && looksLikeMessage) {
                                     // FCA may wrap a normal incoming message in a generic
