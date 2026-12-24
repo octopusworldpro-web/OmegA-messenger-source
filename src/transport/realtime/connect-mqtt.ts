@@ -320,9 +320,23 @@ function createListenMqtt(deps: Loose) {
           globalCallback(null, typ);
         } else if (topic === "/orca_presence") {
           if (ctx.globalOptions.updatePresence) {
-            for (const data of (jsonMessage.list || [])) {
-              const presence = { type: "presence", userID: String(data.u), timestamp: data.l * 1000, statuses: data.p };
-              globalCallback(null, presence);
+            const rawList = jsonMessage.list;
+            const presenceRows = Array.isArray(rawList)
+              ? rawList
+              : rawList && typeof rawList === "object"
+                ? Object.entries(rawList).map(([userID, value]) =>
+                    value && typeof value === "object" ? { u: userID, ...value } : { u: userID, p: value })
+                : [];
+            for (const data of presenceRows) {
+              if (!data || typeof data !== "object") continue;
+              const userID = data.u ?? data.userID ?? data.userId ?? data.user_id ?? data.uid;
+              if (userID == null || String(userID).trim() === "") continue;
+              const rawTimestamp = Number(data.l ?? data.last_active ?? data.timestamp ?? 0);
+              const timestamp = Number.isFinite(rawTimestamp) && rawTimestamp > 0
+                ? (rawTimestamp < 1_000_000_000_000 ? rawTimestamp * 1000 : rawTimestamp)
+                : 0;
+              const statuses = data.p ?? data.statuses ?? data.status ?? data.state ?? data.online ?? null;
+              globalCallback(null, { type: "presence", userID: String(userID), timestamp, statuses });
             }
           }
         } else if (topic === "/ls_resp") {
