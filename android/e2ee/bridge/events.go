@@ -845,6 +845,22 @@ func (c *Client) GetThreadType(threadID int64) int64 {
 	return int64(thread.Type)
 }
 
+// GetThreads returns a stable snapshot of Messenger threads discovered by
+// authenticated local sync. Copy values so callers never retain cache pointers.
+func (c *Client) GetThreads() []*Thread {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	threads := make([]*Thread, 0, len(c.threadCache))
+	for _, thread := range c.threadCache {
+		if thread == nil {
+			continue
+		}
+		copyOfThread := *thread
+		threads = append(threads, &copyOfThread)
+	}
+	return threads
+}
+
 // convertBlobAttachment converts a blob attachment to our format
 func (c *Client) convertBlobAttachment(blob *table.LSInsertBlobAttachment) *Attachment {
 	att := &Attachment{
