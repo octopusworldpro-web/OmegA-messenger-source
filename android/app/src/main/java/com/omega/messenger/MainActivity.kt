@@ -194,15 +194,23 @@ open class MainActivity : Activity() {
                                 }
                                 val nestedMessage = event.optJSONObject("message")
                                 val logData = event.optJSONObject("logMessageData")
+                                val threadKey = logData?.optJSONObject("threadKey")
+                                    ?: event.optJSONObject("threadKey")
+                                    ?: nestedMessage?.optJSONObject("threadKey")
                                 val eventThread = sequenceOf(
                                     event.optString("threadID"), event.optString("threadId"),
                                     nestedMessage?.optString("threadID").orEmpty(),
                                     nestedMessage?.optString("threadId").orEmpty(),
                                     logData?.optString("threadID").orEmpty(),
                                     logData?.optString("threadId").orEmpty(),
-                                    logData?.optString("threadKey").orEmpty()
+                                    logData?.optString("threadKey").orEmpty(),
+                                    threadKey?.optString("threadFbId").orEmpty(),
+                                    threadKey?.optString("otherUserFbId").orEmpty()
                                 ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
-                                if (event.optString("type").equals("message", true) && isConversationMuted(eventThread)) {
+                                val eventType = event.optString("type")
+                                val isMessageEvent = eventType.equals("message", true) ||
+                                    eventType.equals("message_reply", true) || nestedMessage != null
+                                if (isMessageEvent && isConversationMuted(eventThread)) {
                                     AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed in-app activity for muted conversation")
                                     continue
                                 }
