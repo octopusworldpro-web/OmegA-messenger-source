@@ -298,7 +298,7 @@ async function handle(method, payload) {
       if (typeof api.getUserInfo !== 'function') return { users: {} };
       const ids = [...new Set((Array.isArray(payload.userIds) ? payload.userIds : [])
         .map((id) => String(id || '').trim())
-        .filter((id) => /^\\d{1,30}$/.test(id)))].slice(0, 200);
+        .filter((id) => /^\d{1,30}$/.test(id)))].slice(0, 200);
       if (!ids.length) return { users: {} };
       const now = Date.now();
       const missing = ids.filter((id) => {
