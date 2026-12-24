@@ -1851,8 +1851,22 @@ open class MainActivity : Activity() {
                 existing.put("threadType", type)
                 existing.put("serverThreadKey", serverThreadKey)
                 existing.put("isGroup", isGroup)
-                if (existing.optString("name").isBlank() && sourceName.isNotBlank()) existing.put("name", sourceName)
-                if ((existing.optJSONArray("participants")?.length() ?: 0) == 0 && sourceParticipants.length() > 0) existing.put("participants", sourceParticipants)
+                val existingName = existing.optString("name").trim()
+                val isFallbackName = existingName.startsWith("Encrypted chat ·") || existingName.startsWith("Encrypted group ·")
+                if (sourceName.isNotBlank() && (existingName.isBlank() || isFallbackName)) existing.put("name", sourceName)
+                val existingParticipants = existing.optJSONArray("participants") ?: JSONArray()
+                val hasFakeParticipant = existingParticipants.length() == 1 &&
+                    existingParticipants.optJSONObject(0)?.optString("userID") == id
+                if (sourceParticipants.length() > 0 && (existingParticipants.length() == 0 || hasFakeParticipant)) {
+                    existing.put("participants", sourceParticipants)
+                    val participantIDs = JSONArray()
+                    for (participantIndex in 0 until sourceParticipants.length()) {
+                        val participant = sourceParticipants.optJSONObject(participantIndex) ?: continue
+                        val participantID = participant.optString("userID").ifBlank { participant.optString("contactID") }
+                        if (participantID.isNotBlank() && participantID != "null") participantIDs.put(participantID)
+                    }
+                    existing.put("participantIDs", participantIDs)
+                }
                 if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
                 if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
                 continue
