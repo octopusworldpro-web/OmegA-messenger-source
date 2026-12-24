@@ -104,7 +104,7 @@ internal object MessengerUpdates {
     }
 
     fun enqueueDownload(context: Context, release: MessengerRelease, recoveryAttempt: Int? = null): Long {
-        verifyDownloadProvider(context)
+        if (release.channel == "beta") verifyDownloadProvider(context)
         val filename = when {
             release.channel == "beta" && recoveryAttempt != null ->
                 "omega-messenger-beta-${release.versionCode}-recovery-$recoveryAttempt-${System.currentTimeMillis()}.apk"
@@ -116,15 +116,17 @@ internal object MessengerUpdates {
             .setTitle("OmegA Messenger ${release.versionName}")
             .setDescription("Downloading app update")
             .setMimeType("application/vnd.android.package-archive")
-            .addRequestHeader("User-Agent", "OmegA-Messenger-Android")
-            .addRequestHeader("Accept", "application/vnd.android.package-archive,application/octet-stream;q=0.9,*/*;q=0.8")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(false)
+        if (release.channel == "beta") {
+            request.addRequestHeader("User-Agent", "OmegA-Messenger-Android")
+            request.addRequestHeader("Accept", "application/vnd.android.package-archive,application/octet-stream;q=0.9,*/*;q=0.8")
+        }
 
-        val manager = context.applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-            ?: throw IllegalStateException("Android Download Manager service could not be reached.")
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        if (release.channel != "beta") return manager.enqueue(request)
         return try {
             val downloadId = manager.enqueue(request)
             if (downloadId <= 0L) {
