@@ -22,6 +22,12 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Inbox identity:** match Facebook participant IDs consistently when resolving direct-conversation names, including numeric/string ID variants.
+- **[FIX] Inbox pagination:** fetch additional older conversation pages as the inbox is scrolled and merge them with the existing encrypted/local cache without dropping rows.
+- **[FIX] Group reply context:** recover reply target IDs from nested reply/replied/quoted fields even when the original message is not in the loaded history, then fetch the original message for the quote bubble.
+- **[FIX] E2EE inbox recovery:** allow Messenger local-sync thread-range synchronization to survive slower socket recovery instead of timing out after 30 seconds.
+- **[UI] Inbox shortcuts:** replace the Saved Messages shortcut with a Facebook-logo in-app browser button, reduce the top action button sizes, and move Saved Messages into Menu.
+- **[UI] Browser controls:** move Back, Forward, Reload, Copy Link, and Open in Chrome into a Chrome-style three-dot overflow menu.
 - **[FIX] E2EE participant names:** retain participant-name sync rows across thread-cache timing and update blank cached names; use real participant names instead of generic encrypted placeholders when available.
 - **[FIX] Encrypted photo rendering:** classify attachments using MIME/content type and filename extension when Facebook labels an image as a generic file, so photos render and open as images.
 - **[FIX] Group reply metadata compatibility:** preserve both "reply" and "replied" GraphQL field variants, including group quoted-message metadata, before Android reply resolution; accept camelCase messageThread/threadKey response aliases in history parsing.

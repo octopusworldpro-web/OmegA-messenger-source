@@ -336,7 +336,7 @@ func (c *Client) SyncInboxThreads() (int, error) {
 		return 0, err
 	}
 
-	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.ctx, 2*time.Minute)
 	defer cancel()
 	return c.syncInboxThreads(ctx, c.Messagix)
 }

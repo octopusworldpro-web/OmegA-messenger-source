@@ -263,6 +263,12 @@ jobs:
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
 
+            [FIX] Inbox identity and pagination: resolve direct-thread names across numeric/string participant IDs and load older conversation pages as the inbox is scrolled, merging new pages with existing encrypted/local rows.
+            [FIX] Group reply context: recover reply target IDs from nested reply/replied/quoted metadata when the original message is not in loaded history, then fetch the quoted original for its reply bubble.
+            [FIX] E2EE inbox recovery: allow Messenger local-sync thread-range synchronization more time to recover from socket reconnects before reporting a timeout.
+            [UI] Inbox shortcuts: replace the Saved Messages top shortcut with a Facebook-logo in-app browser button, compact the top action buttons, and move Saved Messages into Menu.
+            [UI] Browser controls: move Back, Forward, Reload, Copy Link, and Open in Chrome into a Chrome-style three-dot overflow menu.
+
             [FIX] Browser logout synchronization: logging out of Facebook in the in-app browser invalidates the matching OmegA session and returns to sign-in while preserving encrypted device keys and history.
             [FIX] Automatic encrypted messaging recovery: enable E2EE by default after sign-in, check Messenger Secure Storage, prompt for the PIN only when a PIN-protected backup needs restoring, and retry pending history enrollment.
             [FIX] Background session recovery: retry service session restoration when the app returns to the foreground or its task is removed, without clearing the saved session.

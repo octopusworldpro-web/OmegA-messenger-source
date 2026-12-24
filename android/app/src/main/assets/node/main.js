@@ -285,15 +285,18 @@ async function handle(method, payload) {
       const folder = String(payload.folder || 'INBOX').toUpperCase();
       const allowedFolders = new Set(['INBOX', 'ARCHIVED', 'PENDING', 'OTHER']);
       if (!allowedFolders.has(folder)) throw new Error('Unsupported conversation folder');
+      const requestedBefore = Number(payload.before);
+      let before = Number.isSafeInteger(requestedBefore) && requestedBefore > 0 ? requestedBefore : null;
+      let nextCursor = null;
+      let hasMore = false;
       const rowsById = new Map();
-      let before = null;
       let pages = 0;
       while (rowsById.size < limit && pages < 5) {
         const pageLimit = Math.min(100, limit - rowsById.size);
         const page = await api.getThreadList(pageLimit, before, [folder]);
         pages += 1;
         const rows = Array.isArray(page) ? page : [];
-        if (!rows.length) break;
+        if (!rows.length) { hasMore = false; nextCursor = null; break; }
         for (const thread of rows) {
           const id = String(thread && (thread.threadID || thread.threadId || thread.id) || '').trim();
           if (id && id !== 'null' && !rowsById.has(id)) rowsById.set(id, thread);
@@ -301,11 +304,17 @@ async function handle(method, payload) {
         const last = rows[rows.length - 1];
         const nextBefore = Number(last && last.timestamp);
         if (rows.length < pageLimit || !Number.isSafeInteger(nextBefore) ||
-            nextBefore <= 0 || nextBefore === before) break;
+            nextBefore <= 0 || nextBefore === before) {
+          hasMore = false;
+          nextCursor = null;
+          break;
+        }
         before = nextBefore;
+        nextCursor = nextBefore;
+        hasMore = true;
       }
       // Keep the original participant payload intact for the Android UI.
-      return { folder, threads: safeValue([...rowsById.values()]), pages };
+      return { folder, threads: safeValue([...rowsById.values()]), pages, nextCursor, hasMore };
     }
 
     case 'userInfo': {

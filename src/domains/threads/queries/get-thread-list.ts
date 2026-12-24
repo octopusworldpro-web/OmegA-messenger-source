@@ -101,7 +101,9 @@ function getThreadName(thread: Loose): string | null {
   const edges = thread.all_participants?.edges || [];
   for (const edge of edges) {
     const node = edge?.node;
-    if (node?.messaging_actor?.id === thread.thread_key?.other_user_id) {
+    const actorID = node?.messaging_actor?.id;
+    const otherUserID = thread.thread_key?.other_user_id;
+    if (actorID != null && otherUserID != null && String(actorID) === String(otherUserID)) {
       return node.messaging_actor.name || null;
     }
   }

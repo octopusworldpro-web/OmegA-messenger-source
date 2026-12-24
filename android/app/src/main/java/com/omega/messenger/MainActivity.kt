@@ -88,6 +88,10 @@ open class MainActivity : Activity() {
     private val pollInFlight = AtomicBoolean(false)
     private val threadRefreshInFlight = AtomicBoolean(false)
     private val threadRefreshCallbacks = mutableListOf<() -> Unit>()
+    private var threadNextCursor: Long? = null
+    private var threadHasMore = false
+    private var threadLoadMoreInFlight = false
+    private var threadListGeneration = 0
     private val sessionRestoreStarted = AtomicBoolean(false)
     private var sessionRestoreRetryTask: Runnable? = null
     private var e2eeRestorePromptedForUser = ""
@@ -1568,6 +1572,10 @@ open class MainActivity : Activity() {
         currentScreen = "chats"
         currentFolder = folder
         threadLoadError = null
+        threadNextCursor = null
+        threadHasMore = false
+        threadLoadMoreInFlight = false
+        threadListGeneration++
         selectedThreadId = ""
         root.animate().cancel()
         root.removeAllViews()
@@ -1586,32 +1594,33 @@ open class MainActivity : Activity() {
         brandTitle.addView(label("OmegA", 27, Color.rgb(42, 157, 255), true))
         brandTitle.addView(label(" messenger", 27, ink, true))
         top.addView(brandTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        val saved = label("▣", 24, ink, true).apply {
+        val facebook = label("f", 29, Color.rgb(24, 119, 242), true).apply {
             gravity = Gravity.CENTER
-            background = rounded(surface, 22)
-            setOnClickListener { showSavedItems() }
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            background = rounded(surface, 16)
+            setOnClickListener { showInAppBrowser("https://www.facebook.com/", "Facebook") }
             isClickable = true
             isFocusable = true
-            contentDescription = "Saved messages"
+            contentDescription = "Open Facebook browser"
         }
-        top.addView(saved, LinearLayout.LayoutParams(dp(42), dp(46)))
-        val compose = label("✎", 28, ink, true).apply {
+        top.addView(facebook, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(6) })
+        val compose = label("✎", 23, ink, true).apply {
             gravity = Gravity.CENTER
-            background = rounded(surface, 22)
+            background = rounded(surface, 16)
             setOnClickListener { showNewMessageDialog() }
             isClickable = true
             isFocusable = true
             contentDescription = "New message"
         }
-        top.addView(compose, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val group = label("＋", 25, ink, true).apply {
+        top.addView(compose, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(6) })
+        val group = label("＋", 22, ink, true).apply {
             gravity = Gravity.CENTER
-            background = rounded(surface, 22)
+            background = rounded(surface, 16)
             setOnClickListener { showNewGroupDialog() }
             isClickable = true
             contentDescription = "Create group"
         }
-        top.addView(group, LinearLayout.LayoutParams(dp(44), dp(46)))
+        top.addView(group, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(6) })
         if (isChatHeadWindow) {
             val minimize = premiumIconButton("–", "Minimize Chat Head", 42, false)
             top.addView(minimize, LinearLayout.LayoutParams(dp(38), dp(42)).apply { leftMargin = dp(4) })
@@ -1804,6 +1813,10 @@ open class MainActivity : Activity() {
         }
         scroll.addView(threadListContainer)
         threadListScroll = scroll
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            val content = scroll.getChildAt(0)
+            if (content != null && scrollY + scroll.height >= content.height - dp(180)) loadMoreThreads()
+        }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(bottomBar())
 
@@ -1899,6 +1912,8 @@ open class MainActivity : Activity() {
                 handler.post {
                     if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
+                        threadNextCursor = result.optLong("nextCursor").takeIf { it > 0L }
+                        threadHasMore = result.optBoolean("hasMore", false) && threadNextCursor != null
                         threadLoadError = null
                         renderThreadRows()
                     }
@@ -2233,6 +2248,60 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun mergeThreadPages(existing: JSONArray, incoming: JSONArray): JSONArray {
+        val byId = linkedMapOf<String, JSONObject>()
+        for (source in listOf(existing, incoming)) {
+            for (index in 0 until source.length()) {
+                val item = source.optJSONObject(index) ?: continue
+                val id = item.optString("threadID").ifBlank { item.optString("threadId") }.ifBlank { item.optString("id") }
+                if (id.isNotBlank() && id != "null") byId[id] = JSONObject(item.toString())
+            }
+        }
+        return JSONArray().apply { byId.values.forEach { put(it) } }
+    }
+
+    private fun loadMoreThreads() {
+        val cursor = threadNextCursor ?: return
+        if (!threadHasMore || threadLoadMoreInFlight || sessionUserId.isBlank() || currentScreen != "chats") return
+        val requestedUser = sessionUserId
+        val requestedFolder = currentFolder
+        val requestGeneration = threadListGeneration
+        val existing = JSONArray(threadItems.toString())
+        threadLoadMoreInFlight = true
+        renderThreadRows()
+        io.execute {
+            try {
+                val result = FcaBridgeClient.call(
+                    "threads", JSONObject().put("limit", 200).put("folder", requestedFolder).put("before", cursor), 75_000
+                )
+                val older = result.optJSONArray("threads") ?: JSONArray()
+                val merged = mergeThreadPages(existing, older)
+                val encrypted = if (requestedFolder == "INBOX") E2EEBridgeManager.getE2EEThreads(requestedUser) else "[]"
+                val items = mergeE2EEThreads(merged, encrypted)
+                if (items.length() > 0) ThreadCache.save(this, requestedUser, requestedFolder, items)
+                handler.post {
+                    if (threadListGeneration == requestGeneration && sessionUserId == requestedUser &&
+                        currentScreen == "chats" && currentFolder == requestedFolder) {
+                        threadItems = items
+                        threadNextCursor = result.optLong("nextCursor").takeIf { it > 0L }
+                        threadHasMore = result.optBoolean("hasMore", false) && threadNextCursor != null
+                        threadLoadMoreInFlight = false
+                        renderThreadRows()
+                        if (requestedFolder == "INBOX") enrichE2EEThreadProfiles(requestedUser, requestedFolder, items)
+                    }
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    if (threadListGeneration == requestGeneration) {
+                        threadLoadMoreInFlight = false
+                        renderThreadRows()
+                        toast("Could not load older conversations: ${safeMessage(error)}")
+                    }
+                }
+            }
+        }
+    }
+
     private fun renderThreadRows() {
         val container = threadListContainer ?: return
         val previousScrollY = threadListScroll?.scrollY ?: 0
@@ -2287,6 +2356,17 @@ open class MainActivity : Activity() {
                 if (query.isEmpty()) threadLoadError ?: "No conversations were returned for this account." else "No matching conversations.",
                 14, muted, false
             ).apply { setPadding(dp(8), dp(24), dp(8), dp(24)) })
+        }
+        if (threadHasMore || threadLoadMoreInFlight) {
+            container.addView(label(
+                if (threadLoadMoreInFlight) "Loading older conversations…" else "Load older conversations",
+                13, blue, true
+            ).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                isClickable = !threadLoadMoreInFlight
+                setOnClickListener { loadMoreThreads() }
+            }, LinearLayout.LayoutParams(-1, dp(48)))
         }
         threadListScroll?.post {
             val view = threadListScroll
@@ -6343,13 +6423,60 @@ open class MainActivity : Activity() {
             if (originId.isNotBlank()) openConversation(originId, originName.ifBlank { "Conversation" })
             else showSettings()
         })
-        val browserActions = LinearLayout(this).apply {
+        val browser = inAppWebView ?: WebView(this).also { inAppWebView = it }
+        (browser.parent as? ViewGroup)?.removeView(browser)
+        val browserToolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(4))
         }
-        val browser = inAppWebView ?: WebView(this).also { inAppWebView = it }
-        (browser.parent as? ViewGroup)?.removeView(browser)
+        val browserAddress = label("facebook.com", 13, ink, false).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            background = rounded(surface, 22)
+            setPadding(dp(14), 0, dp(14), 0)
+        }
+        val browserOverflow = label("⋮", 28, ink, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(surface, 22)
+            contentDescription = "Browser options"
+            isClickable = true
+            isFocusable = true
+        }
+        browserToolbar.addView(browserAddress, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(8) })
+        browserToolbar.addView(browserOverflow, LinearLayout.LayoutParams(dp(42), dp(42)))
+        root.addView(browserToolbar)
+        browserOverflow.setOnClickListener {
+            val popup = android.widget.PopupMenu(this, browserOverflow)
+            popup.menu.add(Menu.NONE, 1, Menu.NONE, "Back").isEnabled = browser.canGoBack()
+            popup.menu.add(Menu.NONE, 2, Menu.NONE, "Forward").isEnabled = browser.canGoForward()
+            popup.menu.add(Menu.NONE, 3, Menu.NONE, "Reload")
+            popup.menu.add(Menu.NONE, 4, Menu.NONE, "Copy link")
+            popup.menu.add(Menu.NONE, 5, Menu.NONE, "Open in Chrome")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> { if (browser.canGoBack()) browser.goBack() }
+                    2 -> { if (browser.canGoForward()) browser.goForward() }
+                    3 -> browser.reload()
+                    4 -> {
+                        val currentUrl = browser.url.orEmpty()
+                        if (currentUrl.startsWith("https://")) {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Facebook page link", currentUrl))
+                            toast("Page link copied")
+                        } else toast("No secure page link to copy")
+                    }
+                    5 -> {
+                        val currentUrl = browser.url.orEmpty()
+                        if (currentUrl.startsWith("https://")) openExternalInChrome(currentUrl)
+                        else toast("No secure page link to open")
+                    }
+                }
+                true
+            }
+            popup.show()
+        }
         CookieManager.getInstance().setAcceptCookie(true)
         browser.settings.javaScriptEnabled = true
         browser.settings.domStorageEnabled = true
@@ -6390,6 +6517,7 @@ open class MainActivity : Activity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 browserLoadingOverlay.visibility = View.VISIBLE
                 val uri = Uri.parse(url)
+                browserAddress.text = uri.host ?: title
                 if (uri.host?.lowercase()?.let { it == "facebook.com" || it.endsWith(".facebook.com") } == true &&
                     uri.path.orEmpty().contains("logout", ignoreCase = true)) {
                     logoutNavigationObserved = true
@@ -6401,6 +6529,7 @@ open class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 val elapsed = (android.os.SystemClock.elapsedRealtime() - pageLoadStartedAt).coerceAtLeast(0L)
                 val uri = Uri.parse(url)
+                browserAddress.text = uri.host ?: title
                 val host = uri.host?.lowercase().orEmpty()
                 val isFacebook = host == "facebook.com" || host.endsWith(".facebook.com")
                 val loginDestination = uri.path.orEmpty().let {
@@ -6471,30 +6600,6 @@ open class MainActivity : Activity() {
                 }
             }
         }
-        fun browserButton(text: String, action: () -> Unit) {
-            val button = actionButton(text)
-            browserActions.addView(button, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-                setMargins(dp(3), 0, dp(3), 0)
-            })
-            button.setOnClickListener { action() }
-        }
-        browserButton("Back") { if (browser.canGoBack()) browser.goBack() }
-        browserButton("Forward") { if (browser.canGoForward()) browser.goForward() }
-        browserButton("Reload") { browser.reload() }
-        browserButton("Copy Link") {
-            val currentUrl = browser.url.orEmpty()
-            if (currentUrl.startsWith("https://")) {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Facebook page link", currentUrl))
-                toast("Page link copied")
-            } else toast("No secure page link to copy")
-        }
-        browserButton("Open in Browser") {
-            val currentUrl = browser.url.orEmpty()
-            if (currentUrl.startsWith("https://")) openExternalInChrome(currentUrl)
-            else toast("No secure page link to open")
-        }
-        root.addView(browserActions)
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
         root.addView(browserFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         if (url.isNotBlank() && browser.url != url) browser.loadUrl(url)
@@ -7156,6 +7261,11 @@ open class MainActivity : Activity() {
         settingsContent.addView(label("Session cookies are encrypted with Android Keystore. Passwords are not saved.", 13, muted, false).apply {
             setPadding(dp(18), dp(4), dp(18), dp(18))
         })
+        val savedMessagesButton = actionButton("Saved Messages")
+        settingsContent.addView(savedMessagesButton, LinearLayout.LayoutParams(-1, dp(46)).apply {
+            setMargins(dp(18), dp(0), dp(18), dp(12))
+        })
+        savedMessagesButton.setOnClickListener { showSavedItems() }
         settingsContent.addView(label("End-to-end encryption", 18, ink, true).apply {
             setPadding(dp(18), dp(10), dp(18), dp(6))
         })

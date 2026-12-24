@@ -248,14 +248,17 @@ object ReplyMetadata {
                         val key = keys.next()
                         val value = node.opt(key)
                         val normalized = normalizedKey(key)
-                        val context = inReplyContext || replyKey.containsMatchIn(key)
-                        if (context && normalized in messageIdKeys) {
+                        val keyIsReply = replyKey.containsMatchIn(key)
+                        val context = inReplyContext || keyIsReply
+                        if (context && (normalized in messageIdKeys || keyIsReply)) {
                             val candidate = when (value) {
                                 is JSONObject -> messageId(value)
                                 is String, is Number -> value.toString().trim()
                                 else -> ""
                             }
-                            if (candidate.isNotBlank() && candidate != "null" && candidate != currentId) return candidate
+                            val looksLikeMessageId = candidate.all { it.isDigit() } || candidate.length >= 8
+                            if (candidate.isNotBlank() && candidate != "null" && candidate != currentId &&
+                                candidate.length <= 512 && !candidate.any { it.isWhitespace() } && looksLikeMessageId) return candidate
                         }
                         when (value) {
                             is JSONObject -> walk(value, depth + 1, context)?.let { return it }
