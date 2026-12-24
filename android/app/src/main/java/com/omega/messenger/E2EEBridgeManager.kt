@@ -51,6 +51,18 @@ object E2EEBridgeManager {
         }
     }
 
+    fun getE2EEThreads(userId: String): String {
+        val current = synchronized(lock) {
+            if (accountId != userId) null else bridge
+        } ?: return "[]"
+        return try {
+            if (!current.isE2EEConnected()) "[]" else current.getE2EEThreads()
+        } catch (error: Exception) {
+            AppDebugLog.recordException("WARN", "E2EE", "Encrypted thread cache could not be read", error)
+            "[]"
+        }
+    }
+
     fun start(
         context: Context,
         cookieHeader: String,
