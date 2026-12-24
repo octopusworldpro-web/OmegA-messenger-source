@@ -51,4 +51,26 @@ nestedResponse.o0.data.message_thread.messages.nodes[0].message.reply_to_message
 const [nestedFormatted] = formatMessagesGraphQLResponse(nestedResponse);
 assert.deepEqual(nestedFormatted.replyMetadata.message.reply_to_message, quoted);
 
+// Matrix-style relations keep the exact event ID used to identify the replied-to bubble.
+const matrixResponse = structuredClone(response);
+const matrixMessage = matrixResponse.o0.data.message_thread.messages.nodes[0];
+delete matrixMessage.replied_to_message;
+delete matrixMessage.message_metadata;
+matrixMessage["m.relates_to"] = {
+  "m.in_reply_to": { event_id: "$original-event-123" }
+};
+const [matrixFormatted] = formatMessagesGraphQLResponse(matrixResponse);
+assert.deepEqual(matrixFormatted.replyMetadata["m.relates_to"]["m.in_reply_to"], {
+  event_id: "$original-event-123"
+});
+
+// A direct Facebook reply-source ID must also survive FCA formatting.
+const idOnlyResponse = structuredClone(response);
+const idOnlyMessage = idOnlyResponse.o0.data.message_thread.messages.nodes[0];
+delete idOnlyMessage.replied_to_message;
+delete idOnlyMessage.message_metadata;
+idOnlyMessage.reply_source_message_id = "quoted-message-42";
+const [idOnlyFormatted] = formatMessagesGraphQLResponse(idOnlyResponse);
+assert.equal(idOnlyFormatted.replyMetadata.reply_source_message_id, "quoted-message-42");
+
 console.log("Reply metadata preservation tests passed");
