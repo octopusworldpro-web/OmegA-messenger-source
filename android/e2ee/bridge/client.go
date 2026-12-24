@@ -34,6 +34,7 @@ import (
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
@@ -238,6 +239,8 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 
 func (c *Client) handleMessagixEvent(ctx context.Context, evt any) {
 	switch event := evt.(type) {
+	case *table.LSTable:
+		c.cacheThreadTable(event)
 	case *messagix.ConnectedEvent, *messagix.ReconnectedEvent:
 		c.regularConnected.Store(true)
 		c.clearTransportFailure(false)
@@ -277,7 +280,7 @@ func (c *Client) Connect() (_ *UserInfo, _ *InitialData, err error) {
 		return nil, nil, err
 	}
 	if initialTable != nil {
-		c.cacheThreadRows(initialTable.LSDeleteThenInsertThread)
+		c.cacheThreadTable(initialTable)
 	}
 
 	// Extract user info
@@ -303,8 +306,18 @@ func (c *Client) Connect() (_ *UserInfo, _ *InitialData, err error) {
 	return userInfo, nil, nil
 }
 
-// SyncInboxThreads waits for Messenger's initial inbox range and fetches older
-// local-sync pages so encrypted conversations outside the first page are cached.
+// inboxThreadSyncer is the subset of messagix's local-sync pagination API
+// needed to discover Messenger's encrypted inbox independently of the classic inbox.
+type inboxThreadSyncer interface {
+	WaitForInitialThreadRange(context.Context, int64) error
+	GetSyncGroupKeyStore(int64) *socket.KeyStoreData
+	ThreadRangeGeneration(int64) uint64
+	FetchMoreThreads(context.Context, int64) (*socket.KeyStoreData, *table.LSTable, error)
+	WaitForThreadRange(context.Context, int64, uint64) error
+}
+
+// SyncInboxThreads waits for Messenger's dedicated E2EE sync group and fetches
+// older local-sync pages so encrypted conversations outside the first page are cached.
 func (c *Client) SyncInboxThreads() (int, error) {
 	if c == nil || c.Messagix == nil {
 		return 0, errors.New("Messenger client is not initialized")
@@ -315,29 +328,44 @@ func (c *Client) SyncInboxThreads() (int, error) {
 
 	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
 	defer cancel()
-	if err := c.Messagix.WaitForInitialThreadRange(ctx, 1); err != nil {
-		return 0, fmt.Errorf("wait for initial Messenger inbox sync: %w", err)
+	return c.syncInboxThreads(ctx, c.Messagix)
+}
+
+func (c *Client) syncInboxThreads(ctx context.Context, messenger inboxThreadSyncer) (int, error) {
+	const syncGroup int64 = 95
+	if err := messenger.WaitForInitialThreadRange(ctx, syncGroup); err != nil {
+		return 0, fmt.Errorf("wait for initial Messenger E2EE thread range (sync group %d): %w", syncGroup, err)
 	}
 
 	const maxInboxPages = 100
 	pages := 0
 	for pages < maxInboxPages {
-		_, tbl, err := c.Messagix.FetchMoreThreads(ctx, 1)
+		keyStore := messenger.GetSyncGroupKeyStore(syncGroup)
+		if keyStore == nil || !keyStore.HasMoreBefore {
+			return pages, nil
+		}
+
+		previousMinThreadKey := keyStore.MinThreadKey
+		generation := messenger.ThreadRangeGeneration(syncGroup)
+		_, tbl, err := messenger.FetchMoreThreads(ctx, syncGroup)
 		if err != nil {
-			return pages, fmt.Errorf("fetch Messenger inbox page %d: %w", pages+1, err)
+			return pages, fmt.Errorf("fetch Messenger E2EE inbox page %d (sync group %d): %w", pages+1, syncGroup, err)
 		}
-		if tbl == nil {
-			return pages, nil
+		if tbl != nil {
+			c.cacheThreadTable(tbl)
 		}
-		cached := c.cacheThreadRows(tbl.LSDeleteThenInsertThread)
+
+		// FetchMoreThreads sends a task; the range cursor is updated by the
+		// returned Lightspeed table. Wait for that update before reading it again.
+		if err = messenger.WaitForThreadRange(ctx, syncGroup, generation); err != nil {
+			return pages, fmt.Errorf("wait for Messenger E2EE thread range after page %d: %w", pages+1, err)
+		}
 		pages++
-		// A page with no new thread rows cannot advance useful discovery. Stop
-		// rather than retrying the same range indefinitely.
-		if cached == 0 {
-			return pages, nil
+		if keyStore.HasMoreBefore && keyStore.MinThreadKey == previousMinThreadKey {
+			return pages, fmt.Errorf("Messenger E2EE inbox pagination stalled: sync group %d thread key did not advance from %d", syncGroup, previousMinThreadKey)
 		}
 	}
-	return pages, fmt.Errorf("Messenger inbox pagination reached the %d-page safety limit", maxInboxPages)
+	return pages, fmt.Errorf("Messenger E2EE inbox pagination reached the %d-page safety limit (sync group %d)", maxInboxPages, syncGroup)
 }
 
 func (c *Client) cacheThreadRows(rows []*table.LSDeleteThenInsertThread) int {
@@ -348,6 +376,87 @@ func (c *Client) cacheThreadRows(rows []*table.LSDeleteThenInsertThread) int {
 		}
 		c.cacheThread(convertThread(row))
 		cached++
+	}
+	return cached
+}
+
+// cacheThreadTable consumes the thread-bearing rows used by Messenger local sync.
+// The E2EE sync group can publish verified, updated, and hybrid thread rows in
+// addition to LSDeleteThenInsertThread.
+func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
+	if tbl == nil {
+		return 0
+	}
+	cached := c.cacheThreadRows(tbl.LSDeleteThenInsertThread)
+	for _, row := range tbl.LSUpdateOrInsertThread {
+		if row == nil || row.ThreadKey <= 0 {
+			continue
+		}
+		c.cacheThread(&Thread{
+			ID:                      row.ThreadKey,
+			Type:                    int(row.ThreadType),
+			Name:                    row.ThreadName,
+			LastActivityTimestampMs: row.LastActivityTimestampMs,
+			Snippet:                 row.Snippet,
+		})
+		cached++
+	}
+	for _, row := range tbl.LSVerifyThreadExists {
+		if row == nil || row.ThreadKey <= 0 {
+			continue
+		}
+		c.cacheThread(&Thread{ID: row.ThreadKey, Type: int(row.ThreadType)})
+		cached++
+	}
+	for _, row := range tbl.LSUpsertFolder {
+		if row == nil || row.ThreadKey <= 0 {
+			continue
+		}
+		c.cacheThread(&Thread{
+			ID:                      row.ThreadKey,
+			Name:                    row.ThreadName,
+			LastActivityTimestampMs: row.LastActivityTimestampMS,
+		})
+		cached++
+	}
+	for _, row := range tbl.LSApplyNewGroupThread {
+		if row == nil || row.ThreadKey <= 0 {
+			continue
+		}
+		c.cacheThread(&Thread{
+			ID:                      row.ThreadKey,
+			Type:                    int(row.ThreadType),
+			LastActivityTimestampMs: row.LastActivityTimestampMs,
+		})
+		cached++
+	}
+	for _, row := range tbl.LSVerifyHybridThreadExists {
+		if row == nil || row.ThreadJID <= 0 || !isE2EEThreadType(int(row.ThreadType)) {
+			continue
+		}
+		c.cacheThread(&Thread{
+			ID:                      row.ThreadJID,
+			Type:                    int(row.ThreadType),
+			LastActivityTimestampMs: row.LastActivityTimestampMS,
+		})
+		cached++
+	}
+	for _, row := range tbl.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID {
+		if row == nil || row.ThreadJID <= 0 || row.ThreadKey <= 0 {
+			continue
+		}
+		var mapped *Thread
+		c.mu.RLock()
+		if existing := c.threadCache[row.ThreadKey]; existing != nil {
+			copyOfThread := *existing
+			mapped = &copyOfThread
+		}
+		c.mu.RUnlock()
+		if mapped != nil && isE2EEThreadType(mapped.Type) {
+			mapped.ID = row.ThreadJID
+			c.cacheThread(mapped)
+			cached++
+		}
 	}
 	return cached
 }
