@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -471,7 +472,7 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 				if participant.UserID == row.ContactID { found = true; break }
 			}
 			if !found { thread.Participants = append(thread.Participants, ThreadParticipant{UserID: row.ContactID, Name: name}) }
-			if thread.Name == "" && name != "" && !isGroupThreadType(thread.Type) { thread.Name = name }
+			if thread.Name == "" && name != "" && thread.Type != 8 && thread.Type != 16 { thread.Name = name }
 		}
 		c.mu.Unlock()
 	}
