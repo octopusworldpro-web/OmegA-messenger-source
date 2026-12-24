@@ -155,25 +155,32 @@ function getMentionsFromDeltaMessage(m: Loose) {
 }
 
 export function formatDeltaQuotedMessage(m: Loose, fallbackThreadID?: string): Loose {
-  const metadata = m?.messageMetadata || m?.message_metadata || {};
-  const threadKey = metadata.threadKey || metadata.thread_key || m?.threadKey || m?.thread_key || {};
+  // Reply deltas can be flat or wrapped around the actual message object.
+  const nested = m?.message && typeof m.message === "object" ? m.message : null;
+  const source = nested ? { ...m, ...nested } : (m || {});
+  const metadata = source?.messageMetadata || source?.message_metadata ||
+    m?.messageMetadata || m?.message_metadata || {};
+  const threadKey = metadata.threadKey || metadata.thread_key ||
+    source?.threadKey || source?.thread_key || m?.threadKey || m?.thread_key || {};
   const threadFbId = threadKey.threadFbId || threadKey.thread_fbid;
   const otherUserFbId = threadKey.otherUserFbId || threadKey.other_user_id || threadKey.otherUserId;
-  const threadID = String(threadFbId || otherUserFbId || m?.threadID || m?.threadId || fallbackThreadID || "");
-  const body = String(m?.body || "");
-  const mentions = getMentionsFromDeltaMessage(m || {});
+  const threadID = String(threadFbId || otherUserFbId || source?.threadID || source?.threadId ||
+    m?.threadID || m?.threadId || fallbackThreadID || "");
+  const body = String(source?.body || source?.text || source?.message_text || "");
+  const mentions = getMentionsFromDeltaMessage(source);
+  const sender = source?.message_sender || source?.sender || {};
   return {
     type: "Message",
     threadID: threadID ? formatID(threadID) : "",
-    messageID: String(metadata.messageId || metadata.message_id || m?.messageId || m?.message_id || ""),
-    senderID: String(metadata.actorFbId || metadata.actor_fbid || m?.senderID || m?.senderId || ""),
-    attachments: (Array.isArray(m?.attachments) ? m.attachments : []).map(formatIncomingAttachment),
+    messageID: String(metadata.messageId || metadata.message_id || source?.messageId || source?.message_id || source?.mid || ""),
+    senderID: String(metadata.actorFbId || metadata.actor_fbid || source?.senderID || source?.senderId || sender?.id || ""),
+    attachments: (Array.isArray(source?.attachments) ? source.attachments : []).map(formatIncomingAttachment),
     args: body.trim() ? body.trim().split(/\s+/) : [],
     body,
     isGroup: !!threadFbId,
     mentions,
-    timestamp: Number.parseInt(String(metadata.timestamp || metadata.timestamp_ms || m?.timestamp || m?.timestamp_ms || 0), 10) || 0,
-    participantIDs: (Array.isArray(m?.participants) ? m.participants : []).map((id: Loose) => formatID(String(id)))
+    timestamp: Number.parseInt(String(metadata.timestamp || metadata.timestamp_ms || source?.timestamp || source?.timestamp_ms || 0), 10) || 0,
+    participantIDs: (Array.isArray(source?.participants) ? source.participants : []).map((id: Loose) => formatID(String(id)))
   };
 }
 
