@@ -4,21 +4,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Resolves Messenger/FCA reply metadata without assuming that the reply object
- * is always at the top level. It deliberately requires a reply/quote context
- * before treating a nested message as the quoted message.
+ * Resolve Messenger/FCA and Matrix-style reply relations to the exact original
+ * message in the loaded conversation history. Never infer a target from text.
  */
 object ReplyMetadata {
-    private val replyKey = Regex("reply|quote|repl(y|ied)|referenc|source.?message", RegexOption.IGNORE_CASE)
+    private val replyKey = Regex("reply|quote|reference|source.?message|relates.?to", RegexOption.IGNORE_CASE)
     private val messageIdKeys = setOf(
-        "messageid", "message_id", "messageid", "mid", "reply_source_id",
-        "reply_source_message_id", "replytomessageid", "reply_to_message_id",
-        "repliedtomessageid", "quotedmessageid", "quoted_message_id",
-        "targetmessageid", "target_message_id", "source_message_id"
+        "messageid", "mid", "replysourceid", "replysourcemessageid",
+        "replysourcefbid", "replysourcemessagefbid", "replytomessageid",
+        "replytomessagefbid", "repliedtomessageid", "repliedtomessagefbid",
+        "quotedmessageid", "quotedmessagefbid", "targetmessageid",
+        "sourcemessageid", "eventid"
     )
     private val bodyKeys = arrayOf(
-        "body", "snippet", "text", "messageText", "message_text", "content"
+        "body", "snippet", "text", "messageText", "message_text"
     )
+
+    private fun normalizedKey(key: String): String =
+        key.lowercase().filter { it.isLetterOrDigit() }
 
     fun resolve(message: JSONObject, history: JSONArray): JSONObject? {
         val currentId = messageId(message)
@@ -39,9 +42,15 @@ object ReplyMetadata {
                     val text = value.optString(key)
                     text.isNotBlank() && text != "null"
                 }) return true
+
             val nestedMessage = value.optJSONObject("message")
             val nestedText = nestedMessage?.optString("text").orEmpty()
             if (nestedText.isNotBlank() && nestedText != "null") return true
+
+            val content = value.optJSONObject("content")
+            val contentBody = content?.optString("body").orEmpty()
+            if (contentBody.isNotBlank() && contentBody != "null") return true
+
             if ((value.optJSONArray("attachments")?.length() ?: 0) > 0) return true
             if ((value.optJSONArray("blob_attachments")?.length() ?: 0) > 0) return true
             val media = value.optJSONObject("attachment")
@@ -54,28 +63,38 @@ object ReplyMetadata {
             if (id.isNotBlank()) normalized.put("messageID", id)
 
             val nestedMessage = value.optJSONObject("message")
+            val content = value.optJSONObject("content")
             val nestedText = nestedMessage?.optString("text").orEmpty()
+                .ifBlank { content?.optString("body").orEmpty() }
             if (normalized.optString("body").isBlank() && nestedText.isNotBlank() && nestedText != "null") {
                 normalized.put("body", nestedText)
             }
             if (normalized.optString("snippet").isBlank()) {
                 val nestedSnippet = nestedMessage?.optString("snippet").orEmpty()
+                    .ifBlank { content?.optString("formatted_body").orEmpty() }
                 if (nestedSnippet.isNotBlank() && nestedSnippet != "null") normalized.put("snippet", nestedSnippet)
             }
 
             val sender = value.optJSONObject("message_sender")
+                ?: value.optJSONObject("sender")
+                ?: value.optJSONObject("author")
             if (normalized.optString("senderID").isBlank()) {
                 val senderId = sender?.optString("id").orEmpty()
+                    .ifBlank { sender?.optString("user_id").orEmpty() }
+                    .ifBlank { value.optString("sender_id") }
+                    .ifBlank { value.optString("sender").takeIf { sender == null }.orEmpty() }
                 if (senderId.isNotBlank() && senderId != "null") normalized.put("senderID", senderId)
             }
             if (normalized.optString("senderName").isBlank()) {
                 val senderName = sender?.optString("name").orEmpty()
                     .ifBlank { sender?.optString("full_name").orEmpty() }
                     .ifBlank { sender?.optString("short_name").orEmpty() }
+                    .ifBlank { sender?.optString("displayname").orEmpty() }
                 if (senderName.isNotBlank() && senderName != "null") normalized.put("senderName", senderName)
             }
             if (normalized.optJSONArray("attachments") == null &&
-                (value.optJSONArray("blob_attachments")?.length() ?: 0) > 0) {
+                ((value.optJSONArray("blob_attachments")?.length() ?: 0) > 0 ||
+                    (value.optJSONArray("attachments")?.length() ?: 0) > 0)) {
                 normalized.put("hasReplyAttachments", true)
             }
             return normalized
@@ -85,8 +104,7 @@ object ReplyMetadata {
             val keys = value.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                val normalized = key.lowercase().replace("-", "").replace(".", "")
-                if (normalized in messageIdKeys) {
+                if (normalizedKey(key) in messageIdKeys) {
                     val id = value.optString(key).trim()
                     if (id.isNotBlank() && id != "null") return id
                 }
@@ -100,7 +118,9 @@ object ReplyMetadata {
                 is JSONObject -> {
                     if (inReplyContext) {
                         findEmbeddedId(node)?.let { lookup(it)?.let { found -> return found } }
-                        if (hasMessageContent(node) && messageId(node) != currentId) return normalizeEmbeddedMessage(node)
+                        if (hasMessageContent(node) && messageId(node) != currentId) {
+                            return normalizeEmbeddedMessage(node)
+                        }
                     }
 
                     val keys = node.keys()
@@ -113,7 +133,9 @@ object ReplyMetadata {
                             is JSONObject -> {
                                 if (context) {
                                     findEmbeddedId(value)?.let { lookup(it)?.let { found -> return found } }
-                                    if (hasMessageContent(value) && messageId(value) != currentId) return normalizeEmbeddedMessage(value)
+                                    if (hasMessageContent(value) && messageId(value) != currentId) {
+                                        return normalizeEmbeddedMessage(value)
+                                    }
                                 }
                                 walk(value, depth + 1, context)?.let { return it }
                             }
@@ -123,13 +145,19 @@ object ReplyMetadata {
                                 }
                             }
                             is String -> {
-                                if (context && (keyIsReply || key.lowercase().replace("_", "") in messageIdKeys)) {
+                                if (context && (keyIsReply || normalizedKey(key) in messageIdKeys)) {
                                     lookup(value)?.let { return it }
+                                }
+                                if (context) {
                                     val trimmed = value.trim()
-                                    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                                    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+                                        (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
                                         try {
-                                            walk(JSONObject(trimmed), depth + 1, true)?.let { return it }
-                                        } catch (_: Exception) { }
+                                            val decoded: Any = if (trimmed.startsWith("{")) JSONObject(trimmed) else JSONArray(trimmed)
+                                            walk(decoded, depth + 1, true)?.let { return it }
+                                        } catch (_: Exception) {
+                                            // Ignore ordinary text fields that only resemble JSON.
+                                        }
                                     }
                                 }
                             }
@@ -149,7 +177,7 @@ object ReplyMetadata {
     }
 
     fun messageId(message: JSONObject): String {
-        for (key in arrayOf("messageID", "messageId", "message_id", "mid")) {
+        for (key in arrayOf("messageID", "messageId", "message_id", "mid", "event_id", "eventId")) {
             val id = message.optString(key).trim()
             if (id.isNotBlank() && id != "null") return id
         }
@@ -161,6 +189,8 @@ object ReplyMetadata {
             val text = message.optString(key).trim()
             if (text.isNotBlank() && text != "null") return text
         }
+        val contentBody = message.optJSONObject("content")?.optString("body").orEmpty().trim()
+        if (contentBody.isNotBlank() && contentBody != "null") return contentBody
         val attachments = message.optJSONArray("attachments")
         if ((attachments?.length() ?: 0) > 0 ||
             (message.optJSONArray("blob_attachments")?.length() ?: 0) > 0 ||
