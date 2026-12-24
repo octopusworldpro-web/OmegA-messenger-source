@@ -9,7 +9,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: omega-messenger-ci-${{ github.ref }}
@@ -33,25 +33,8 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Regenerate lockfile with patched dependency versions
-        if: matrix.node-version == 22
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-
-      - name: Commit updated lockfile
-        if: matrix.node-version == 22
-        run: |
-          if git diff --quiet -- package-lock.json; then
-            echo "package-lock.json is already up to date."
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore: apply non-breaking dependency security updates"
-            git push
-          fi
-
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Apply node-gyp 12 / tar 8 compatibility backport
         run: node scripts/patch-node-gyp-tar8.cjs

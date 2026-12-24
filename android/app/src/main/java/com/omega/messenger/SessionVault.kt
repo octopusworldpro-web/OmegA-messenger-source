@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class StoredFcaSession(val cookie: String, val userId: String)
 
-/** Plain JSON session file in Android/data/<package>/files. */
+/** Encrypted session file protected by an Android Keystore AES-GCM key. */
 object SessionVault {
     private const val KEY_ALIAS = "omega_messenger_fca_session_v1"
     private const val LEGACY_VERSION: Byte = 1
@@ -42,12 +42,12 @@ object SessionVault {
             .put("cookie", cookie)
             .put("userId", userId)
             .put("savedAt", System.currentTimeMillis())
-        AppStorage.write(context, FILE_NAME, json.toString().toByteArray(Charsets.UTF_8))
+        EncryptedAppStorage.write(context, FILE_NAME, json.toString().toByteArray(Charsets.UTF_8))
     }
 
     @Synchronized
     fun load(context: Context): StoredFcaSession? {
-        val current = try { AppStorage.read(context, FILE_NAME, MAX_COOKIE_BYTES + 16_384) }
+        val current = try { EncryptedAppStorage.read(context, FILE_NAME, MAX_COOKIE_BYTES + 16_384) }
         catch (error: Exception) {
             AppDebugLog.record("WARN", "Storage", "Session file could not be read; sign-in is required")
             return null
@@ -69,8 +69,8 @@ object SessionVault {
             }
         }
 
-        // One-time compatibility migration: decrypt the old private session, write plain JSON,
-        // verify the new file, then remove the legacy copy and its Android Keystore key.
+        // One-time compatibility migration: decrypt the old private session, write and verify the
+        // new Keystore-encrypted file, then remove only the verified legacy copy and old key.
         val migrated = try { loadLegacy(context) } catch (error: Exception) {
             AppDebugLog.record("WARN", "Storage", "Legacy session could not be migrated; sign-in is required")
             null

@@ -9,7 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Plain account-scoped thread snapshot in Android/data/<package>/files. */
+/** Account-scoped thread snapshot encrypted with an Android Keystore AES-GCM key. */
 object ThreadCache {
     private const val KEY_ALIAS = "omega_messenger_thread_cache_v1"
     private const val IV_LENGTH = 12
@@ -26,7 +26,7 @@ object ThreadCache {
         if (userId.isBlank()) return
         val bytes = items.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES) { "Conversation cache is too large" }
-        try { AppStorage.write(context, name(userId, folder), bytes) }
+        try { EncryptedAppStorage.write(context, name(userId, folder), bytes) }
         finally { bytes.fill(0) }
     }
 
@@ -36,7 +36,7 @@ object ThreadCache {
         val target = try { AppStorage.file(context, name(userId, folder)) } catch (_: Exception) { return null }
         if (target.isFile) {
             return try {
-                val bytes = AppStorage.read(context, name(userId, folder), MAX_BYTES) ?: return null
+                val bytes = EncryptedAppStorage.read(context, name(userId, folder), MAX_BYTES) ?: return null
                 try { JSONArray(String(bytes, Charsets.UTF_8)) } finally { bytes.fill(0) }
             } catch (error: Exception) {
                 AppDebugLog.record("WARN", "Storage", "Thread cache is corrupt; it will be refreshed from Messenger")

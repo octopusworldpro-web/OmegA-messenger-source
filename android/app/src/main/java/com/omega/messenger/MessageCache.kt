@@ -9,7 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Plain account/conversation snapshots in Android/data/<package>/files. */
+/** Account/conversation snapshots encrypted with an Android Keystore AES-GCM key. */
 object MessageCache {
     private const val KEY_ALIAS = "omega_messenger_message_cache_v1"
     private const val IV_LENGTH = 12
@@ -68,7 +68,7 @@ object MessageCache {
         if (userId.isBlank() || threadId.isBlank()) return
         val bytes = persistentSnapshot(messages).toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_BYTES) { "Message cache is too large" }
-        try { AppStorage.write(context, name(userId, threadId), bytes) }
+        try { EncryptedAppStorage.write(context, name(userId, threadId), bytes) }
         finally { bytes.fill(0) }
     }
 
@@ -78,7 +78,7 @@ object MessageCache {
         val file = try { AppStorage.file(context, name(userId, threadId)) } catch (_: Exception) { return null }
         if (file.isFile) {
             return try {
-                val bytes = AppStorage.read(context, name(userId, threadId), MAX_BYTES) ?: return null
+                val bytes = EncryptedAppStorage.read(context, name(userId, threadId), MAX_BYTES) ?: return null
                 try { JSONArray(String(bytes, Charsets.UTF_8)) } finally { bytes.fill(0) }
             } catch (_: Exception) {
                 AppDebugLog.record("WARN", "Storage", "Message cache is corrupt; conversation history will be refreshed")
