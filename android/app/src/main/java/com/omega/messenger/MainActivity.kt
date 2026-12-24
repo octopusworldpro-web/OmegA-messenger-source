@@ -6513,9 +6513,15 @@ open class MainActivity : Activity() {
         if (threadId != selectedThreadId || !E2EEBridgeManager.isConnected(sessionUserId)) return
         val thread = findThread(threadId) ?: return
         val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+        val effectiveType = effectiveThreadType(threadId, threadType)
         val encrypted = isE2EEThread(threadId, thread, threadType)
+        val groupHistory = isE2EEGroupThread(threadId, thread, threadType)
+        val historyRestored = isE2EEHistoryRestored(sessionUserId)
+        AppDebugLog.record("INFO", "E2EE",
+            "Encrypted history routing: threadType=" + effectiveType + " encrypted=" + encrypted +
+                " group=" + groupHistory + " restored=" + historyRestored + " connected=true")
         if (!encrypted) return
-        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, isE2EEGroupThread(threadId, thread, threadType), 0L, 50) { raw, error ->
+        E2EEBridgeManager.fetchHistory(sessionUserId, threadId, groupHistory, 0L, 50) { raw, error ->
             handler.post {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
