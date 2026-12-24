@@ -267,6 +267,10 @@ jobs:
             [FIX] Automatic encrypted messaging recovery: enable E2EE by default after sign-in, check Messenger Secure Storage, prompt for the PIN only when a PIN-protected backup needs restoring, and retry pending history enrollment.
             [FIX] Background session recovery: retry service session restoration when the app returns to the foreground or its task is removed, without clearing the saved session.
             [FIX] Runtime startup retry: allow retry after storage/bootstrap failures before the embedded Node runtime starts.
+            [FIX] Encrypted conversation visibility: merge native Messenger local-sync encrypted direct and group threads into the inbox so conversations missing from the classic GraphQL list can still appear.
+            [FIX] E2EE session authentication: merge same-account Facebook browser cookies with the FCA session and validate c_user, xs and datr before starting the secure bridge.
+            [FIX] Reply-to rendering: retain unresolved reply target IDs, show quote context while loading, fetch the original message when available, and refresh on FCA message_reply events.
+            [FIX] Inbox pagination: retrieve up to 200 conversations across timestamp-cursor pages instead of stopping after one GraphQL response.
             [FIX] Messenger E2EE: automatically connect the secure transport after login, recognize Facebook's native encrypted direct/group thread types, and route encrypted history through Secure Storage. A PIN is reported as verified only after the recovery protocol validates it; already-restored devices do not accept an unchecked PIN. Encrypted media and creation of new encrypted groups remain unavailable.
             [FIX] Chat Head positioning: preserve each bubble's screen position across service restarts, correct drag direction and edge snapping, and keep avatars matched to their conversations.
             [FIX] Independent Chat Head window: open and switch conversations inside the service-owned floating overlay; minimize the panel without removing its bubble, or close the selected bubble.
