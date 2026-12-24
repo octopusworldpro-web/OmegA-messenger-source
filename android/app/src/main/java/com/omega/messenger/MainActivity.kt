@@ -1852,8 +1852,19 @@ open class MainActivity : Activity() {
             val serverThreadKey = source.optString("serverThreadKey").trim().ifBlank { id }
             val sourceParticipants = try { JSONArray(source.optJSONArray("participants")?.toString() ?: "[]") } catch (_: Exception) { JSONArray() }
             val timestamp = source.optLong("lastActivityTimestampMs", 0L)
-            val existing = byId[id]
+            // E2EE hybrid JIDs and Facebook inbox thread keys can be different IDs.
+            // Match both identities so the normal inbox participant/avatar metadata is retained.
+            val existingEntry = byId.entries.firstOrNull { (key, row) ->
+                key == id || row.optString("threadID") == id ||
+                    (serverThreadKey.isNotBlank() &&
+                        (row.optString("threadID") == serverThreadKey ||
+                            row.optString("serverThreadKey") == serverThreadKey))
+            }
+            val existingKey = existingEntry?.key
+            val existing = existingEntry?.value
             if (existing != null) {
+                if (existingKey != null && existingKey != id) byId.remove(existingKey)
+                existing.put("threadID", id)
                 existing.put("isE2EE", true)
                 existing.put("threadType", type)
                 existing.put("serverThreadKey", serverThreadKey)
