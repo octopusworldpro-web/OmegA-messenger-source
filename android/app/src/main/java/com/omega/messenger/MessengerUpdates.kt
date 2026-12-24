@@ -16,6 +16,16 @@ internal object MessengerUpdates {
     private const val REPO = "OmegA-Messenger-Releases"
     private const val MANIFEST_BASE = "https://raw.githubusercontent.com/$OWNER/$REPO/main/latest-"
 
+    private fun cleanReleaseNotes(raw: String): String =
+        raw.lineSequence()
+            .filterNot { line ->
+                val metadata = line.trim()
+                metadata.matches(Regex("OOMEGA_VERSION_CODE:\\s*\\d+")) ||
+                    metadata.matches(Regex("OOMEGA_APK_SHA256:\\s*[a-fA-F0-9]{64}"))
+            }
+            .dropWhile { it.isBlank() }
+            .joinToString("\n")
+            .trim()
     fun latest(channel: String): MessengerRelease {
         val normalizedChannel = channel.lowercase(java.util.Locale.ROOT)
         require(normalizedChannel == "stable" || normalizedChannel == "beta") { "Unsupported update channel" }
@@ -52,7 +62,7 @@ internal object MessengerUpdates {
             }
             val versionName = manifest.optString("versionName").trim()
             val versionCode = manifest.optLong("versionCode", 0L)
-            val notes = manifest.optString("notes", "")
+            val notes = cleanReleaseNotes(manifest.optString("notes", ""))
             val apkUrl = manifest.optString("apkUrl", "")
             val sha256 = manifest.optString("sha256", "").trim().lowercase(java.util.Locale.ROOT)
             val publishedAtMillis = manifest.optLong("publishedAtMillis", 0L)
