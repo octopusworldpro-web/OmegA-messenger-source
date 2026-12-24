@@ -336,7 +336,12 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       diagnosticRoots.push(...Object.keys(value).slice(0, 20));
     }
 
-    const candidateKey = ["message_thread", "messageThread", "messageThreadV2"].find((key) =>
+    const candidateKey = [
+      "message_thread",
+      "message_thread_v2",
+      "messageThread",
+      "messageThreadV2"
+    ].find((key) =>
       (value as Loose)[key] && typeof (value as Loose)[key] === "object" && !Array.isArray((value as Loose)[key])
     );
     const candidate = candidateKey ? (value as Loose)[candidateKey] : undefined;
@@ -347,6 +352,19 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       if ((candidate as Loose).thread_key && (candidate as Loose).messages != null) {
         break;
       }
+    }
+
+    // Facebook has changed the wrapper field name across GraphQL responses.
+    // Also recognize the thread object by its stable thread-key + messages
+    // shape, even when it is no longer named message_thread.
+    const hasThreadKey = Boolean((value as Loose).thread_key || (value as Loose).threadKey);
+    const hasMessages = (value as Loose).messages != null ||
+      (value as Loose).messageConnection != null ||
+      (value as Loose).message_connection != null ||
+      (value as Loose).messagesConnection != null ||
+      (value as Loose).messages_connection != null;
+    if (hasThreadKey && hasMessages && !candidates.some(({ value: found }) => found === value)) {
+      candidates.push({ value, path: current.path });
     }
 
     const entries = Array.isArray(value)
@@ -363,7 +381,11 @@ export function formatMessagesGraphQLResponse(data: Loose) {
     ((value as Loose).thread_key || (value as Loose).threadKey) &&
     ((value as Loose).messages != null || (value as Loose).messageConnection != null || (value as Loose).message_connection != null)
   )?.value || candidates[0]?.value;
-  const messageConnection = messageThread?.messages ?? messageThread?.messageConnection ?? messageThread?.message_connection;
+  const messageConnection = messageThread?.messages ??
+    messageThread?.messageConnection ??
+    messageThread?.message_connection ??
+    messageThread?.messagesConnection ??
+    messageThread?.messages_connection;
   const normalizeMessageEntries = (entries: Loose) =>
     Array.isArray(entries) ? entries.map((entry: Loose) => entry?.node || entry).filter(Boolean) : null;
   const messageNodes =

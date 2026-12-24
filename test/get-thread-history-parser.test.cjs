@@ -68,5 +68,25 @@ assertFormatted({
     }
   }
 }, "camelCase messageThread response inside Facebook o0 envelope");
+const renamedThreadContainer = {
+  thread_key: { other_user_id: "12345" },
+  thread_type: "ONE_TO_ONE",
+  messages: { nodes: [message] }
+};
+assertFormatted(
+  { o0: { data: { conversation: renamedThreadContainer } } },
+  "thread-key shape inside a renamed Facebook container"
+);
+assertFormatted(
+  { o0: { data: { message_thread_v2: renamedThreadContainer } } },
+  "message_thread_v2 response envelope"
+);
+assertFormatted(
+  { o0: { data: { thread: {
+    thread_key: { other_user_id: "12345" },
+    messages_connection: { edges: [{ node: message }] }
+  } } } },
+  "renamed messages connection field"
+);
 
 console.log("Thread history response parser tests passed");
