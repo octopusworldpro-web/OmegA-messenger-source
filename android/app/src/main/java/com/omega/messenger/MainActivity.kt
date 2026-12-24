@@ -125,6 +125,7 @@ open class MainActivity : Activity() {
     // Keep recently opened conversations immediately available in memory so reopening
     // a chat never flashes a loading screen while the encrypted disk snapshot is read.
     private val messageMemoryCache = mutableMapOf<String, JSONArray>()
+    private val replyResolutionWarnings = mutableSetOf<String>()
     private val conversationScrollPositions = mutableMapOf<String, Int>()
     private var messageRefreshRequestId = 0
     private var messageRefreshInFlightThreadId = ""
@@ -3134,7 +3135,17 @@ open class MainActivity : Activity() {
         for (index in 0 until currentMessages.length()) {
             currentMessages.optJSONObject(index)?.let { history.put(it) }
         }
-        return ReplyMetadata.resolve(message, history)
+        val resolved = ReplyMetadata.resolve(message, history)
+        val hasReplyMetadata = message.has("replyMetadata") || message.has("messageReply") ||
+            message.has("replyTo") || message.has("replyToMessage") || message.has("repliedToMessage")
+        if (resolved == null && hasReplyMetadata) {
+            val messageId = ReplyMetadata.messageId(message)
+            if (messageId.isNotBlank() && replyResolutionWarnings.add(messageId)) {
+                AppDebugLog.record("WARN", "REPLY",
+                    "Reply metadata present but no quoted target could be resolved (history=" + history.length() + ")")
+            }
+        }
+        return resolved
     }
 
     private fun setReplyTarget(message: JSONObject?) {
@@ -3522,6 +3533,9 @@ open class MainActivity : Activity() {
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
         val encryptedThread = isE2EEThread(threadId, activeThread, activeThreadType)
         val isE2EEGroup = isE2EEGroupThread(threadId, activeThread, activeThreadType)
+        val effectiveType = effectiveThreadType(threadId, activeThreadType)
+        AppDebugLog.record("INFO", "E2EE",
+            "Outgoing message routing: threadType=" + effectiveType + " encrypted=" + encryptedThread + " group=" + isE2EEGroup)
         if (encryptedThread && !E2EEBridgeManager.isConnected(sessionUserId)) {
             toast("Secure messaging is still connecting. Please try sending again shortly.")
             return
@@ -3730,6 +3744,21 @@ open class MainActivity : Activity() {
                         .put("timestamp", sent.optLong("timestampMs", System.currentTimeMillis()))
                         .put("type", "message")
                         .put("isE2EE", true)
+                    if (!replyToMessageId.isNullOrBlank()) {
+                        val replyTarget = (0 until currentMessages.length()).mapNotNull { currentMessages.optJSONObject(it) }
+                            .firstOrNull { it.optString("messageID") == replyToMessageId }
+                        val reply = JSONObject()
+                            .put("messageID", replyToMessageId)
+                            .put("messageId", replyToMessageId)
+                        if (replySenderId.isNotBlank()) {
+                            reply.put("senderID", replySenderId)
+                            reply.put("senderId", replySenderId)
+                        }
+                        val preview = replyTarget?.optString("body").orEmpty()
+                            .ifBlank { replyTarget?.optString("snippet").orEmpty() }
+                        if (preview.isNotBlank()) reply.put("body", preview)
+                        localMessage.put("replyTo", reply)
+                    }
                     if (encryptedMediaType.isNotBlank()) localMessage.put("attachments", JSONArray().put(
                         JSONObject().put("type", encryptedMediaType).put("fileName", encryptedMediaName)
                             .put("mimeType", encryptedMediaMime)
@@ -6087,11 +6116,25 @@ open class MainActivity : Activity() {
             val envelope = JSONObject(raw)
             when (envelope.optString("type")) {
                 "e2eeMessage" -> {
-                    val data = envelope.optJSONObject("data") ?: return
-                    val threadId = data.optString("threadId")
-                    val messageId = data.optString("id")
-                    if (threadId.isBlank() || messageId.isBlank()) return
-                    val senderId = data.optString("senderId")
+                    val data = envelope.optJSONObject("data") ?: run {
+                        AppDebugLog.record("WARN", "E2EE", "Decrypted message event had no data object")
+                        return
+                    }
+                    val threadId = data.optString("threadId").trim()
+                    val messageId = data.optString("id").trim()
+                    val senderId = data.optString("senderId").ifBlank {
+                        data.optString("senderJid").substringBefore("@").takeIf { value ->
+                            value.isNotBlank() && value.all { it.isDigit() }
+                        }.orEmpty()
+                    }
+                    if (threadId.isBlank() || messageId.isBlank() || senderId.isBlank()) {
+                        AppDebugLog.record("WARN", "E2EE",
+                            "Decrypted message event was incomplete (thread=" + threadId.isNotBlank() +
+                                ", id=" + messageId.isNotBlank() + ", sender=" + senderId.isNotBlank() + ")")
+                        return
+                    }
+                    val attachments = data.optJSONArray("attachments") ?: JSONArray()
+                    val replyTo = data.optJSONObject("replyTo")
                     val message = JSONObject()
                         .put("messageID", messageId)
                         .put("threadID", threadId)
@@ -6103,13 +6146,23 @@ open class MainActivity : Activity() {
                         .put("timestamp", data.optLong("timestampMs", System.currentTimeMillis()))
                         .put("type", "message")
                         .put("isE2EE", true)
-                    data.optJSONArray("attachments")?.let { message.put("attachments", it) }
-                    data.optJSONObject("replyTo")?.let { message.put("replyTo", it) }
+                    if (attachments.length() > 0) message.put("attachments", attachments)
+                    if (replyTo != null) message.put("replyTo", replyTo)
+                    AppDebugLog.record("INFO", "E2EE",
+                        "Decrypted message received (attachments=" + attachments.length() +
+                            ", reply=" + (replyTo != null) + ", textLength=" + data.optString("text").length + ")")
                     handler.post {
                         if (currentScreen == "conversation" && selectedThreadId == threadId) {
                             applyIncomingMessageEvent(message)
-                        } else if (currentScreen != "conversation") {
-                            refreshThreads()
+                        } else {
+                            // Keep live E2EE plaintext only in memory. MessageCache intentionally
+                            // excludes decrypted E2EE content from persistent plaintext snapshots.
+                            val existing = messageMemoryCache[threadId] ?: JSONArray()
+                            val merged = mergeMessages(existing, JSONArray().put(message))
+                            messageMemoryCache[threadId] = JSONArray(merged.toString())
+                            AppDebugLog.record("INFO", "E2EE",
+                                "Decrypted message retained in session memory for inactive conversation")
+                            if (currentScreen != "conversation") refreshThreads()
                         }
                     }
                 }
@@ -6118,6 +6171,12 @@ open class MainActivity : Activity() {
                     if (data?.optBoolean("isE2EE", false) == true) {
                         AppDebugLog.record("WARN", "E2EE", "Encrypted transport disconnected")
                     }
+                }
+                "error" -> {
+                    val detail = envelope.optJSONObject("data")?.optString("message").orEmpty()
+                        .ifBlank { envelope.optString("message") }
+                    AppDebugLog.record("WARN", "E2EE",
+                        "Encrypted messaging reported an error" + if (detail.isBlank()) "" else ": " + detail.take(160))
                 }
                 "e2eeConnected", "reconnected" -> AppDebugLog.record("INFO", "E2EE", "Encrypted transport ready")
             }
