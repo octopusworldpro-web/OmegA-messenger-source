@@ -920,15 +920,22 @@ func (c *Client) GetThreadType(threadID int64) int64 {
 func (c *Client) GetThreads() []*Thread {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	threads := make([]*Thread, 0, len(c.threadCache))
+	byServerKey := make(map[int64]*Thread, len(c.threadCache))
 	for _, thread := range c.threadCache {
-		if thread == nil {
-			continue
+		if thread == nil { continue }
+		serverKey := thread.ServerThreadKey
+		if serverKey <= 0 { serverKey = thread.ID }
+		existing := byServerKey[serverKey]
+		preferredID := c.preferredThreadIDs[serverKey]
+		if existing == nil || (preferredID > 0 && thread.ID == preferredID) ||
+			(preferredID == 0 && existing.ID == serverKey && thread.ID != serverKey) {
+			copyOfThread := *thread
+			copyOfThread.Participants = append([]ThreadParticipant(nil), thread.Participants...)
+			byServerKey[serverKey] = &copyOfThread
 		}
-		copyOfThread := *thread
-		copyOfThread.Participants = append([]ThreadParticipant(nil), thread.Participants...)
-		threads = append(threads, &copyOfThread)
 	}
+	threads := make([]*Thread, 0, len(byServerKey))
+	for _, thread := range byServerKey { threads = append(threads, thread) }
 	return threads
 }
 

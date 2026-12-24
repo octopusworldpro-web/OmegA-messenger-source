@@ -118,7 +118,7 @@ func buildArchiveRangePayload(device *securehistory.Device, threadJID, serverThr
 
 // fetchArchiveMessages mirrors mautrix-meta's Secure Storage range request,
 // adding the distinct server thread key required by hybrid Messenger threads.
-func fetchArchiveMessages(ctx context.Context, history *securehistory.Client, device *securehistory.Device, threadJID, serverThreadKey string, before bool, timestampMS int64, count int) (*securehistory.MessageRange, error) {
+func FetchArchiveMessages(ctx context.Context, history *securehistory.Client, device *securehistory.Device, threadJID, serverThreadKey string, before bool, timestampMS int64, count int) (*securehistory.MessageRange, error) {
 	if history == nil || history.HTTP == nil || history.AppID == "" { return nil, errors.New("Messenger Secure Storage is unavailable") }
 	payload, err := buildArchiveRangePayload(device, threadJID, serverThreadKey, before, timestampMS, count)
 	if err != nil { return nil, err }

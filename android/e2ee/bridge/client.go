@@ -76,6 +76,7 @@ type Client struct {
 	mu                   sync.RWMutex
 	threadCache          map[int64]*Thread
 	contactCache         map[int64]string
+	preferredThreadIDs   map[int64]int64
 	recentUnreactions    map[string]int64 // key: messageId+actorId, value: timestamp
 	recentUnreactionsMu  sync.RWMutex
 	recentMessages       map[string]recentMessageEvent
@@ -220,6 +221,7 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 		cancel:             cancel,
 		threadCache:        make(map[int64]*Thread),
 		contactCache:       make(map[int64]string),
+		preferredThreadIDs: make(map[int64]int64),
 		recentUnreactions:  make(map[string]int64),
 		recentMessages:     make(map[string]recentMessageEvent),
 		recentE2EEMessages: make(map[string]int64),
@@ -428,9 +430,11 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 	for _, row := range tbl.LSVerifyHybridThreadExists {
 		if row == nil || row.ThreadJID <= 0 || row.ThreadKey <= 0 || !isE2EEThreadType(int(row.ThreadType)) { continue }
 		c.cacheThread(&Thread{ID: row.ThreadJID, ServerThreadKey: row.ThreadKey, Type: int(row.ThreadType), LastActivityTimestampMs: row.LastActivityTimestampMS})
-		if row.ThreadJID != row.ThreadKey {
-			c.mu.Lock(); delete(c.threadCache, row.ThreadKey); c.mu.Unlock()
-		}
+		c.mu.Lock()
+		if c.preferredThreadIDs == nil { c.preferredThreadIDs = make(map[int64]int64) }
+		if c.preferredThreadIDs[row.ThreadKey] == 0 { c.preferredThreadIDs[row.ThreadKey] = row.ThreadJID }
+		if row.ThreadJID != row.ThreadKey { delete(c.threadCache, row.ThreadKey) }
+		c.mu.Unlock()
 		cached++
 	}
 	for _, row := range tbl.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID {
@@ -441,15 +445,23 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 			copyOfThread := *existing; mapped = &copyOfThread
 		} else if existing := c.threadCache[row.ThreadJID]; existing != nil {
 			copyOfThread := *existing; mapped = &copyOfThread
+		} else {
+			for _, existing := range c.threadCache {
+				if existing != nil && existing.ServerThreadKey == row.ThreadKey {
+					copyOfThread := *existing; mapped = &copyOfThread; break
+				}
+			}
 		}
 		c.mu.RUnlock()
 		if mapped != nil && isE2EEThreadType(mapped.Type) {
 			mapped.ID = row.ThreadJID
 			mapped.ServerThreadKey = row.ThreadKey
 			c.cacheThread(mapped)
-			if row.ThreadJID != row.ThreadKey {
-				c.mu.Lock(); delete(c.threadCache, row.ThreadKey); c.mu.Unlock()
-			}
+			c.mu.Lock()
+			if c.preferredThreadIDs == nil { c.preferredThreadIDs = make(map[int64]int64) }
+			c.preferredThreadIDs[row.ThreadKey] = row.ThreadJID
+			if row.ThreadJID != row.ThreadKey { delete(c.threadCache, row.ThreadKey) }
+			c.mu.Unlock()
 			cached++
 		}
 	}
@@ -459,11 +471,16 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 		name := strings.TrimSpace(row.Name)
 		if name == "" { name = c.contactCache[row.ContactID] }
 		var thread *Thread
-		if candidate := c.threadCache[row.ThreadKey]; candidate != nil {
-			thread = candidate
-		} else {
-			for _, candidate := range c.threadCache {
-				if candidate != nil && candidate.ServerThreadKey == row.ThreadKey { thread = candidate; break }
+		if preferredID := c.preferredThreadIDs[row.ThreadKey]; preferredID > 0 {
+			thread = c.threadCache[preferredID]
+		}
+		if thread == nil {
+			if candidate := c.threadCache[row.ThreadKey]; candidate != nil {
+				thread = candidate
+			} else {
+				for _, candidate := range c.threadCache {
+					if candidate != nil && candidate.ServerThreadKey == row.ThreadKey { thread = candidate; break }
+				}
 			}
 		}
 		if thread != nil {

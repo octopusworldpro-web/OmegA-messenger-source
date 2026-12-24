@@ -146,4 +146,15 @@ func TestCacheThreadTableIncludesNativeE2EERowTypes(t *testing.T) {
 			t.Errorf("GetThreadType(%d) = %d, want %d", id, got, want)
 		}
 	}
+	threads := client.GetThreads()
+	if len(threads) != 3 {
+		t.Fatalf("GetThreads returned %d unique conversations, want 3: %+v", len(threads), threads)
+	}
+	var hybrid *Thread
+	for _, thread := range threads {
+		if thread.ServerThreadKey == 34567 { hybrid = thread; break }
+	}
+	if hybrid == nil || hybrid.ID != 45679 {
+		t.Fatalf("preferred hybrid thread alias = %+v, want JID 45679 / server key 34567", hybrid)
+	}
 }

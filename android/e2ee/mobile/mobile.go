@@ -488,7 +488,7 @@ func (b *Bridge) FetchHistory(threadID, serverThreadKey string, isGroup bool, be
 	if device == nil || device.Enrollment != nil {
 		return "", errors.New("Messenger Secure Storage history device is not enrolled")
 	}
-	page, err := fetchArchiveMessages(ctx, history, device, threadID, serverThreadKey, true, beforeTimestamp, count)
+	page, err := bridge.FetchArchiveMessages(ctx, history, device, threadID, serverThreadKey, true, beforeTimestamp, count)
 	if err != nil {
 		return "", err
 	}
