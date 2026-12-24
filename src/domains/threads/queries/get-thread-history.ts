@@ -613,26 +613,26 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
       return promise;
     }
 
-    postGraphqlBatch({
-      defaultFuncs,
-      ctx,
-      form: {
-        av: ctx.userID,
-        queries: JSON.stringify({
-          o0: {
-            doc_id: "1498317363570230",
-            query_params: {
-              id: threadID,
-              message_limit: amount,
-              load_messages: 1,
-              load_read_receipts: false,
-              ...(timestamp == null ? {} : { before: timestamp })
+    const requestHistory = (docId: string, loadReadReceipts: boolean) =>
+      postGraphqlBatch({
+        defaultFuncs,
+        ctx,
+        form: {
+          av: ctx.userID,
+          queries: JSON.stringify({
+            o0: {
+              doc_id: docId,
+              query_params: {
+                id: threadID,
+                message_limit: amount,
+                load_messages: 1,
+                load_read_receipts: loadReadReceipts,
+                ...(timestamp == null ? {} : { before: timestamp })
+              }
             }
-          }
-        })
-      }
-    })
-      .then((resData: Loose) => {
+          })
+        }
+      }).then((resData: Loose) => {
         if (resData?.error) throw resData;
         if (!Array.isArray(resData) || resData.length < 2) {
           throw new Error("getThreadHistory: invalid GraphQL batch response");
@@ -641,9 +641,32 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
         if (!tail || Number(tail.error_results) > 0 || tail.error_results == null) {
           throw new Error("getThreadHistory: GraphQL batch reported an error");
         }
+        return formatMessagesGraphQLResponse(resData[0]);
+      });
 
-        cb(null, formatMessagesGraphQLResponse(resData[0]));
+    requestHistory("1498317363570230", false)
+      .catch((primaryError: Loose) => {
+        const message = String(primaryError?.message || primaryError || "");
+        // Facebook has served the legacy Messenger history document with a
+        // valid batch tail but no message_thread payload for some sessions.
+        // Retry once with the alternate, independently documented history
+        // document before surfacing a failure to the app.
+        if (!/invalid message_thread response|GraphQL batch reported an error/i.test(message)) {
+          throw primaryError;
+        }
+        logError?.("getThreadHistoryGraphQL.primary", primaryError);
+        return requestHistory("1860982147341344", true).catch((fallbackError: Loose) => {
+          const primaryMessage = String(primaryError?.message || primaryError || "primary query failed");
+          const fallbackMessage = String(fallbackError?.message || fallbackError || "fallback query failed");
+          const combined = new Error(
+            "getThreadHistory: primary and compatibility GraphQL queries failed (" +
+            primaryMessage.slice(0, 240) + "; " + fallbackMessage.slice(0, 240) + ")"
+          );
+          (combined as Error & { cause?: Loose }).cause = fallbackError;
+          throw combined;
+        });
       })
+      .then((messages: Loose) => cb(null, messages))
       .catch((error: Loose) => {
         logError?.("getThreadHistoryGraphQL", error);
         cb(error);
