@@ -40,20 +40,23 @@ object EncryptedAppStorage {
     }
 
     private fun encrypt(name: String, plain: ByteArray): ByteArray {
-        val iv = ByteArray(IV_LENGTH).also { java.security.SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        // Android Keystore generates the IV when randomized encryption is required.
+        // Supplying our own GCMParameterSpec here throws "Caller-provided IV not permitted".
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+        val iv = cipher.iv ?: throw IOException("Android Keystore did not return an AES-GCM IV")
+        if (iv.size != IV_LENGTH) {
+            iv.fill(0)
+            throw IOException("Android Keystore returned an invalid AES-GCM IV")
+        }
+        val encrypted = cipher.doFinal(plain)
         try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
-            val encrypted = cipher.doFinal(plain)
-            try {
-                return ByteBuffer.allocate(MAGIC.size + IV_LENGTH + encrypted.size)
-                    .put(MAGIC).put(iv).put(encrypted).array()
-            } finally {
-                encrypted.fill(0)
-            }
+            return ByteBuffer.allocate(MAGIC.size + IV_LENGTH + encrypted.size)
+                .put(MAGIC).put(iv).put(encrypted).array()
         } finally {
             iv.fill(0)
+            encrypted.fill(0)
         }
     }
 

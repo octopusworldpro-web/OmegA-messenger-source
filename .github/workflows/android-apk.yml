@@ -282,6 +282,7 @@ jobs:
             [FIX] Encrypted local data at rest: protect Facebook session cookies and ordinary thread/message snapshots with AES-GCM keys held by Android Keystore; verify each plaintext-to-encrypted migration before replacing the source file.
             [FIX] Background E2EE delivery: restore the secure transport with the verified account session and show muted-aware encrypted-message notifications without a plaintext quick-reply action.
             [FIX] Background E2EE session freshness: use the cookie returned by verified FCA session restoration when re-establishing the encrypted transport.
+            [FIX] Secure storage login: use the Android Keystore-generated AES-GCM IV, preserving the existing encrypted storage format.
             [FIX] Chat Head safety: block ordinary FCA history/send operations for known encrypted conversations until the floating overlay has secure transport support.
             [FIX] Beta download recovery: use a unique destination filename for each replacement request so Android DownloadManager cannot collide with the still-active failed transfer.
             [FIX] CI reproducibility: use npm ci and read-only repository permissions; CI no longer mutates or pushes package-lock.json.

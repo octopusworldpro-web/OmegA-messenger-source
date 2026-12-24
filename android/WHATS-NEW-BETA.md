@@ -48,6 +48,7 @@ No changes queued yet.
 6. Beta release notes may contain only the changes for that Beta update; this cumulative file must retain the full set of changes waiting for Stable.
 
 ## Pending changes for the next Stable release
+- **[FIX] Android Keystore AES-GCM initialization:** let Android Keystore generate the randomized IV during encryption; preserve the existing encrypted file format and legacy decrypt compatibility. Fixes the post-login `Caller-provided IV not permitted` failure.
 - **[FIX] Background E2EE session freshness:** use the refreshed cookie returned by verified FCA session restoration when reconnecting the encrypted transport.
 - **[FIX] Encrypted local data at rest:** Encrypt session cookies and ordinary thread/message snapshots with Android Keystore AES-GCM; upgrade existing plaintext files only after successful verification.
 - **[FIX] Background E2EE delivery:** Restore encrypted transport from the verified background session and deliver muted-aware encrypted notifications without FCA quick reply.
