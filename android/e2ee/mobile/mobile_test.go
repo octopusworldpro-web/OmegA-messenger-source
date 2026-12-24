@@ -46,3 +46,15 @@ func TestIsGroupThreadType(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateMessengerCookieHeader(t *testing.T) {
+	if err := validateMessengerCookieHeader("c_user=123; xs=session; datr=device", "123"); err != nil {
+		t.Fatalf("valid Messenger cookie header rejected: %v", err)
+	}
+	if err := validateMessengerCookieHeader("c_user=123; xs=session", "123"); err == nil {
+		t.Fatal("cookie header without required datr cookie was accepted")
+	}
+	if err := validateMessengerCookieHeader("c_user=456; xs=session; datr=device", "123"); err == nil {
+		t.Fatal("cookie header for a different account was accepted")
+	}
+}
