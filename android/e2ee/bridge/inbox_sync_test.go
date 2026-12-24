@@ -121,6 +121,9 @@ func TestSyncInboxThreadsReportsStalledE2EERange(t *testing.T) {
 func TestCacheThreadTableIncludesNativeE2EERowTypes(t *testing.T) {
 	client := &Client{threadCache: make(map[int64]*Thread)}
 	tbl := &table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{{
+			ThreadKey: 34567, ThreadType: table.ThreadType(15), ThreadName: "Hybrid encrypted thread",
+		}},
 		LSUpdateOrInsertThread: []*table.LSUpdateOrInsertThread{{
 			ThreadKey: 12345, ThreadType: table.ThreadType(8), ThreadName: "Encrypted group",
 			LastActivityTimestampMs: 200, Snippet: "latest",
