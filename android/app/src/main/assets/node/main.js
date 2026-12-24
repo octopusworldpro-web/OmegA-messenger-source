@@ -303,7 +303,7 @@ async function handle(method, payload) {
       const now = Date.now();
       const missing = ids.filter((id) => {
         const cached = senderProfileCache.get(id);
-        if (cached && cached.expiresAt > now) return false;
+        if (cached && cached.expiresAt > now && (cached.name || cached.photo)) return false;
         if (cached) senderProfileCache.delete(id);
         return true;
       });
