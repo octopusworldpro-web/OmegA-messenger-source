@@ -81,6 +81,8 @@ open class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val eventIo = Executors.newSingleThreadExecutor()
     private val progressIo = Executors.newSingleThreadExecutor()
+    // Profile lookups must not block inbox/network work or local message-cache reads.
+    private val profileIo = Executors.newSingleThreadExecutor()
     private val imageIo = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
     private val pollInFlight = AtomicBoolean(false)
@@ -1774,6 +1776,7 @@ open class MainActivity : Activity() {
                         threadLoadError = null
                         renderThreadRows()
                     }
+                    if (requestedFolder == "INBOX") enrichE2EEThreadProfiles(requestedUser, requestedFolder, items)
                     finishThreadRefresh(onComplete)
                 }
             } catch (error: Exception) {
@@ -1862,14 +1865,15 @@ open class MainActivity : Activity() {
                 val resolvedDisplayName = sourceDisplayName.ifBlank { participantDisplayName }
                 if (resolvedDisplayName.isNotBlank() && isFallbackName) existing.put("name", resolvedDisplayName)
                 val existingParticipants = existing.optJSONArray("participants") ?: JSONArray()
-                val hasFakeParticipant = existingParticipants.length() == 1 &&
-                    existingParticipants.optJSONObject(0)?.optString("userID") == id
-                if (sourceParticipants.length() > 0 && (existingParticipants.length() == 0 || hasFakeParticipant)) {
-                    existing.put("participants", sourceParticipants)
+                if (sourceParticipants.length() > 0) {
+                    // Merge by participant ID instead of replacing/ignoring one source.
+                    // FCA rows often have avatar URLs while E2EE rows carry the resolved name.
+                    val mergedParticipants = mergeParticipantRecords(existingParticipants, sourceParticipants)
+                    existing.put("participants", mergedParticipants)
                     val participantIDs = JSONArray()
-                    for (participantIndex in 0 until sourceParticipants.length()) {
-                        val participant = sourceParticipants.optJSONObject(participantIndex) ?: continue
-                        val participantID = participant.optString("userID").ifBlank { participant.optString("contactID") }
+                    for (participantIndex in 0 until mergedParticipants.length()) {
+                        val participant = mergedParticipants.optJSONObject(participantIndex) ?: continue
+                        val participantID = participantId(participant)
                         if (participantID.isNotBlank() && participantID != "null") participantIDs.put(participantID)
                     }
                     existing.put("participantIDs", participantIDs)
@@ -1911,6 +1915,148 @@ open class MainActivity : Activity() {
         val merged = JSONArray()
         ordered.forEach { merged.put(it) }
         return merged
+    }
+
+    private fun participantId(participant: JSONObject): String =
+        participant.optString("userID")
+            .ifBlank { participant.optString("userId") }
+            .ifBlank { participant.optString("id") }
+            .ifBlank { participant.optString("contactID") }
+            .ifBlank { participant.optString("contactId") }
+
+    private fun mergeParticipantRecords(primary: JSONArray, incoming: JSONArray): JSONArray {
+        val merged = JSONArray()
+        val indexes = linkedMapOf<String, Int>()
+        for (index in 0 until primary.length()) {
+            val person = primary.optJSONObject(index) ?: continue
+            val copy = JSONObject(person.toString())
+            val id = participantId(copy)
+            if (id.isNotBlank()) indexes[id] = merged.length()
+            merged.put(copy)
+        }
+        for (index in 0 until incoming.length()) {
+            val person = incoming.optJSONObject(index) ?: continue
+            val id = participantId(person)
+            val existingIndex = indexes[id]
+            if (id.isBlank() || existingIndex == null) {
+                if (id.isNotBlank()) indexes[id] = merged.length()
+                merged.put(JSONObject(person.toString()))
+                continue
+            }
+            val target = merged.optJSONObject(existingIndex) ?: continue
+            val keys = person.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = person.opt(key)
+                if (value == null || value == JSONObject.NULL) continue
+                val incomingText = value.toString().trim()
+                if (incomingText.isBlank() || incomingText == "null") continue
+                val current = target.opt(key)
+                val currentText = current?.toString()?.trim().orEmpty()
+                val isPhotoField = key in setOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
+                val isNameField = key in setOf("name", "fullName", "firstName", "displayName")
+                val currentIsPlaceholder = currentText.isBlank() || currentText.equals("Facebook user", true) ||
+                    currentText.equals("Messenger conversation", true) || currentText.equals("Conversation Messenger", true)
+                val shouldFill = current == null || current == JSONObject.NULL || currentText.isBlank() ||
+                    (isNameField && currentIsPlaceholder && !incomingText.equals("Facebook user", true)) ||
+                    (isPhotoField && !currentText.startsWith("http", true) && incomingText.startsWith("http", true))
+                if (shouldFill) target.put(key, value)
+            }
+        }
+        return merged
+    }
+
+    private fun enrichE2EEThreadProfiles(userId: String, folder: String, snapshot: JSONArray) {
+        if (userId.isBlank() || folder != "INBOX") return
+        val source = try { JSONArray(snapshot.toString()) } catch (_: Exception) { return }
+        profileIo.execute {
+            try {
+                val ids = linkedSetOf<String>()
+                for (threadIndex in 0 until source.length()) {
+                    val thread = source.optJSONObject(threadIndex) ?: continue
+                    if (!thread.optBoolean("isE2EE", false)) continue
+                    val participants = thread.optJSONArray("participants") ?: continue
+                    for (participantIndex in 0 until participants.length()) {
+                        val person = participants.optJSONObject(participantIndex) ?: continue
+                        val id = participantId(person)
+                        if (id.isNotBlank() && id != userId && id.all { it.isDigit() }) ids.add(id)
+                    }
+                }
+                if (ids.isEmpty()) return@execute
+                val response = FcaBridgeClient.call(
+                    "userInfo",
+                    JSONObject().put("userIds", JSONArray(ids.take(200))),
+                    25_000
+                )
+                val users = response.optJSONObject("users") ?: return@execute
+                var changed = false
+                var enriched = 0
+                for (threadIndex in 0 until source.length()) {
+                    val thread = source.optJSONObject(threadIndex) ?: continue
+                    if (!thread.optBoolean("isE2EE", false)) continue
+                    val participants = thread.optJSONArray("participants") ?: continue
+                    for (participantIndex in 0 until participants.length()) {
+                        val person = participants.optJSONObject(participantIndex) ?: continue
+                        val id = participantId(person)
+                        val profile = users.optJSONObject(id) ?: continue
+                        val name = profile.optString("name")
+                            .ifBlank { profile.optString("fullName") }
+                            .ifBlank { profile.optString("firstName") }
+                            .trim()
+                        val photo = profile.optString("thumbSrc")
+                            .ifBlank { profile.optString("profileUrl") }
+                            .ifBlank { profile.optString("profilePicture") }
+                            .trim()
+                        var personChanged = false
+                        val currentName = person.optString("name").trim()
+                        if (name.isNotBlank() && (currentName.isBlank() ||
+                                currentName.equals("Facebook user", true) ||
+                                currentName.equals("Messenger conversation", true) ||
+                                currentName.equals("Conversation Messenger", true))) {
+                            person.put("name", name)
+                            personChanged = true
+                        }
+                        val currentPhoto = listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl")
+                            .map { person.optString(it) }.firstOrNull { it.startsWith("http", true) }.orEmpty()
+                        if (photo.startsWith("http", true) && currentPhoto.isBlank()) {
+                            person.put("profilePicture", photo)
+                            person.put("thumbSrc", photo)
+                            personChanged = true
+                        }
+                        if (personChanged) {
+                            changed = true
+                            enriched++
+                        }
+                    }
+                    val currentTitle = thread.optString("name").trim()
+                    if (isEncryptedPlaceholderName(currentTitle) || currentTitle.equals("Conversation Messenger", true)) {
+                        val resolvedTitle = participantTitle(participants)
+                        if (resolvedTitle.isNotBlank() && resolvedTitle != "Messenger conversation") {
+                            thread.put("name", resolvedTitle)
+                            changed = true
+                        }
+                    }
+                    if (thread.optString("imageSrc").isBlank()) {
+                        val avatar = participantAvatar(participants)
+                        if (avatar.startsWith("http", true)) {
+                            thread.put("imageSrc", avatar)
+                            changed = true
+                        }
+                    }
+                }
+                if (!changed || sessionUserId != userId) return@execute
+                ThreadCache.save(this, userId, folder, source)
+                AppDebugLog.record("INFO", "INBOX", "Resolved E2EE participant profiles from Facebook contacts (updated=$enriched)")
+                handler.post {
+                    if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
+                        threadItems = source
+                        renderThreadRows()
+                    }
+                }
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "INBOX", "E2EE profile enrichment unavailable: " + safeMessage(error).take(120))
+            }
+        }
     }
 
     private fun isConversationMuted(threadId: String): Boolean {
@@ -5430,14 +5576,13 @@ open class MainActivity : Activity() {
         val names = mutableListOf<String>()
         for (index in 0 until participants.length()) {
             val participant = participants.optJSONObject(index) ?: continue
-            val participantId = participant.optString("userID")
-                .ifBlank { participant.optString("userId") }
-                .ifBlank { participant.optString("id") }
-                .ifBlank { participant.optString("contactID") }
+            val id = participantId(participant)
             val name = participant.optString("name")
                 .ifBlank { participant.optString("fullName") }
                 .ifBlank { participant.optString("firstName") }
-            if (name.isNotBlank() && name != "null" && participantId != sessionUserId) names.add(name)
+                .ifBlank { participant.optString("displayName") }
+            if (name.isNotBlank() && name != "null" && !name.equals("Facebook user", true) &&
+                id != sessionUserId) names.add(name)
         }
         return names.take(3).joinToString(", ").ifBlank { "Messenger conversation" }
     }
@@ -7818,10 +7963,13 @@ open class MainActivity : Activity() {
     private fun participantAvatar(participants: JSONArray): String {
         for (i in 0 until participants.length()) {
             val p = participants.optJSONObject(i) ?: continue
-            if (p.optString("userID") != sessionUserId) {
-                val url = p.optString("profilePicture")
-                if (url.startsWith("http")) return url
-            }
+            val id = participantId(p)
+            if (id == sessionUserId) continue
+            val url = listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
+                .asSequence()
+                .map { p.optString(it).trim() }
+                .firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
+            if (!url.isNullOrBlank()) return url
         }
         return ""
     }
