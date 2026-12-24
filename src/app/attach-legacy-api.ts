@@ -34,7 +34,6 @@ const { buildProxy, buildStream } = streamMod;
 
 const {
   generateOfflineThreadingID,
-  generateTimestampRelative,
   generateThreadingID,
   generateTimestampRelative,
   getSignatureID,
