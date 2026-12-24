@@ -3952,7 +3952,7 @@ open class MainActivity : Activity() {
             } catch (error: Exception) {
                 AppDebugLog.record("ERROR", "ATTACHMENT",
                     "Outgoing attachment send failed: encrypted=$encryptedThread, type=$encryptedMediaType, " +
-                        "bytes=$attachmentTotalBytes, error=${safeMessage(error).take(160)}")
+                        "bytes=${encryptedMediaBytes?.size ?: 0}, error=${safeMessage(error).take(160)}")
                 encryptedMediaBytes?.fill(0)
                 handler.post {
                     stopUploadProgressPolling()
