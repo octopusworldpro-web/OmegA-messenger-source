@@ -22,6 +22,9 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[UI] Messenger-style message bubbles:** Size text bubbles to their content while preserving the existing 76% screen-width maximum; long messages wrap at that maximum.
+- **[FIX] Reply-to-bubble detection:** Resolve Facebook reply-source IDs and Matrix-style in-reply-to event IDs against loaded conversation history, while retaining embedded quoted-message previews.
+
 - **[FIX] Facebook message history response parsing:** Decode JSON-serialized per-query batch payloads before locating `message_thread`, and cover the serialized `o0` envelope with a regression test.
 
 - **[FIX] Facebook message history compatibility:** Restore the previously used GraphQL document ID after Facebook rejected the newer query, and omit the first-page `before` cursor when no timestamp exists.
