@@ -89,6 +89,7 @@ open class MainActivity : Activity() {
     private val threadRefreshInFlight = AtomicBoolean(false)
     private val threadRefreshCallbacks = mutableListOf<() -> Unit>()
     private val sessionRestoreStarted = AtomicBoolean(false)
+    private var sessionRestoreRetryTask: Runnable? = null
     private var e2eeRestorePromptedForUser = ""
     private var stableExpiryTask: Runnable? = null
     private var stableMonitorTask: Runnable? = null
@@ -1151,7 +1152,12 @@ open class MainActivity : Activity() {
                 } catch (error: Exception) {
                     lastError = error
                     val message = (error.message ?: "").lowercase()
-                    val transient = listOf("timeout", "timed out", "connection", "bridge", "socket", "network", "closed", "reset", "temporar", "refused").any { message.contains(it) }
+                    val transient = listOf(
+                        "timeout", "timed out", "connection", "bridge", "socket", "network",
+                        "closed", "reset", "temporar", "refused", "enotfound", "unknownhost",
+                        "dns", "unreachable", "no route to host", "eai_again", "getaddrinfo",
+                        "offline", "host is unresolved"
+                    ).any { message.contains(it) }
                     if (!transient || attempt == 3) break
                     try { Thread.sleep(1_000L * (attempt + 1)) } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
@@ -1163,11 +1169,23 @@ open class MainActivity : Activity() {
             val response = restored
             if (response == null) {
                 val reason = lastError?.let { safeMessage(it) } ?: "Unknown session restore error"
-                handler.post { showLogin("Session restore failed: $reason") }
+                val message = (lastError?.message ?: "").lowercase()
+                val networkUnavailable = listOf(
+                    "timeout", "timed out", "connection", "bridge", "socket", "network",
+                    "closed", "reset", "temporar", "refused", "enotfound", "unknownhost",
+                    "dns", "unreachable", "no route to host", "eai_again", "getaddrinfo",
+                    "offline", "host is unresolved"
+                ).any { message.contains(it) }
+                handler.post {
+                    if (networkUnavailable) showSessionRestoreWaiting(reason)
+                    else showLogin("Session restore failed: $reason")
+                }
                 return@execute
             }
             val userId = response.optString("userId").trim()
             handler.post {
+                sessionRestoreRetryTask?.let(handler::removeCallbacks)
+                sessionRestoreRetryTask = null
                 syncFacebookCookies(response.optString("cookie").ifBlank { stored.cookie })
                 sessionUserId = userId
                 resumeE2EE(response.optString("cookie").ifBlank { stored.cookie }, userId)
@@ -1177,6 +1195,56 @@ open class MainActivity : Activity() {
                 startPolling()
             }
         }
+    }
+
+    private fun showSessionRestoreWaiting(reason: String) {
+        currentScreen = "session-restore-waiting"
+        polling = false
+        handler.removeCallbacks(eventPoll)
+        root.animate().cancel()
+        root.removeAllViews()
+        root.addView(header("Restoring saved session", null))
+        root.addView(runtimeStatus)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+        }
+        content.addView(ProgressBar(this).apply { isIndeterminate = true },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(22) })
+        content.addView(label("Waiting for internet connection", 20, ink, true).apply {
+            gravity = Gravity.CENTER
+        })
+        content.addView(label(
+            "Your saved Facebook session is safe. OmegA will retry automatically when the connection is available. You do not need to log in again.",
+            14, muted, false
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(14))
+        })
+        content.addView(label("Last connection error: $reason", 11, muted, false).apply {
+            gravity = Gravity.CENTER
+        })
+        val retry = actionButton("Retry now")
+        retry.setOnClickListener {
+            sessionRestoreRetryTask?.let(handler::removeCallbacks)
+            sessionRestoreRetryTask = null
+            sessionRestoreStarted.set(false)
+            restoreOrShowLogin()
+        }
+        content.addView(retry, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(22)
+        })
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        sessionRestoreRetryTask?.let(handler::removeCallbacks)
+        sessionRestoreRetryTask = Runnable {
+            if (!isFinishing && !isDestroyed && currentScreen == "session-restore-waiting") {
+                sessionRestoreStarted.set(false)
+                restoreOrShowLogin()
+            }
+        }
+        handler.postDelayed(sessionRestoreRetryTask!!, 10_000L)
+        AppDebugLog.record("WARN", "SESSION", "Saved session retained; waiting to retry network restore")
     }
 
     private fun showLogin(errorText: String?) {
@@ -1397,6 +1465,23 @@ open class MainActivity : Activity() {
         webView.settings.allowContentAccess = false
         webView.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         val status = label("Open Facebook and complete sign-in, including any CAPTCHA or checkpoint.", 12, muted, false)
+        val loginFrame = FrameLayout(this)
+        loginFrame.addView(webView, FrameLayout.LayoutParams(-1, -1))
+        val loginLoadingOverlay = FrameLayout(this).apply {
+            setBackgroundColor(page)
+            isClickable = true
+            isFocusable = true
+            visibility = View.VISIBLE
+        }
+        val loginLoadingContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        loginLoadingContent.addView(ProgressBar(this).apply { isIndeterminate = true },
+            LinearLayout.LayoutParams(dp(42), dp(42)).apply { bottomMargin = dp(14) })
+        loginLoadingContent.addView(label("Loading Facebook…", 14, ink, true))
+        loginLoadingOverlay.addView(loginLoadingContent, FrameLayout.LayoutParams(-1, -1))
+        loginFrame.addView(loginLoadingOverlay, FrameLayout.LayoutParams(-1, -1))
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
@@ -1407,7 +1492,13 @@ open class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
                 !isAllowedFacebookLoginUrl(Uri.parse(url))
 
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                loginLoadingOverlay.visibility = View.VISIBLE
+                super.onPageStarted(view, url, favicon)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                loginLoadingOverlay.visibility = View.GONE
                 status.text = if (url.contains("checkpoint", ignoreCase = true) || url.contains("two_factor", ignoreCase = true)) {
                     "Facebook security check detected. Complete it manually, then tap Continue."
                 } else {
@@ -1415,8 +1506,8 @@ open class MainActivity : Activity() {
                 }
             }
         }
+        root.addView(loginFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         webView.loadUrl("https://www.facebook.com/login/")
-        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -6270,6 +6361,23 @@ open class MainActivity : Activity() {
         browser.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         progress.max = 100
+        val browserFrame = FrameLayout(this)
+        browserFrame.addView(browser, FrameLayout.LayoutParams(-1, -1))
+        val browserLoadingOverlay = FrameLayout(this).apply {
+            setBackgroundColor(page)
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+        }
+        val browserLoadingContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        browserLoadingContent.addView(ProgressBar(this).apply { isIndeterminate = true },
+            LinearLayout.LayoutParams(dp(42), dp(42)).apply { bottomMargin = dp(14) })
+        browserLoadingContent.addView(label("Loading page…", 14, ink, true))
+        browserLoadingOverlay.addView(browserLoadingContent, FrameLayout.LayoutParams(-1, -1))
+        browserFrame.addView(browserLoadingOverlay, FrameLayout.LayoutParams(-1, -1))
         browser.webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progress.progress = newProgress
@@ -6280,6 +6388,7 @@ open class MainActivity : Activity() {
             private var pageLoadStartedAt = 0L
             private var logoutNavigationObserved = false
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                browserLoadingOverlay.visibility = View.VISIBLE
                 val uri = Uri.parse(url)
                 if (uri.host?.lowercase()?.let { it == "facebook.com" || it.endsWith(".facebook.com") } == true &&
                     uri.path.orEmpty().contains("logout", ignoreCase = true)) {
@@ -6319,10 +6428,14 @@ open class MainActivity : Activity() {
                     return
                 }
                 AppDebugLog.record("INFO", "BROWSER", "Page load finished: " + (uri.host ?: "unknown host") + " (" + elapsed + " ms)")
+                browserLoadingOverlay.visibility = View.GONE
                 super.onPageFinished(view, url)
             }
             override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame) AppDebugLog.record("ERROR", "BROWSER", "Main page load failed: " + (request.url.host ?: "unknown host") + "; code=" + error.errorCode + "; " + error.description)
+                if (request.isForMainFrame) {
+                    browserLoadingOverlay.visibility = View.GONE
+                    AppDebugLog.record("ERROR", "BROWSER", "Main page load failed: " + (request.url.host ?: "unknown host") + "; code=" + error.errorCode + "; " + error.description)
+                }
                 super.onReceivedError(view, request, error)
             }
             override fun onReceivedHttpError(view: WebView, request: android.webkit.WebResourceRequest, response: android.webkit.WebResourceResponse) {
@@ -6383,8 +6496,9 @@ open class MainActivity : Activity() {
         }
         root.addView(browserActions)
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(3)))
-        root.addView(browser, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(browserFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         if (url.isNotBlank() && browser.url != url) browser.loadUrl(url)
+        else if (browser.url.isNullOrBlank()) browserLoadingOverlay.visibility = View.VISIBLE
     }
 
     private fun returnBrowserToConversation(threadId: String) {

@@ -283,6 +283,8 @@ jobs:
             [FIX] Independent Chat Head window: open and switch conversations inside the service-owned floating overlay; minimize the panel without removing its bubble, or close the selected bubble.
             [IMPROVEMENT] Update download diagnostics: show DownloadManager state and pause/failure reasons, and record status transitions and stalled-at-zero progress in private on-device logs.
             [FIX] Beta update downloads: recover missing DownloadManager records, requests stuck in STATUS_PENDING at 0 bytes after 60 seconds, and transient failures; replace a zero-byte request stuck in Android's waiting-to-retry state after 90 seconds, with up to three bounded recovery attempts using unique destination files. Stable download behavior remains unchanged.
+            [FIX] Session restore: treat DNS lookup failures, offline states, timeouts and other transport errors as temporary; retain saved cookies and retry automatically instead of showing the login page.
+            [UX] Facebook WebView: show a centered loading overlay while the main browser page is loading, then dismiss it at onPageFinished without waiting for all page resources.
             [FIX] Hidden download access: hiding the progress panel no longer loses the active download; Settings shows Downloading and reopens the existing transfer.
             [FIX] Download cancellation: keep Cancel as the explicit action that stops and removes the active APK download.
             [IMPROVEMENT] Session polling: remove the extra periodic Facebook thread-list request used only for background session validation while retaining FCA checkpoint and session-invalid handling.

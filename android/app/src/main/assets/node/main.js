@@ -216,7 +216,22 @@ async function handle(method, payload) {
         sessionEmitter.on('checkpoint_282', () => reportInvalidSession('Facebook checkpoint detected'));
         sessionEmitter.on('checkpoint_956', () => reportInvalidSession('Facebook checkpoint detected'));
         sessionEmitter.on('loginBlocked', () => reportInvalidSession('Facebook blocked this session'));
-        sessionEmitter.on('autoLoginFailed', (detail) => reportInvalidSession(detail && detail.error ? detail.error : 'Facebook session expired'));
+        sessionEmitter.on('autoLoginFailed', (detail) => {
+          const failure = detail && detail.error ? detail.error : detail;
+          const text = String(
+            failure && (failure.message || failure.error || failure.code) || failure || ''
+          ).toLowerCase();
+          const transientNetworkFailure = [
+            'enotfound', 'eai_again', 'unknownhost', 'getaddrinfo', 'dns',
+            'econnreset', 'econnrefused', 'etimedout', 'timeout', 'timed out',
+            'network', 'socket', 'unreachable', 'fetch failed', 'offline'
+          ].some((marker) => text.includes(marker));
+          if (transientNetworkFailure) {
+            console.warn('[SESSION] Ignoring transient auto-login network failure; saved session retained.');
+            return;
+          }
+          reportInvalidSession(failure || 'Facebook session expired');
+        });
       }
 
       // Authentication and identity are now verified. Enable realtime only
