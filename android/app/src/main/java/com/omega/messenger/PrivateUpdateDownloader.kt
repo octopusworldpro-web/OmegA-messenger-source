@@ -27,6 +27,8 @@ internal object PrivateUpdateDownloader {
     @Volatile private var running = false
     @Volatile private var activeCall: okhttp3.Call? = null
     @Volatile private var workerThread: Thread? = null
+    @Volatile private var notificationContext: Context? = null
+    @Volatile private var notificationRelease: MessengerRelease? = null
 
     private fun directory(context: Context) = File(context.filesDir, "updates").apply { mkdirs() }
     private fun partial(context: Context) = File(directory(context), "messenger-update.apk.part")
@@ -128,6 +130,9 @@ internal object PrivateUpdateDownloader {
 
     fun start(context: Context, release: MessengerRelease, listener: (Long, Long, String, String?) -> Unit) {
         listeners.add(listener)
+        notificationContext = context.applicationContext
+        notificationRelease = release
+        UpdateDownloadNotificationService.start(context.applicationContext, release)
         synchronized(lock) {
             if (running) return
             running = true
@@ -149,6 +154,8 @@ internal object PrivateUpdateDownloader {
                     listeners.clear()
                     activeCall = null
                     workerThread = null
+                    notificationContext = null
+                    notificationRelease = null
                 }
             }
         }, "omega-private-update").apply { isDaemon = true }
@@ -157,6 +164,11 @@ internal object PrivateUpdateDownloader {
     }
 
     private fun publish(downloaded: Long, total: Long, state: String, error: String?) {
+        val appContext = notificationContext
+        val release = notificationRelease
+        if (appContext != null && release != null) {
+            UpdateDownloadNotificationService.update(appContext, release, downloaded, total, state, error)
+        }
         listeners.forEach { callback -> try { callback(downloaded, total, state, error) } catch (_: Exception) { } }
     }
 
