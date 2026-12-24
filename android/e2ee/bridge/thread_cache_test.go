@@ -94,6 +94,35 @@ func TestCacheThreadTablePreservesHybridServerKeyAndParticipantName(t *testing.T
 	}
 }
 
+func TestCacheThreadTableAppliesLateParticipantName(t *testing.T) {
+	client := &Client{FBID: 999}
+	client.cacheThreadTable(&table.LSTable{
+		LSVerifyContactParticipantExist: []*table.LSVerifyContactParticipantExist{
+			{ContactID: 3003, ThreadKey: 1001, Name: "Alice Example"},
+		},
+	})
+	client.cacheThread(&Thread{ID: 2002, ServerThreadKey: 1001, Type: 15, Participants: []ThreadParticipant{{UserID: 3003}}})
+	threads := client.GetThreads()
+	if len(threads) != 1 { t.Fatalf("thread cache has %d rows, want 1", len(threads)) }
+	if threads[0].Name != "Alice Example" { t.Fatalf("thread name = %q, want Alice Example", threads[0].Name) }
+	if len(threads[0].Participants) != 1 || threads[0].Participants[0].Name != "Alice Example" {
+		t.Fatalf("late participant name was not applied: %+v", threads[0].Participants)
+	}
+}
+
+func TestCacheThreadTableUpdatesBlankParticipantName(t *testing.T) {
+	client := &Client{FBID: 999, threadCache: map[int64]*Thread{
+		2002: {ID: 2002, ServerThreadKey: 1001, Type: 15, Participants: []ThreadParticipant{{UserID: 3003}}},
+	}}
+	client.cacheThreadTable(&table.LSTable{
+		LSVerifyContactParticipantExist: []*table.LSVerifyContactParticipantExist{
+			{ContactID: 3003, ThreadKey: 1001, Name: "Alice Example"},
+		},
+	})
+	thread := client.GetThreads()[0]
+	if thread.Participants[0].Name != "Alice Example" { t.Fatalf("participant name = %q, want Alice Example", thread.Participants[0].Name) }
+}
+
 func TestBuildArchiveRangePayloadSeparatesHybridThreadIdentifiers(t *testing.T) {
 	device := &securehistory.Device{
 		ID: "device-id", BackupID: "backup-id", MailboxRootKey: []byte("mailbox-root-key"),

@@ -861,6 +861,27 @@ func (c *Client) cacheThread(thread *Thread) {
 			thread.LastActivityTimestampMs = existing.LastActivityTimestampMs
 		}
 	}
+	serverKey := thread.ServerThreadKey
+	if serverKey <= 0 { serverKey = thread.ID }
+	if pending := c.participantCache[serverKey]; len(pending) > 0 {
+		for userID, name := range pending {
+			if strings.TrimSpace(name) == "" { continue }
+			found := false
+			for i := range thread.Participants {
+				if thread.Participants[i].UserID == userID {
+					found = true
+					if strings.TrimSpace(thread.Participants[i].Name) == "" { thread.Participants[i].Name = name }
+					break
+				}
+			}
+			if !found { thread.Participants = append(thread.Participants, ThreadParticipant{UserID: userID, Name: name}) }
+			if thread.Type != 8 && thread.Type != 16 &&
+				(strings.TrimSpace(thread.Name) == "" || strings.EqualFold(strings.TrimSpace(thread.Name), "Encrypted") ||
+					strings.HasPrefix(strings.ToLower(strings.TrimSpace(thread.Name)), "encrypted chat ·")) {
+				thread.Name = name
+			}
+		}
+	}
 	c.threadCache[thread.ID] = thread
 }
 

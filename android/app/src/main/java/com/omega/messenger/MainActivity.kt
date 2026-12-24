@@ -1852,8 +1852,11 @@ open class MainActivity : Activity() {
                 existing.put("serverThreadKey", serverThreadKey)
                 existing.put("isGroup", isGroup)
                 val existingName = existing.optString("name").trim()
-                val isFallbackName = existingName.startsWith("Encrypted chat ·") || existingName.startsWith("Encrypted group ·")
-                if (sourceName.isNotBlank() && (existingName.isBlank() || isFallbackName)) existing.put("name", sourceName)
+                val sourceDisplayName = sourceName.takeUnless { isEncryptedPlaceholderName(it) }.orEmpty()
+                val participantDisplayName = participantTitle(sourceParticipants).takeUnless { it == "Messenger conversation" }.orEmpty()
+                val isFallbackName = existingName.isBlank() || isEncryptedPlaceholderName(existingName)
+                val resolvedDisplayName = sourceDisplayName.ifBlank { participantDisplayName }
+                if (resolvedDisplayName.isNotBlank() && isFallbackName) existing.put("name", resolvedDisplayName)
                 val existingParticipants = existing.optJSONArray("participants") ?: JSONArray()
                 val hasFakeParticipant = existingParticipants.length() == 1 &&
                     existingParticipants.optJSONObject(0)?.optString("userID") == id
@@ -1871,9 +1874,10 @@ open class MainActivity : Activity() {
                 if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
                 continue
             }
-            val displayName = sourceName.ifBlank {
-                if (isGroup) "Encrypted group · ${id.takeLast(4)}" else "Encrypted chat · ${id.takeLast(4)}"
-            }
+            val participantDisplayName = participantTitle(sourceParticipants).takeUnless { it == "Messenger conversation" }.orEmpty()
+            val displayName = sourceName.takeUnless { isEncryptedPlaceholderName(it) }.orEmpty()
+                .ifBlank { participantDisplayName }
+                .ifBlank { if (isGroup) "Encrypted group · ${id.takeLast(4)}" else "Encrypted chat · ${id.takeLast(4)}" }
             val participants = sourceParticipants
             val participantIDs = JSONArray()
             for (participantIndex in 0 until participants.length()) {
@@ -3083,7 +3087,7 @@ open class MainActivity : Activity() {
             }
             for (a in 0 until attachments.length()) {
                 val attachment = attachments.optJSONObject(a) ?: continue
-                val type = attachment.optString("type").lowercase()
+                val type = attachmentDisplayType(attachment)
                 val viewOnce = viewOnceMessage
                 val urlKeys = if (type.contains("video") || type.contains("audio")) {
                     listOf("playableUrl", "url", "previewUrl", "thumbnailUrl")
@@ -3101,7 +3105,7 @@ open class MainActivity : Activity() {
                     })
                     continue
                 }
-                if (type.contains("photo") || type.contains("image") || type.contains("sticker") || type.contains("animated")) {
+                if (type.contains("photo") || type.contains("image") || type.contains("sticker") || type.contains("animated") || type == "gif") {
                     if (url.isNotBlank()) {
                         val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setOnClickListener { openMedia(url) } }
                         bubble.addView(image, LinearLayout.LayoutParams(-1, dp(210)).apply { setMargins(0, dp(5), 0, dp(5)) })
@@ -3242,8 +3246,12 @@ open class MainActivity : Activity() {
             currentMessages.optJSONObject(index)?.let { history.put(it) }
         }
         val resolved = ReplyMetadata.resolve(message, history)
-        val hasReplyMetadata = message.has("replyMetadata") || message.has("messageReply") ||
-            message.has("replyTo") || message.has("replyToMessage") || message.has("repliedToMessage")
+        val hasReplyMetadata = message.has("replyMetadata") || message.has("reply_metadata") ||
+            message.has("messageReply") || message.has("message_reply") ||
+            message.has("replyTo") || message.has("replyToMessage") || message.has("repliedToMessage") ||
+            message.has("replyMessage") || message.has("replyMessageId") || message.has("reply_message_id") ||
+            message.has("reply_to_message") || message.has("replied_to_message") ||
+            message.has("quotedMessage") || message.has("quoted_message")
         if (resolved == null && hasReplyMetadata) {
             val messageId = ReplyMetadata.messageId(message)
             if (messageId.isNotBlank() && replyResolutionWarnings.add(messageId)) {
@@ -3844,12 +3852,11 @@ open class MainActivity : Activity() {
                         encryptedMediaBytes = bytes
                         encryptedMediaName = attachmentName
                         encryptedMediaMime = attachmentType
-                        encryptedMediaType = when {
-                            attachmentType.startsWith("image/", true) -> "image"
-                            attachmentType.startsWith("video/", true) -> "video"
-                            attachmentType.startsWith("audio/", true) -> "audio"
-                            else -> "file"
-                        }
+                        encryptedMediaType = inferMediaType(attachmentType, attachmentName)
+                        AppDebugLog.record("INFO", "ATTACHMENT",
+                            "Selected attachment: mime=${attachmentType.substringBefore(';').take(80)}, bytes=${bytes.size}, " +
+                                "encrypted=true, classified=$encryptedMediaType, extension=${attachmentName.substringAfterLast('.', "").lowercase().take(12)}"
+                        )
                     } else {
                         payload.put("attachmentBase64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
                         payload.put("attachmentName", attachmentName)
@@ -3943,6 +3950,9 @@ open class MainActivity : Activity() {
                     refreshThreads()
                 }
             } catch (error: Exception) {
+                AppDebugLog.record("ERROR", "ATTACHMENT",
+                    "Outgoing attachment send failed: encrypted=$encryptedThread, type=$encryptedMediaType, " +
+                        "bytes=$attachmentTotalBytes, error=${safeMessage(error).take(160)}")
                 encryptedMediaBytes?.fill(0)
                 handler.post {
                     stopUploadProgressPolling()
@@ -4349,7 +4359,7 @@ open class MainActivity : Activity() {
         val downloadable = mutableListOf<DownloadItem>()
         for (i in 0 until attachments.length()) {
             val item = attachments.optJSONObject(i) ?: continue
-            val type = item.optString("type").lowercase()
+            val type = attachmentDisplayType(item)
             val rawName = item.optString("fileName").ifBlank { item.optString("filename") }
                 .ifBlank { item.optString("name") }.ifBlank { "attachment_${i + 1}" }
             val mime = item.optString("mimeType").ifBlank {
@@ -5358,6 +5368,33 @@ open class MainActivity : Activity() {
         return row
     }
 
+    private fun inferMediaType(mimeType: String, filename: String): String {
+        val mime = mimeType.substringBefore(';').trim().lowercase()
+        if (mime.startsWith("image/")) return "image"
+        if (mime.startsWith("video/")) return "video"
+        if (mime.startsWith("audio/")) return "audio"
+        return when (filename.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp" -> "image"
+            "mp4", "m4v", "mov", "webm", "mkv", "3gp" -> "video"
+            "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "amr", "wma" -> "audio"
+            else -> "file"
+        }
+    }
+
+    private fun attachmentDisplayType(attachment: JSONObject): String {
+        val rawType = attachment.optString("type").trim().lowercase()
+        val mimeType = attachment.optString("mimeType")
+        val filename = attachment.optString("fileName").ifBlank { attachment.optString("filename") }.ifBlank { attachment.optString("name") }
+        val inferred = inferMediaType(mimeType, filename)
+        return if (rawType.isBlank() || rawType == "file" || rawType == "document" || rawType == "unknown") inferred else rawType
+    }
+
+    private fun isEncryptedPlaceholderName(value: String): Boolean {
+        val name = value.trim()
+        return name.equals("Encrypted", true) || name.startsWith("Encrypted chat ·", true) ||
+            name.startsWith("Encrypted group ·", true) || name.equals("Messenger conversation", true)
+    }
+
     private fun participantTitle(participants: JSONArray): String {
         val names = mutableListOf<String>()
         for (index in 0 until participants.length()) {
@@ -6363,6 +6400,8 @@ open class MainActivity : Activity() {
         if (caption.isNotBlank() && mediaType !in setOf("image", "video")) {
             throw IOException("Encrypted audio and documents do not support captions here. Send the text separately.")
         }
+        AppDebugLog.record("INFO", "E2EE_MEDIA",
+            "Encrypted media send started: type=$mediaType, mime=${mimeType.substringBefore(';').take(80)}, bytes=${data.size}, group=$isGroup")
         val latch = CountDownLatch(1)
         var result: String? = null
         var failure: String? = null
@@ -6371,7 +6410,11 @@ open class MainActivity : Activity() {
             result = value; failure = error; latch.countDown()
         }
         if (!latch.await(120, TimeUnit.SECONDS)) throw IOException("Encrypted media send timed out")
-        failure?.let { throw IOException(it) }
+        failure?.let {
+            AppDebugLog.record("ERROR", "E2EE_MEDIA", "Encrypted media send failed: type=$mediaType, error=${it.take(160)}")
+            throw IOException(it)
+        }
+        AppDebugLog.record("INFO", "E2EE_MEDIA", "Encrypted media send completed: type=$mediaType")
         return JSONObject(result ?: throw IOException("Encrypted media send returned no result"))
     }
 

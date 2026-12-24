@@ -12,9 +12,10 @@ object ReplyMetadata {
     private val messageIdKeys = setOf(
         "messageid", "mid", "replysourceid", "replysourcemessageid",
         "replysourcefbid", "replysourcemessagefbid", "replytomessageid",
-        "replytomessagefbid", "repliedtomessageid", "repliedtomessagefbid",
-        "quotedmessageid", "quotedmessagefbid", "targetmessageid",
-        "sourcemessageid", "eventid"
+        "replytomessagefbid", "replymessageid", "replymessagefbid", "replymid",
+        "replytoid", "repliedtomessageid", "repliedtomessagefbid", "repliedtomid",
+        "quotedmessageid", "quotedmessagefbid", "quotedmid", "quotedid",
+        "targetmessageid", "targetid", "parentmessageid", "sourcemessageid", "eventid"
     )
     private val bodyKeys = arrayOf(
         "body", "snippet", "text", "messageText", "message_text"
@@ -140,11 +141,16 @@ object ReplyMetadata {
             message.optJSONObject("messageReply"),
             message.optJSONObject("replyTo"),
             message.optJSONObject("replyToMessage"),
-            message.optJSONObject("repliedToMessage")
+            message.optJSONObject("repliedToMessage"),
+            message.optJSONObject("replyMessage"),
+            message.optJSONObject("reply_to_message"),
+            message.optJSONObject("replied_to_message"),
+            message.optJSONObject("quotedMessage"),
+            message.optJSONObject("quoted_message")
         )
         for (quote in directQuotes) resolveEmbeddedQuote(quote)?.let { return it }
 
-        val replyMetadata = message.optJSONObject("replyMetadata")
+        val replyMetadata = message.optJSONObject("replyMetadata") ?: message.optJSONObject("reply_metadata")
         if (replyMetadata != null) {
             val metadataQuotes = listOf(
                 replyMetadata.optJSONObject("replied_to_message"),

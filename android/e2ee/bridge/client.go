@@ -76,6 +76,7 @@ type Client struct {
 	mu                   sync.RWMutex
 	threadCache          map[int64]*Thread
 	contactCache         map[int64]string
+	participantCache     map[int64]map[int64]string
 	preferredThreadIDs   map[int64]int64
 	recentUnreactions    map[string]int64 // key: messageId+actorId, value: timestamp
 	recentUnreactionsMu  sync.RWMutex
@@ -221,6 +222,7 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 		cancel:             cancel,
 		threadCache:        make(map[int64]*Thread),
 		contactCache:       make(map[int64]string),
+		participantCache:   make(map[int64]map[int64]string),
 		preferredThreadIDs: make(map[int64]int64),
 		recentUnreactions:  make(map[string]int64),
 		recentMessages:     make(map[string]recentMessageEvent),
@@ -395,6 +397,7 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 	// Messenger contact-participant rows contain the real names for hybrid E2EE DMs.
 	c.mu.Lock()
 	if c.contactCache == nil { c.contactCache = make(map[int64]string) }
+	if c.participantCache == nil { c.participantCache = make(map[int64]map[int64]string) }
 	for _, row := range tbl.LSDeleteThenInsertContact {
 		if row != nil && row.Id > 0 && strings.TrimSpace(row.Name) != "" {
 			c.contactCache[row.Id] = strings.TrimSpace(row.Name)
@@ -470,6 +473,10 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 		c.mu.Lock()
 		name := strings.TrimSpace(row.Name)
 		if name == "" { name = c.contactCache[row.ContactID] }
+		if name != "" {
+			if c.participantCache[row.ThreadKey] == nil { c.participantCache[row.ThreadKey] = make(map[int64]string) }
+			c.participantCache[row.ThreadKey][row.ContactID] = name
+		}
 		var thread *Thread
 		if preferredID := c.preferredThreadIDs[row.ThreadKey]; preferredID > 0 {
 			thread = c.threadCache[preferredID]
@@ -485,11 +492,19 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 		}
 		if thread != nil {
 			found := false
-			for _, participant := range thread.Participants {
-				if participant.UserID == row.ContactID { found = true; break }
+			for i := range thread.Participants {
+				if thread.Participants[i].UserID == row.ContactID {
+					found = true
+					if name != "" && strings.TrimSpace(thread.Participants[i].Name) == "" { thread.Participants[i].Name = name }
+					break
+				}
 			}
 			if !found { thread.Participants = append(thread.Participants, ThreadParticipant{UserID: row.ContactID, Name: name}) }
-			if thread.Name == "" && name != "" && thread.Type != 8 && thread.Type != 16 { thread.Name = name }
+			if name != "" && thread.Type != 8 && thread.Type != 16 &&
+				(strings.TrimSpace(thread.Name) == "" || strings.EqualFold(strings.TrimSpace(thread.Name), "Encrypted") ||
+					strings.HasPrefix(strings.ToLower(strings.TrimSpace(thread.Name)), "encrypted chat ·")) {
+				thread.Name = name
+			}
 		}
 		c.mu.Unlock()
 	}

@@ -268,6 +268,11 @@ jobs:
             [FIX] Background session recovery: retry service session restoration when the app returns to the foreground or its task is removed, without clearing the saved session.
             [FIX] Runtime startup retry: allow retry after storage/bootstrap failures before the embedded Node runtime starts.
             [FIX] Encrypted conversation visibility: merge native Messenger local-sync encrypted direct and group threads into the inbox so conversations missing from the classic GraphQL list can still appear.
+            [FIX] E2EE participant names: retain local-sync participant names across thread-cache timing and replace generic encrypted placeholders when real names are available.
+            [FIX] Encrypted photo rendering: infer image attachments from MIME type and filename when the upstream attachment type is generic, and route encrypted image downloads through the image media path.
+            [FIX] Group reply metadata compatibility: recognize additional reply/quote message-ID aliases and nested quoted-message variants.
+            [FIX] Audio attachment classification: infer common audio formats from filenames when the document provider reports a generic MIME type.
+            [IMPROVEMENT] Attachment diagnostics: record safe media type, MIME, byte size, and encrypted send success/failure stage without recording file bytes or message content.
             [FIX] Native E2EE inbox discovery: use Messenger local-sync SyncGroup 95, wait for each thread-range cursor update, and cache verified, updated and hybrid encrypted thread rows.
             [FIX] E2EE session authentication: merge same-account Facebook browser cookies with the FCA session and validate c_user, xs and datr before starting the secure bridge.
             [FIX] Reply-to rendering: retain unresolved reply target IDs, show quote context while loading, fetch the original message when available, and refresh on FCA message_reply events.
