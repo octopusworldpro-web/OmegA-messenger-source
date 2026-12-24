@@ -22,6 +22,11 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Missing encrypted DMs:** Merge encrypted conversations discovered by Messenger local sync into the inbox, including native direct and group thread types.
+- **[FIX] E2EE session bootstrap:** Merge same-account Facebook browser cookies into the secure bridge session and validate the required Facebook session cookies before connecting.
+- **[FIX] Reply previews:** Keep unresolved reply targets visible, fetch the exact original message when available, and refresh the conversation for FCA reply events.
+- **[FIX] Inbox pagination:** Fetch additional conversation pages instead of relying on a single GraphQL thread-list response.
+
 - **[FIX] Android event polling build:** Remove a duplicate local event-type declaration that prevented the Beta APK from compiling; preserve existing event and mute-filter behavior.
 
 - **[FIX] Reply metadata resolution:** Handle FCA Delta `messageReply` / `repliedToMessage`, GraphQL quote metadata, nested message IDs, and outgoing E2EE reply previews.
