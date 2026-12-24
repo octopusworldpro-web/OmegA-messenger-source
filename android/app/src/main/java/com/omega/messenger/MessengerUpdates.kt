@@ -73,14 +73,19 @@ internal object MessengerUpdates {
             throw error
         } finally { connection.disconnect() }
     }
-    fun enqueueDownload(context: Context, release: MessengerRelease): Long {
+    fun enqueueDownload(context: Context, release: MessengerRelease, recoveryAttempt: Int? = null): Long {
         val request = DownloadManager.Request(Uri.parse(release.apkUrl))
             .setTitle("OmegA Messenger ${release.versionName}")
             .setDescription("Downloading app update")
             .setMimeType("application/vnd.android.package-archive")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                if (release.channel == "beta") "omega-messenger-beta.apk" else "omega-messenger-stable.apk")
+                when {
+                    release.channel == "beta" && recoveryAttempt != null ->
+                        "omega-messenger-beta-recovery-$recoveryAttempt-${System.currentTimeMillis()}.apk"
+                    release.channel == "beta" -> "omega-messenger-beta.apk"
+                    else -> "omega-messenger-stable.apk"
+                })
             .setAllowedOverMetered(true).setAllowedOverRoaming(false)
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         return manager.enqueue(request)

@@ -7,8 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
@@ -45,10 +47,25 @@ class BackgroundMessagingService : Service() {
     private val pendingReplies = ConcurrentLinkedQueue<JSONObject>()
     private val threadMetadata = HashMap<String, JSONObject>()
     private var threadMetadataLoadedAt = 0L
+    private var e2eeReceiverRegistered = false
+    private val notifiedE2EEEvents = LinkedHashSet<String>()
+    private val e2eeEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            handleE2EEEvent(intent?.getStringExtra(E2EEBridgeManager.EXTRA_EVENT_JSON))
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        val e2eeFilter = IntentFilter(E2EEBridgeManager.ACTION_EVENT)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(e2eeEventReceiver, e2eeFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(e2eeEventReceiver, e2eeFilter)
+        }
+        e2eeReceiverRegistered = true
         startForeground(SERVICE_NOTIFICATION_ID, serviceNotification("Connecting securely…"))
     }
 
@@ -116,6 +133,7 @@ class BackgroundMessagingService : Service() {
                     }
                     userId = restoredId
                     sessionReady = true
+                    startE2EEBridge(stored)
                     updateServiceNotification("Connected • waiting for messages")
                     sendPendingReplies()
                     startPollingIfNeeded()
@@ -135,6 +153,7 @@ class BackgroundMessagingService : Service() {
         sessionReady = false
         userId = ""
         pollGeneration.incrementAndGet()
+        try { E2EEBridgeManager.stop(this) } catch (_: Exception) { }
         pendingReplies.clear()
         worker.execute {
             try { FcaBridgeClient.call("logout") } catch (_: Exception) { }
@@ -185,6 +204,77 @@ class BackgroundMessagingService : Service() {
                     }
                 }
             }
+        }
+    }
+
+    private fun startE2EEBridge(stored: StoredFcaSession) {
+        try {
+            val cookieHeader = FacebookCookieUtils.buildE2EECookieHeader(this, stored.cookie, stored.userId)
+            E2EEBridgeManager.start(this, cookieHeader, stored.userId) { ok, message ->
+                AppDebugLog.record(
+                    if (ok) "INFO" else "WARN",
+                    "E2EE",
+                    if (ok) "Background encrypted transport connected"
+                    else "Background encrypted transport unavailable: " + message.take(160)
+                )
+            }
+        } catch (error: Exception) {
+            AppDebugLog.recordException("WARN", "E2EE", "Background encrypted transport startup failed", error)
+        }
+    }
+
+    private fun handleE2EEEvent(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        val envelope = try { JSONObject(raw) } catch (_: Exception) { return }
+        if (envelope.optString("type") != "e2eeMessage") return
+        val data = envelope.optJSONObject("data") ?: return
+        val threadId = data.optString("threadId").trim()
+        val messageId = data.optString("id").trim()
+        val senderId = data.optString("senderId").ifBlank {
+            data.optString("senderJid").substringBefore("@").takeIf { value ->
+                value.isNotBlank() && value.all { it.isDigit() }
+            }.orEmpty()
+        }
+        if (threadId.isBlank() || messageId.isBlank() || senderId.isBlank() || senderId == userId) return
+
+        // Process notifications off the broadcast/main thread. E2EE notifications are
+        // receive-only and deliberately have no quick-reply action that could send plaintext.
+        worker.execute {
+            val activeUser = userId
+            if (appVisible || !sessionReady || activeUser.isBlank() || senderId == activeUser) return@execute
+            if (!notifiedE2EEEvents.add(messageId)) return@execute
+            while (notifiedE2EEEvents.size > 300) notifiedE2EEEvents.remove(notifiedE2EEEvents.first())
+            val cachedThread = findCachedThread(threadId)
+            if (isThreadMuted(threadId, cachedThread)) {
+                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed notification for muted encrypted conversation")
+                return@execute
+            }
+            val canPost = Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!canPost) return@execute
+            val threadName = cachedThread?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: "Encrypted conversation"
+            val attachments = data.optJSONArray("attachments")
+            val body = data.optString("text").takeIf { it.isNotBlank() }
+                ?: if (attachments != null && attachments.length() > 0) "Encrypted attachment" else "New encrypted message"
+            val openIntent = PendingIntent.getActivity(
+                this, threadId.hashCode(), Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = Notification.Builder(this, MESSAGE_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setContentTitle(threadName)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentIntent(openIntent)
+                .setAutoCancel(true)
+                .build()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(threadId.hashCode(), notification)
         }
     }
 
@@ -439,6 +529,10 @@ class BackgroundMessagingService : Service() {
 
     override fun onDestroy() {
         pollGeneration.incrementAndGet()
+        if (e2eeReceiverRegistered) {
+            try { unregisterReceiver(e2eeEventReceiver) } catch (_: Exception) { }
+            e2eeReceiverRegistered = false
+        }
         worker.shutdownNow()
         pollExecutor.shutdownNow()
         super.onDestroy()

@@ -292,10 +292,32 @@ class ChatHeadOverlay(
         }
     }
 
+    private fun isEncryptedThread(requestedId: String): Boolean {
+        val stored = SessionVault.load(context) ?: return false
+        val liveType = E2EEBridgeManager.getThreadType(stored.userId, requestedId)
+        if (E2EEBridgeManager.isE2EEThreadType(liveType)) return true
+        val rows = ThreadCache.load(context, stored.userId, "INBOX") ?: return false
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val id = row.optString("threadID").ifBlank { row.optString("threadId") }
+            if (id != requestedId) continue
+            val type = row.optInt("threadType", row.optInt("thread_type", row.optInt("type", 0)))
+            return row.optBoolean("isE2EE", false) || row.optBoolean("isEncrypted", false) ||
+                E2EEBridgeManager.isE2EEThreadType(type)
+        }
+        return false
+    }
+
     private fun loadMessages() {
         val requestedId = threadId
         io.execute {
             try {
+                if (isEncryptedThread(requestedId)) {
+                    main.post {
+                        if (threadId == requestedId) showMessage("This is an end-to-end encrypted chat. Open it in OmegA Messenger to view secure history.")
+                    }
+                    return@execute
+                }
                 val result = FcaBridgeClient.call(
                     "messages", JSONObject().put("threadId", requestedId).put("limit", 60), 60000
                 )
@@ -453,6 +475,14 @@ class ChatHeadOverlay(
         input?.isEnabled = false
         io.execute {
             try {
+                if (isEncryptedThread(targetId)) {
+                    main.post {
+                        sending = false
+                        input?.isEnabled = true
+                        showMessage("Secure sending is not available in Chat Head yet. Open this conversation in OmegA Messenger; no plaintext message was sent.")
+                    }
+                    return@execute
+                }
                 FcaBridgeClient.call("send", payload, 60000)
                 main.post {
                     sending = false

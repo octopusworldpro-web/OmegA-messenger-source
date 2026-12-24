@@ -1360,26 +1360,8 @@ open class MainActivity : Activity() {
         manager.flush()
     }
 
-    private fun buildE2EECookieHeader(cookieHeader: String, userId: String): String {
-        fun parse(header: String): LinkedHashMap<String, String> {
-            val values = linkedMapOf<String, String>()
-            header.split(";").forEach { raw ->
-                val pair = raw.trim()
-                val separator = pair.indexOf('=')
-                if (separator <= 0) return@forEach
-                val name = pair.substring(0, separator).trim()
-                if (name.isNotBlank()) values[name] = pair.substring(separator + 1).trim()
-            }
-            return values
-        }
-        val merged = parse(cookieHeader)
-        val browser = linkedMapOf<String, String>()
-        val manager = CookieManager.getInstance()
-        parse(manager.getCookie("https://www.facebook.com").orEmpty()).forEach { (key, value) -> browser[key] = value }
-        parse(manager.getCookie("https://web.facebook.com").orEmpty()).forEach { (key, value) -> browser[key] = value }
-        if (browser["c_user"] == userId) merged.putAll(browser)
-        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
-    }
+    private fun buildE2EECookieHeader(cookieHeader: String, userId: String): String =
+        FacebookCookieUtils.buildE2EECookieHeader(this, cookieHeader, userId)
 
     private fun isAllowedFacebookLoginUrl(uri: Uri): Boolean {
         val host = uri.host?.lowercase().orEmpty()
@@ -7300,7 +7282,7 @@ open class MainActivity : Activity() {
             if (release.channel != "beta" || retryCount >= 3) return false
             return try {
                 // Accept the replacement before removing the old request.
-                val nextId = MessengerUpdates.enqueueDownload(this@MainActivity, release)
+                val nextId = MessengerUpdates.enqueueDownload(this@MainActivity, release, retryCount + 1)
                 prefs.edit()
                     .putLong("pending_download_id", nextId)
                     .putString("pending_download_version", release.versionName)
