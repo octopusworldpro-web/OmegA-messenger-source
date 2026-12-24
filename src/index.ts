@@ -105,7 +105,7 @@ export {
 
 export { formatFriends } from "./domains/users/queries/get-friends-list";
 export { formatMessagesGraphQLResponse } from "./domains/threads/queries/get-thread-history";
-export { default as createParseDelta } from "./domains/realtime/parse-delta";
+
 export { formatUserIdEntry } from "./domains/users/shared";
 
 export {
