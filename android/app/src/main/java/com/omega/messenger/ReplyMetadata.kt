@@ -75,6 +75,7 @@ object ReplyMetadata {
                 if (nestedSnippet.isNotBlank() && nestedSnippet != "null") normalized.put("snippet", nestedSnippet)
             }
 
+            val metadata = value.optJSONObject("messageMetadata") ?: value.optJSONObject("message_metadata")
             val sender = value.optJSONObject("message_sender")
                 ?: value.optJSONObject("sender")
                 ?: value.optJSONObject("author")
@@ -82,6 +83,9 @@ object ReplyMetadata {
                 val senderId = sender?.optString("id").orEmpty()
                     .ifBlank { sender?.optString("user_id").orEmpty() }
                     .ifBlank { value.optString("sender_id") }
+                    .ifBlank { value.optString("senderId") }
+                    .ifBlank { metadata?.optString("actorFbId").orEmpty() }
+                    .ifBlank { metadata?.optString("actor_fb_id").orEmpty() }
                     .ifBlank { value.optString("sender").takeIf { sender == null }.orEmpty() }
                 if (senderId.isNotBlank() && senderId != "null") normalized.put("senderID", senderId)
             }
@@ -104,12 +108,54 @@ object ReplyMetadata {
             val keys = value.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                if (normalizedKey(key) in messageIdKeys) {
+                val normalized = normalizedKey(key)
+                val likelyMessage = hasMessageContent(value) ||
+                    value.has("message_sender") || value.has("sender") || value.has("author")
+                if (normalized in messageIdKeys || (normalized == "id" && likelyMessage)) {
                     val id = value.optString(key).trim()
                     if (id.isNotBlank() && id != "null") return id
                 }
             }
+            val metadata = value.optJSONObject("messageMetadata") ?: value.optJSONObject("message_metadata")
+            return metadata?.optString("messageId").orEmpty().ifBlank {
+                metadata?.optString("message_id").orEmpty()
+            }.ifBlank {
+                metadata?.optString("id").orEmpty()
+            }.takeIf { it.isNotBlank() && it != "null" }
+        }
+
+        fun resolveEmbeddedQuote(value: JSONObject?): JSONObject? {
+            if (value == null) return null
+            findEmbeddedId(value)?.let { lookup(it)?.let { found -> return found } }
+            val id = messageId(value)
+            if (id.isNotBlank()) lookup(id)?.let { return it }
+            if (hasMessageContent(value) && id != currentId) return normalizeEmbeddedMessage(value)
             return null
+        }
+
+        // FCA's working Delta formatter emits messageReply; GraphQL history
+        // preserves replied_to_message / repliedToMessage under replyMetadata.
+        // Resolve these explicit shapes first, then use the recursive fallback.
+        val directQuotes = listOf(
+            message.optJSONObject("messageReply"),
+            message.optJSONObject("replyTo"),
+            message.optJSONObject("replyToMessage"),
+            message.optJSONObject("repliedToMessage")
+        )
+        for (quote in directQuotes) resolveEmbeddedQuote(quote)?.let { return it }
+
+        val replyMetadata = message.optJSONObject("replyMetadata")
+        if (replyMetadata != null) {
+            val metadataQuotes = listOf(
+                replyMetadata.optJSONObject("replied_to_message"),
+                replyMetadata.optJSONObject("repliedToMessage"),
+                replyMetadata.optJSONObject("reply_to_message"),
+                replyMetadata.optJSONObject("messageReply")
+            )
+            for (quote in metadataQuotes) {
+                resolveEmbeddedQuote(quote)?.let { return it }
+                quote?.optJSONObject("message")?.let { resolveEmbeddedQuote(it)?.let { found -> return found } }
+            }
         }
 
         fun walk(node: Any?, depth: Int, inReplyContext: Boolean): JSONObject? {
@@ -177,8 +223,13 @@ object ReplyMetadata {
     }
 
     fun messageId(message: JSONObject): String {
-        for (key in arrayOf("messageID", "messageId", "message_id", "mid", "event_id", "eventId")) {
+        for (key in arrayOf("messageID", "messageId", "message_id", "mid", "event_id", "eventId", "stanzaId", "stanza_id", "id")) {
             val id = message.optString(key).trim()
+            if (id.isNotBlank() && id != "null") return id
+        }
+        val metadata = message.optJSONObject("messageMetadata") ?: message.optJSONObject("message_metadata")
+        for (key in arrayOf("messageId", "message_id", "id")) {
+            val id = metadata?.optString(key).orEmpty().trim()
             if (id.isNotBlank() && id != "null") return id
         }
         return ""
