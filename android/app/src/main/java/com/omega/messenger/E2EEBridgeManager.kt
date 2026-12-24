@@ -94,6 +94,17 @@ object E2EEBridgeManager {
                     if (profile.get("userId").toString() != userId) {
                         throw IOException("Messenger account does not match the active OmegA account")
                     }
+                    val threadTypes = profile.optJSONObject("threadTypeCounts")?.toString() ?: "{}"
+                    AppDebugLog.record(
+                        "INFO", "E2EE",
+                        "Messenger local-sync inbox: threads=${profile.optInt("threadCacheCount")}, " +
+                            "encrypted=${profile.optInt("encryptedThreadCount")}, " +
+                            "olderPages=${profile.optInt("threadSyncPages")}, types=$threadTypes"
+                    )
+                    val threadSyncError = profile.optString("threadSyncError")
+                    if (threadSyncError.isNotBlank()) {
+                        AppDebugLog.record("WARN", "E2EE", "Messenger inbox pagination incomplete: ${threadSyncError.take(200)}")
+                    }
                     candidate.connectE2EE()
                     // connectE2EE() starts the transport asynchronously. Do not report
                     // success or allow Secure Storage calls until the bridge itself is ready.

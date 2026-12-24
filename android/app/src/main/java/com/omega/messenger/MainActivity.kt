@@ -1739,9 +1739,11 @@ open class MainActivity : Activity() {
                 }
                 var items = mergeE2EEThreads(fetched, encryptedThreads)
                 val encryptedAdded = (items.length() - fetched.length()).coerceAtLeast(0)
-                if (encryptedAdded > 0) {
-                    AppDebugLog.record("INFO", "INBOX", "Merged $encryptedAdded encrypted conversations from Messenger local sync")
-                }
+                val nativeEncryptedCount = try { JSONArray(encryptedThreads).length() } catch (_: Exception) { 0 }
+                AppDebugLog.record(
+                    "INFO", "INBOX",
+                    "Native Messenger local-sync E2EE threads=$nativeEncryptedCount; newly merged=$encryptedAdded"
+                )
                 val fetchedGroups = countGroupThreads(items)
                 val fetchedDirect = items.length() - fetchedGroups
                 if (requestedFolder == "INBOX" && countDirectThreads(items) == 0) {

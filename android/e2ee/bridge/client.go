@@ -277,9 +277,7 @@ func (c *Client) Connect() (_ *UserInfo, _ *InitialData, err error) {
 		return nil, nil, err
 	}
 	if initialTable != nil {
-		for _, thread := range initialTable.LSDeleteThenInsertThread {
-			c.cacheThread(convertThread(thread))
-		}
+		c.cacheThreadRows(initialTable.LSDeleteThenInsertThread)
 	}
 
 	// Extract user info
@@ -303,6 +301,55 @@ func (c *Client) Connect() (_ *UserInfo, _ *InitialData, err error) {
 	}
 
 	return userInfo, nil, nil
+}
+
+// SyncInboxThreads waits for Messenger's initial inbox range and fetches older
+// local-sync pages so encrypted conversations outside the first page are cached.
+func (c *Client) SyncInboxThreads() (int, error) {
+	if c == nil || c.Messagix == nil {
+		return 0, errors.New("Messenger client is not initialized")
+	}
+	if err := c.lifecycleError(); err != nil {
+		return 0, err
+	}
+
+	ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
+	defer cancel()
+	if err := c.Messagix.WaitForInitialThreadRange(ctx, 1); err != nil {
+		return 0, fmt.Errorf("wait for initial Messenger inbox sync: %w", err)
+	}
+
+	const maxInboxPages = 100
+	pages := 0
+	for pages < maxInboxPages {
+		_, tbl, err := c.Messagix.FetchMoreThreads(ctx, 1)
+		if err != nil {
+			return pages, fmt.Errorf("fetch Messenger inbox page %d: %w", pages+1, err)
+		}
+		if tbl == nil {
+			return pages, nil
+		}
+		cached := c.cacheThreadRows(tbl.LSDeleteThenInsertThread)
+		pages++
+		// A page with no new thread rows cannot advance useful discovery. Stop
+		// rather than retrying the same range indefinitely.
+		if cached == 0 {
+			return pages, nil
+		}
+	}
+	return pages, fmt.Errorf("Messenger inbox pagination reached the %d-page safety limit", maxInboxPages)
+}
+
+func (c *Client) cacheThreadRows(rows []*table.LSDeleteThenInsertThread) int {
+	cached := 0
+	for _, row := range rows {
+		if row == nil || row.ThreadKey <= 0 {
+			continue
+		}
+		c.cacheThread(convertThread(row))
+		cached++
+	}
+	return cached
 }
 
 // ConnectE2EE sets up and connects the E2EE client

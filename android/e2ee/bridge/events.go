@@ -13,6 +13,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waArmadilloXMA"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
+	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
@@ -810,6 +811,15 @@ func (c *Client) convertWrappedMessage(msg *table.WrappedMessage) *Message {
 	return m
 }
 
+func isE2EEThreadType(threadType int) bool {
+	switch threadType {
+	case 7, 8, 13, 15, 16:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) cacheThread(thread *Thread) {
 	if thread == nil || thread.ID == 0 {
 		return
@@ -819,7 +829,51 @@ func (c *Client) cacheThread(thread *Thread) {
 	if c.threadCache == nil {
 		c.threadCache = make(map[int64]*Thread)
 	}
+	if existing := c.threadCache[thread.ID]; existing != nil {
+		// A live E2EE event can reveal the native encrypted type before a
+		// later sync row arrives. Do not downgrade that classification.
+		if isE2EEThreadType(existing.Type) && !isE2EEThreadType(thread.Type) {
+			thread.Type = existing.Type
+		}
+		if thread.Name == "" {
+			thread.Name = existing.Name
+		}
+		if thread.Snippet == "" {
+			thread.Snippet = existing.Snippet
+		}
+		if thread.LastActivityTimestampMs < existing.LastActivityTimestampMs {
+			thread.LastActivityTimestampMs = existing.LastActivityTimestampMs
+		}
+	}
 	c.threadCache[thread.ID] = thread
+}
+
+// cacheE2EEThreadFromJID creates or refreshes an inbox cache row from a live
+// encrypted message. Messenger JIDs are direct chats; g.us JIDs are groups.
+func (c *Client) cacheE2EEThreadFromJID(chat waTypes.JID, timestampMs int64) {
+	threadID, err := strconv.ParseInt(chat.User, 10, 64)
+	if err != nil || threadID <= 0 {
+		return
+	}
+	threadType := 7
+	if chat.Server == waTypes.GroupServer {
+		threadType = 8
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.threadCache == nil {
+		c.threadCache = make(map[int64]*Thread)
+	}
+	thread := c.threadCache[threadID]
+	if thread == nil {
+		thread = &Thread{ID: threadID, Type: threadType}
+		c.threadCache[threadID] = thread
+	} else if !isE2EEThreadType(thread.Type) {
+		thread.Type = threadType
+	}
+	if timestampMs > thread.LastActivityTimestampMs {
+		thread.LastActivityTimestampMs = timestampMs
+	}
 }
 
 func (c *Client) threadMeta(threadID int64) (string, int) {
@@ -978,6 +1032,7 @@ func (c *Client) handleE2EEEvent(evt interface{}) {
 		if !c.claimE2EEMessageID(e.Info.ID) {
 			return
 		}
+		c.cacheE2EEThreadFromJID(e.Info.Chat, e.Info.Timestamp.UnixMilli())
 		var senderID int64
 		if e.Info.Sender.User != "" {
 			senderID, _ = strconv.ParseInt(e.Info.Sender.User, 10, 64)

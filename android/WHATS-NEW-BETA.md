@@ -22,7 +22,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
-No changes queued yet.
+- **[FIX] Native E2EE inbox discovery:** Wait for Messenger's initial local-sync inbox range, fetch older inbox pages, cache encrypted direct/group thread metadata, and create/update thread-cache entries from live encrypted messages. Add thread-type and pagination diagnostics without touching saved E2EE keys or history.
 ## Included in Stable 0.1.6
 
 ### Changes delivered during Beta 0.1.6 development

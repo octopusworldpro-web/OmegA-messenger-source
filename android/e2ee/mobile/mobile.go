@@ -143,7 +143,37 @@ func (b *Bridge) Connect() (string, error) {
 	if user != nil {
 		name = user.Name
 	}
-	return marshal(map[string]any{"userId": client.FBID, "name": name})
+
+	// The initial Messenger page is not guaranteed to contain the whole inbox.
+	// Wait for its sync range, then walk older inbox pages before reporting the
+	// native encrypted-thread cache to Android.
+	threadSyncPages, threadSyncErr := client.SyncInboxThreads()
+	threads := client.GetThreads()
+	threadTypeCounts := make(map[string]int)
+	encryptedThreadCount := 0
+	for _, thread := range threads {
+		if thread == nil {
+			continue
+		}
+		key := strconv.Itoa(thread.Type)
+		threadTypeCounts[key]++
+		if b.IsE2EEThreadType(int64(thread.Type)) {
+			encryptedThreadCount++
+		}
+	}
+	threadSyncError := ""
+	if threadSyncErr != nil {
+		threadSyncError = threadSyncErr.Error()
+	}
+	return marshal(map[string]any{
+		"userId": client.FBID,
+		"name": name,
+		"threadSyncPages": threadSyncPages,
+		"threadCacheCount": len(threads),
+		"encryptedThreadCount": encryptedThreadCount,
+		"threadTypeCounts": threadTypeCounts,
+		"threadSyncError": threadSyncError,
+	})
 }
 
 func (b *Bridge) ConnectE2EE() error {
