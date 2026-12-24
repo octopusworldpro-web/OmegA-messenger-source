@@ -115,10 +115,15 @@ function createParseDelta(deps: Loose) {
             let callbackToReturn: Loose;
             try {
               const replyData = d.deltaMessageReply;
-              const msg = replyData.message || replyData.messageData || replyData;
+              const rawMessage = replyData.message || replyData.messageData || replyData;
+              const nestedMessage = rawMessage?.message && typeof rawMessage.message === "object"
+                ? rawMessage.message : null;
+              const msg = nestedMessage ? { ...rawMessage, ...nestedMessage } : rawMessage;
               const messageMetadata = msg?.messageMetadata || msg?.message_metadata ||
+                rawMessage?.messageMetadata || rawMessage?.message_metadata ||
                 replyData.messageMetadata || replyData.message_metadata || {};
               const threadKey = messageMetadata.threadKey || messageMetadata.thread_key ||
+                msg?.threadKey || msg?.thread_key || rawMessage?.threadKey || rawMessage?.thread_key ||
                 replyData.threadKey || replyData.thread_key || {};
               if (!msg || !threadKey || Object.keys(threadKey).length === 0) {
                 logger("parseDelta: group/direct reply is missing its thread key", "warn");
@@ -126,10 +131,15 @@ function createParseDelta(deps: Loose) {
               }
               const normalizedMessage = { ...msg, messageMetadata: { ...messageMetadata, threadKey } };
               callbackToReturn = { ...formatDeltaQuotedMessage(normalizedMessage), type: "message_reply" };
-            const repliedToMessage = replyData.repliedToMessage || replyData.replied_to_message;
+            const repliedToMessage = replyData.repliedToMessage || replyData.replied_to_message?.message ||
+              replyData.replied_to_message || replyData.replyToMessage || replyData.reply_to_message;
             if (repliedToMessage) {
               callbackToReturn.messageReply = formatDeltaQuotedMessage(repliedToMessage, callbackToReturn.threadID);
             } else if (replyData.replyToMessageId || replyData.reply_to_message_id) {
+              const replyTarget = replyData.replyToMessageId || replyData.reply_to_message_id;
+              const replyTargetId = typeof replyTarget === "object"
+                ? replyTarget.id || replyTarget.messageId || replyTarget.message_id : replyTarget;
+              if (!replyTargetId) throw new Error("Reply delta is missing its quoted message ID");
               return defaultFuncs.post("https://www.facebook.com/api/graphqlbatch/", ctx.jar, {
                 av: ctx.globalOptions.pageID,
                 queries: JSON.stringify({
@@ -138,7 +148,7 @@ function createParseDelta(deps: Loose) {
                     query_params: {
                       thread_and_message_id: {
                         thread_id: callbackToReturn.threadID,
-                        message_id: (replyData.replyToMessageId || replyData.reply_to_message_id).id || (replyData.replyToMessageId || replyData.reply_to_message_id)
+                        message_id: replyTargetId
                       }
                     }
                   }
