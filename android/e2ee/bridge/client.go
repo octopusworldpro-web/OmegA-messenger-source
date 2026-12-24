@@ -430,6 +430,15 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 			c.contactCache[row.ContactId] = strings.TrimSpace(row.Name)
 		}
 	}
+	// Update pending participant-name entries too, so a thread created after
+	// this contact row still receives the resolved name from cacheThread.
+	for _, participants := range c.participantCache {
+		for contactID := range participants {
+			if name := c.contactCache[contactID]; name != "" {
+				participants[contactID] = name
+			}
+		}
+	}
 	// Contact records may arrive after their thread-participant rows. Propagate
 	// late names into already-cached participants and direct-thread titles.
 	for _, thread := range c.threadCache {

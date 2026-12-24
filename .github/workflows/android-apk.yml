@@ -268,7 +268,7 @@ jobs:
             [FIX] Background session recovery: retry service session restoration when the app returns to the foreground or its task is removed, without clearing the saved session.
             [FIX] Runtime startup retry: allow retry after storage/bootstrap failures before the embedded Node runtime starts.
             [FIX] Encrypted conversation visibility: merge native Messenger local-sync encrypted direct and group threads into the inbox so conversations missing from the classic GraphQL list can still appear.
-            [FIX] E2EE participant names: retain local-sync participant names regardless of contact/participant/thread row arrival order, and replace generic encrypted placeholders when real names are available.
+            [FIX] E2EE participant names: retain local-sync participant names across thread-cache timing, propagate contact names that arrive late, and replace generic encrypted placeholders when real names are available.
             [FIX] Encrypted photo rendering: infer image attachments from MIME/content type and filename when the upstream attachment type is generic, and route encrypted image downloads through the image media path.
             [FIX] Group reply metadata compatibility: preserve "reply" and "replied" GraphQL field variants, including group quoted-message metadata; support camelCase messageThread/threadKey response aliases.
             [FIX] Audio attachment classification: infer common audio formats from filenames when the document provider reports a generic MIME type; send encrypted audio/document captions as a separate encrypted text message instead of rejecting the media.
