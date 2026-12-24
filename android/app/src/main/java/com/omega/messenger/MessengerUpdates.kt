@@ -1,19 +1,24 @@
 package com.omega.messenger
 import android.app.DownloadManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+
 internal data class MessengerRelease(
     val versionName: String, val versionCode: Long, val notes: String, val apkUrl: String,
     val channel: String, val publishedAtMillis: Long, val serverNowMillis: Long
 )
+
 internal object MessengerUpdates {
     private const val OWNER = "nirzon-islam"
     private const val REPO = "OmegA-Messenger-Releases"
     private const val MANIFEST_BASE = "https://raw.githubusercontent.com/$OWNER/$REPO/main/latest-"
+    private const val DOWNLOAD_PROVIDER_PACKAGE = "com.android.providers.downloads"
+
     fun latest(channel: String): MessengerRelease {
         val normalizedChannel = channel.lowercase(java.util.Locale.ROOT)
         require(normalizedChannel == "stable" || normalizedChannel == "beta") { "Unsupported update channel" }
@@ -73,21 +78,67 @@ internal object MessengerUpdates {
             throw error
         } finally { connection.disconnect() }
     }
+
+    private fun verifyDownloadProvider(context: Context) {
+        val provider = try {
+            context.packageManager.getApplicationInfo(DOWNLOAD_PROVIDER_PACKAGE, 0)
+        } catch (error: PackageManager.NameNotFoundException) {
+            val message = "Android Download Manager system component is unavailable. Check Settings > Apps > Show system apps > Download Manager."
+            AppDebugLog.record("ERROR", "UPDATES", "Download provider package is not installed or visible")
+            throw IllegalStateException(message, error)
+        }
+        val enabledSetting = try {
+            context.packageManager.getApplicationEnabledSetting(DOWNLOAD_PROVIDER_PACKAGE)
+        } catch (_: Exception) {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        }
+        val disabled = !provider.enabled || enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+            enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER ||
+            enabledSetting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
+        if (disabled) {
+            val message = "Android Download Manager is disabled. Enable it in Settings > Apps > Show system apps > Download Manager, then retry."
+            AppDebugLog.record("ERROR", "UPDATES", "Download provider is disabled (enabledSetting=$enabledSetting)")
+            throw IllegalStateException(message)
+        }
+        AppDebugLog.record("INFO", "UPDATES", "Android Download Manager provider is installed and enabled (enabledSetting=$enabledSetting)")
+    }
+
     fun enqueueDownload(context: Context, release: MessengerRelease, recoveryAttempt: Int? = null): Long {
+        verifyDownloadProvider(context)
+        val filename = when {
+            release.channel == "beta" && recoveryAttempt != null ->
+                "omega-messenger-beta-${release.versionCode}-recovery-$recoveryAttempt-${System.currentTimeMillis()}.apk"
+            release.channel == "beta" ->
+                "omega-messenger-beta-${release.versionCode}-${System.currentTimeMillis()}.apk"
+            else -> "omega-messenger-stable.apk"
+        }
         val request = DownloadManager.Request(Uri.parse(release.apkUrl))
             .setTitle("OmegA Messenger ${release.versionName}")
             .setDescription("Downloading app update")
             .setMimeType("application/vnd.android.package-archive")
+            .addRequestHeader("User-Agent", "OmegA-Messenger-Android")
+            .addRequestHeader("Accept", "application/vnd.android.package-archive,application/octet-stream;q=0.9,*/*;q=0.8")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                when {
-                    release.channel == "beta" && recoveryAttempt != null ->
-                        "omega-messenger-beta-recovery-$recoveryAttempt-${System.currentTimeMillis()}.apk"
-                    release.channel == "beta" -> "omega-messenger-beta.apk"
-                    else -> "omega-messenger-stable.apk"
-                })
-            .setAllowedOverMetered(true).setAllowedOverRoaming(false)
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        return manager.enqueue(request)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+
+        val manager = context.applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            ?: throw IllegalStateException("Android Download Manager service could not be reached.")
+        return try {
+            val downloadId = manager.enqueue(request)
+            if (downloadId <= 0L) {
+                AppDebugLog.record("ERROR", "UPDATES", "DownloadManager.enqueue returned invalid id=$downloadId (channel=${release.channel}, filename=$filename)")
+                throw IllegalStateException("Android Download Manager did not accept the download request.")
+            }
+            AppDebugLog.record("INFO", "UPDATES", "DownloadManager accepted request (id=$downloadId, channel=${release.channel}, filename=$filename, host=${Uri.parse(release.apkUrl).host})")
+            android.util.Log.i("OmegAUpdates", "DownloadManager accepted request id=$downloadId channel=${release.channel}")
+            downloadId
+        } catch (error: Exception) {
+            val diagnostic = "DownloadManager enqueue failed (${error.javaClass.simpleName}): ${error.message ?: "unknown error"}; channel=${release.channel}; host=${Uri.parse(release.apkUrl).host}"
+            AppDebugLog.record("ERROR", "UPDATES", diagnostic)
+            android.util.Log.e("OmegAUpdates", diagnostic, error)
+            throw error
+        }
     }
 }
