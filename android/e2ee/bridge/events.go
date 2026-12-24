@@ -827,6 +827,16 @@ func isE2EEThreadType(threadType int) bool {
 	}
 }
 
+func isPlaceholderThreadName(name string) bool {
+	name = strings.TrimSpace(name)
+	lower := strings.ToLower(name)
+	return name == "" ||
+		strings.EqualFold(name, "Encrypted") ||
+		strings.EqualFold(name, "Messenger conversation") ||
+		strings.HasPrefix(lower, "encrypted chat ·") ||
+		strings.HasPrefix(lower, "encrypted group ·")
+}
+
 func (c *Client) cacheThread(thread *Thread) {
 	if thread == nil || thread.ID == 0 {
 		return
@@ -851,7 +861,11 @@ func (c *Client) cacheThread(thread *Thread) {
 		if len(thread.Participants) == 0 && len(existing.Participants) > 0 {
 			thread.Participants = append([]ThreadParticipant(nil), existing.Participants...)
 		}
-		if thread.Name == "" {
+		// A later LightSpeed row may contain only a generic placeholder title.
+		// Never let it overwrite a real participant-derived name already cached.
+		if isPlaceholderThreadName(thread.Name) && !isPlaceholderThreadName(existing.Name) {
+			thread.Name = existing.Name
+		} else if thread.Name == "" {
 			thread.Name = existing.Name
 		}
 		if thread.Snippet == "" {
@@ -875,9 +889,7 @@ func (c *Client) cacheThread(thread *Thread) {
 				}
 			}
 			if !found { thread.Participants = append(thread.Participants, ThreadParticipant{UserID: userID, Name: name}) }
-			if thread.Type != 8 && thread.Type != 16 &&
-				(strings.TrimSpace(thread.Name) == "" || strings.EqualFold(strings.TrimSpace(thread.Name), "Encrypted") ||
-					strings.HasPrefix(strings.ToLower(strings.TrimSpace(thread.Name)), "encrypted chat ·")) {
+			if thread.Type != 8 && thread.Type != 16 && isPlaceholderThreadName(thread.Name) {
 				thread.Name = name
 			}
 		}

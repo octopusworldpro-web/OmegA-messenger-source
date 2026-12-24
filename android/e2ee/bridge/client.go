@@ -549,9 +549,7 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 				}
 			}
 			if !found { thread.Participants = append(thread.Participants, ThreadParticipant{UserID: row.ContactID, Name: name}) }
-			if name != "" && thread.Type != 8 && thread.Type != 16 &&
-				(strings.TrimSpace(thread.Name) == "" || strings.EqualFold(strings.TrimSpace(thread.Name), "Encrypted") ||
-					strings.HasPrefix(strings.ToLower(strings.TrimSpace(thread.Name)), "encrypted chat ·")) {
+			if name != "" && thread.Type != 8 && thread.Type != 16 && isPlaceholderThreadName(thread.Name) {
 				thread.Name = name
 			}
 		}

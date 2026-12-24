@@ -159,3 +159,27 @@ func TestBuildArchiveRangePayloadSeparatesHybridThreadIdentifiers(t *testing.T) 
 		t.Fatalf("archive IDs = act:%q server:%d, want act:2002 server:1001", payload.RestoreContext.ActThreadID, payload.Success.ServerThreadKey)
 	}
 }
+
+func TestCacheThreadTableDoesNotOverwriteResolvedNameWithGenericRow(t *testing.T) {
+	client := &Client{FBID: 999, threadCache: make(map[int64]*Thread), contactCache: make(map[int64]string)}
+	client.cacheThreadTable(&table.LSTable{
+		LSVerifyContactParticipantExist: []*table.LSVerifyContactParticipantExist{
+			{ContactID: 3003, ThreadKey: 1001, Name: "Alice Example"},
+		},
+	})
+	client.cacheThreadTable(&table.LSTable{
+		LSUpdateOrInsertThread: []*table.LSUpdateOrInsertThread{
+			{ThreadKey: 1001, ThreadType: table.ThreadType(15), ThreadName: "Messenger conversation"},
+		},
+	})
+	threads := client.GetThreads()
+	if len(threads) != 1 {
+		t.Fatalf("thread cache has %d rows, want 1: %+v", len(threads), threads)
+	}
+	if threads[0].Name != "Alice Example" {
+		t.Fatalf("generic thread row overwrote resolved title: got %q, want Alice Example", threads[0].Name)
+	}
+	if len(threads[0].Participants) != 1 || threads[0].Participants[0].Name != "Alice Example" {
+		t.Fatalf("participant metadata was lost: %+v", threads[0].Participants)
+	}
+}
