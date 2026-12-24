@@ -243,6 +243,28 @@ class BackgroundMessagingService : Service() {
         return untilMillis > now
     }
 
+    private fun eventThreadId(event: JSONObject, item: JSONObject): String {
+        val nested = event.optJSONObject("message")
+        val logData = event.optJSONObject("logMessageData")
+        val threadKey = logData?.optJSONObject("threadKey")
+            ?: event.optJSONObject("threadKey")
+            ?: nested?.optJSONObject("threadKey")
+        val candidates = listOf(
+            event.optString("threadID"),
+            event.optString("threadId"),
+            nested?.optString("threadID").orEmpty(),
+            nested?.optString("threadId").orEmpty(),
+            logData?.optString("threadID").orEmpty(),
+            logData?.optString("threadId").orEmpty(),
+            logData?.optString("threadKey").orEmpty(),
+            threadKey?.optString("threadFbId").orEmpty(),
+            threadKey?.optString("otherUserFbId").orEmpty(),
+            item.optString("threadID"),
+            item.optString("threadId")
+        )
+        return candidates.firstOrNull { it.isNotBlank() && it != "null" }?.trim().orEmpty()
+    }
+
     private fun showIncomingNotifications(items: JSONArray) {
         val canPostNotifications = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -253,11 +275,16 @@ class BackgroundMessagingService : Service() {
             if (eventId >= 0 && !notifiedEvents.add(eventId)) continue
             while (notifiedEvents.size > 300) notifiedEvents.remove(notifiedEvents.first())
             val event = item.optJSONObject("event") ?: continue
-            if (event.optString("type").lowercase() != "message") continue
+            val eventType = event.optString("type").lowercase()
+            if (eventType != "message" && eventType != "message_reply") continue
             val senderId = event.optString("senderID").ifBlank { event.optString("senderId") }
             if (senderId.isNotBlank() && senderId == userId) continue
-            val threadId = event.optString("threadID").ifBlank { event.optString("threadId") }
-            if (threadId.isBlank()) continue
+            val threadId = eventThreadId(event, item)
+            if (threadId.isBlank()) {
+                AppDebugLog.record("WARN", "NOTIFICATIONS",
+                    "Incoming message notification skipped because no conversation ID was present")
+                continue
+            }
             val cachedThread = findCachedThread(threadId)
             if (isThreadMuted(threadId, cachedThread)) {
                 AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed notification for muted conversation")
