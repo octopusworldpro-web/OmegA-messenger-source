@@ -203,7 +203,6 @@ open class MainActivity : Activity() {
                                     nestedMessage?.optString("threadId").orEmpty(),
                                     logData?.optString("threadID").orEmpty(),
                                     logData?.optString("threadId").orEmpty(),
-                                    logData?.optString("threadKey").orEmpty(),
                                     threadKey?.optString("threadFbId").orEmpty(),
                                     threadKey?.optString("otherUserFbId").orEmpty()
                                 ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
