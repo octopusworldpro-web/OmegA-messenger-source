@@ -76,7 +76,7 @@ internal class UpdateDownloadNotificationService : Service() {
             }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(if (ongoing) "Downloading OmegA Messenger" else releaseName)
             .setContentText(text)
             .setContentIntent(openApp)
