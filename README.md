@@ -6,12 +6,12 @@ OmegA Messenger is an unofficial Android Messenger client. Its authoritative sou
 - **Authoritative source repository:** [OmegA-messenger-source](https://github.com/octopusworldpro-web/OmegA-messenger-source)
 - **Required working branch:** `main`
 - **Android project:** [`android/`](android/)
-- **Current Stable baseline:** `0.1.6` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6))
-- **Latest published Beta:** `0.1.7-beta.83` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.83))
+- **Current Stable baseline:** `0.1.7` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7))
+- **Latest published Beta:** `0.1.7-beta.125` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.125))
 - **Next Beta sequence:** `0.1.7-beta.N` (N is the Android APK workflow run number in this repository)
 - **Next Beta notes:** add only that build's changes under `## Next Beta release notes` in [`android/WHATS-NEW-BETA.md`](android/WHATS-NEW-BETA.md).
-- **Prepared next Stable line:** **0.1.7**; concise candidate notes are in [`android/WHATS-NEW-STABLE.md`](android/WHATS-NEW-STABLE.md). Stable 0.1.6 remains the current published baseline until the release workflow and manifest complete.
-- **Stable publishing (normal method):** push the Stable source commit to `main` with `[stable-release]` in its commit message. The Android APK workflow detects the marker and builds/publishes Stable `0.1.7`; no manual Actions dispatch or tag creation is needed. [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) remains the manual/tag fallback.
+- **Next Stable line:** not yet prepared. The current Stable target `0.1.7` has already been published; advance the workflow version/tag and prepare new release notes before any future Stable release.
+- **Stable publishing:** do not use `[stable-release]` until `.github/workflows/android-apk.yml` has been advanced beyond the already-published Stable `0.1.7` and the next release notes are ready. Stable publication still requires explicit user approval. [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) remains the manual/tag fallback.
 - **Release downloads and manifests:** [OmegA Messenger Releases](https://github.com/nirzon-islam/OmegA-Messenger-Releases)
 
 This repository is the sole source of truth for OmegA Messenger Android work. Do not use `OmegA-FCA-test` or its `messenger` branch for Android changes. The repository root also contains Node.js FCA package material used by the embedded integration; do not confuse that package with the Android app itself.

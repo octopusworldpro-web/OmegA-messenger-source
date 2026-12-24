@@ -3,12 +3,14 @@
 ## Current verified release and CI status — 2026-12-24
 
 - Latest Stable: [v0.1.7](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7); Stable manifest and signed APK are published.
-- Latest published Beta: [0.1.7-beta.123](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.123).
+- Latest published Beta: [0.1.7-beta.125](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.125).
 - Android source: `octopusworldpro-web/OmegA-messenger-source`, branch `main`.
-- Android APK workflow run [51539929264](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51539929264) passed APK build, signing, alignment/package/version/SDK/ABI verification, artifact upload, Beta publication, and manifest publication.
-- Node/Go CI run [51539929191](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51539929191) passed Node.js 20 and 22 checks, Go E2EE tests/vet, package audit, and SQLite native build.
-- Beta 123 includes Keystore-backed session/cache encryption, background E2EE event handling, safe Chat Head behavior for known encrypted chats, and unique Beta retry filenames. Build success does not prove existing-device data migration, Facebook login, live E2EE handshake, background notification delivery, or device UI behavior.
-- Stable publishing remains separate and was skipped by the Beta 123 workflow. Do not infer Stable changes from a Beta build.
+- Android APK workflow run [51540976181](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51540976181) passed APK build, signing, alignment/package/version/SDK/ABI verification, artifact upload, Beta publication, and manifest publication.
+- Node/Go CI run [51540976153](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51540976153) passed Node.js 20 and 22 checks, Go E2EE tests/vet, package audit, and SQLite native build.
+- Beta 125 includes Keystore-backed session/cache encryption, background E2EE event handling and notifications, safe Chat Head behavior for known encrypted chats, unique Beta retry filenames, and refreshed-cookie use during background secure-session recovery.
+- No Android unit/instrumentation test suite is currently configured. CI verifies compilation and packaging, not live Facebook login, existing-device data migration, E2EE handshake, notification delivery, or UI behavior.
+- `MediaCache` remains an app-private internal image cache and is not part of the session/thread/message snapshot encryption migration. `MANAGE_EXTERNAL_STORAGE` is actively referenced by the All Files Access settings flow; do not remove it without auditing that feature.
+- Stable publishing remains separate and was skipped by the Beta 125 workflow. Do not infer Stable changes from a Beta build.
 
 > **Repository lock:** The only authoritative Android source is `octopusworldpro-web/OmegA-messenger-source`, branch `main`. All Android code, tests, workflows, releases and documentation work must use this repository and branch. `OmegA-FCA-test` and its `messenger` branch are not valid Android work targets.
 

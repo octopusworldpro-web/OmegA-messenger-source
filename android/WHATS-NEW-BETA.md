@@ -16,7 +16,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable tag: [`v0.1.7`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7)
 - Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.7/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.123`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.123)
+- Latest published Beta: [`0.1.7-beta.125`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.125)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
@@ -48,6 +48,7 @@ No changes queued yet.
 6. Beta release notes may contain only the changes for that Beta update; this cumulative file must retain the full set of changes waiting for Stable.
 
 ## Pending changes for the next Stable release
+- **[FIX] Background E2EE session freshness:** use the refreshed cookie returned by verified FCA session restoration when reconnecting the encrypted transport.
 - **[FIX] Encrypted local data at rest:** Encrypt session cookies and ordinary thread/message snapshots with Android Keystore AES-GCM; upgrade existing plaintext files only after successful verification.
 - **[FIX] Background E2EE delivery:** Restore encrypted transport from the verified background session and deliver muted-aware encrypted notifications without FCA quick reply.
 - **[FIX] Chat Head encrypted-chat safety:** Prevent known E2EE conversations from loading history or sending through the ordinary FCA path in the floating overlay.
