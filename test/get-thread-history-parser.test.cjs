@@ -48,6 +48,12 @@ assertFormatted(
   "null top-level field with nested valid response"
 );
 
+let deeplyWrappedResponse = thread({ nodes: [message] });
+for (let index = 0; index < 15; index++) {
+  deeplyWrappedResponse = { payload: deeplyWrappedResponse };
+}
+assertFormatted(deeplyWrappedResponse, "response nested beyond the previous traversal depth");
+
 assert.throws(
   () => formatMessagesGraphQLResponse({ message_thread: { thread_key: { other_user_id: "12345" }, messages: { cursor: "x" } } }),
   /messages: cursor/
