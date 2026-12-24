@@ -44,9 +44,8 @@ func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceDat
 	if err != nil || expected <= 0 {
 		return errors.New("a verified Messenger account ID is required")
 	}
-	cookies := parseCookieHeader(cookieHeader)
-	if cookies["c_user"] != strconv.FormatInt(expected, 10) || cookies["xs"] == "" {
-		return errors.New("Messenger session cookies do not match the active app account")
+	if err = validateMessengerCookieHeader(cookieHeader, strconv.FormatInt(expected, 10)); err != nil {
+		return err
 	}
 	if strings.TrimSpace(deviceData) == "" {
 		memoryStore, storeErr := bridge.NewDeviceStoreMemoryOnly()
@@ -98,6 +97,23 @@ func parseCookieHeader(header string) map[string]string {
 		cookies[name] = value
 	}
 	return cookies
+}
+
+func validateMessengerCookieHeader(header, expectedUserID string) error {
+	values := parseCookieHeader(header)
+	if strings.TrimSpace(expectedUserID) == "" || values["c_user"] != expectedUserID {
+		return errors.New("Messenger session cookies do not match the active app account")
+	}
+	missing := make([]string, 0, 2)
+	for _, name := range []string{"xs", "datr"} {
+		if strings.TrimSpace(values[name]) == "" {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("Messenger session is missing required Facebook cookie(s): %s; sign in again to refresh the session", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 func (b *Bridge) snapshot() (*bridge.Client, int64, error) {
@@ -173,6 +189,30 @@ func (b *Bridge) GetThreadType(threadID string) int64 {
 		return 0
 	}
 	return client.GetThreadType(threadKey)
+}
+
+// GetE2EEThreads returns Messenger local-sync conversations whose native
+// thread types are end-to-end encrypted. These can be absent from FCA's
+// classic GraphQL inbox response, so Android merges them into the inbox.
+func (b *Bridge) GetE2EEThreads() (string, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	if !client.IsE2EEConnected() {
+		return "", errors.New("Messenger E2EE transport is not connected")
+	}
+	threads := client.GetThreads()
+	encrypted := make([]*bridge.Thread, 0, len(threads))
+	for _, thread := range threads {
+		if thread != nil && b.IsE2EEThreadType(int64(thread.Type)) {
+			encrypted = append(encrypted, thread)
+		}
+	}
+	sort.SliceStable(encrypted, func(i, j int) bool {
+		return encrypted[i].LastActivityTimestampMs > encrypted[j].LastActivityTimestampMs
+	})
+	return marshal(encrypted)
 }
 
 func (b *Bridge) ChatJID(threadID int64, isGroup bool) string {
