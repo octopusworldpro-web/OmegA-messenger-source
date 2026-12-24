@@ -284,6 +284,7 @@ open class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppDebugLog.initialize(this)
+        PrivateUpdateDownloader.cleanupIfInstalled(this)
         AppDebugLog.record("INFO", "APP", "OmegA Messenger launched")
         applyTheme(ExternalPreferences.get(this@MainActivity, "omega_ui").getString("theme", "DARK") ?: "DARK", persist = false)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -7735,53 +7736,17 @@ open class MainActivity : Activity() {
     }
 
     private fun clearPendingMessengerDownload() {
+        PrivateUpdateDownloader.clear(this)
         ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
-            .remove("pending_download_id")
-            .remove("pending_download_version")
-            .remove("pending_download_channel")
-            .remove("pending_download_url")
-            .apply()
+            .remove("pending_download_id").remove("pending_download_version")
+            .remove("pending_download_channel").remove("pending_download_url")
+            .remove("pending_download_retry_count").remove("install_download_id")
+            .remove("install_pending").apply()
     }
 
     private fun getSavedMessengerDownload(): Pair<MessengerRelease, Long>? {
-        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-        val downloadId = prefs.getLong("pending_download_id", -1L)
-        val version = prefs.getString("pending_download_version", "").orEmpty()
-        val channel = prefs.getString("pending_download_channel", "").orEmpty()
-        val url = prefs.getString("pending_download_url", "").orEmpty()
-        if (downloadId <= 0L || version.isBlank() || url.isBlank() || (channel != "stable" && channel != "beta")) {
-            return null
-        }
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-        val cursor = try {
-            manager.query(android.app.DownloadManager.Query().setFilterById(downloadId))
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        cursor.use {
-            if (!it.moveToFirst()) {
-                // Preserve Beta metadata so the monitor can replace a lost DownloadManager row.
-                if (channel != "beta") clearPendingMessengerDownload()
-                return if (channel == "beta") MessengerRelease(version, 0L, "", url, channel, 0L, 0L) to downloadId else null
-            }
-            val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
-            if (status == android.app.DownloadManager.STATUS_FAILED) {
-                if (channel != "beta") {
-                    clearPendingMessengerDownload()
-                    return null
-                }
-                return MessengerRelease(version, 0L, "", url, channel, 0L, 0L) to downloadId
-            }
-            val active = status == android.app.DownloadManager.STATUS_PENDING ||
-                status == android.app.DownloadManager.STATUS_RUNNING ||
-                status == android.app.DownloadManager.STATUS_PAUSED ||
-                status == android.app.DownloadManager.STATUS_SUCCESSFUL
-            if (!active) {
-                clearPendingMessengerDownload()
-                return null
-            }
-        }
-        return MessengerRelease(version, 0L, "", url, channel, 0L, 0L) to downloadId
+        val release = PrivateUpdateDownloader.savedRelease(this) ?: return null
+        return if (PrivateUpdateDownloader.hasPending(this)) release to 0L else null
     }
 
     private fun showSavedMessengerDownload() {
@@ -7791,43 +7756,41 @@ open class MainActivity : Activity() {
             toast("No active update download.")
             return
         }
-        showMessengerDownloadProgress(saved.first, saved.second)
+        showMessengerDownloadProgress(saved.first, 0L)
     }
 
     private fun refreshUpdateSettingsButton() {
         updateSettingsButton?.let { button ->
-            button.text = if (getSavedMessengerDownload() != null) "Downloading" else "Check for Updates"
+            button.text = when {
+                PrivateUpdateDownloader.completedFile(this) != null -> "Install Update"
+                getSavedMessengerDownload() != null -> "Downloading"
+                else -> "Check for Updates"
+            }
         }
     }
 
     private fun downloadMessengerUpdate(release: MessengerRelease) {
         try {
-            val downloadId = MessengerUpdates.enqueueDownload(this, release)
+            PrivateUpdateDownloader.prepare(this, release)
             ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
-                .putLong("pending_download_id", downloadId)
                 .putString("pending_download_version", release.versionName)
                 .putString("pending_download_channel", release.channel)
-                .putString("pending_download_url", release.apkUrl)
-                .putInt("pending_download_retry_count", 0)
-                .apply()
+                .putString("pending_download_url", release.apkUrl).apply()
             refreshUpdateSettingsButton()
-            showMessengerDownloadProgress(release, downloadId)
+            showMessengerDownloadProgress(release, 0L)
         } catch (error: Exception) {
-            toast("Could not start download: ${safeMessage(error)}")
+            toast("Could not prepare private update download: " + safeMessage(error))
         }
     }
 
-    private fun showMessengerDownloadProgress(release: MessengerRelease, downloadId: Long) {
+    private fun showMessengerDownloadProgress(release: MessengerRelease, @Suppress("UNUSED_PARAMETER") downloadId: Long) {
         val dialog = android.app.Dialog(this)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(22), dp(22), dp(18))
             background = rounded(surface, 24)
         }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(circle("↓", if (themeMode == "LIGHT") Color.rgb(224, 239, 255) else Color.rgb(42, 67, 96), 48, 27).apply {
             setTextColor(if (themeMode == "LIGHT") Color.rgb(35, 105, 180) else Color.rgb(220, 235, 255))
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -7835,13 +7798,10 @@ open class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), 0, 0, 0)
             addView(label("Downloading OmegA Messenger", 16, ink, true))
-            addView(label("Version ${release.versionName} · ${release.channel.uppercase()}", 12, muted, false).apply {
-                setPadding(0, dp(4), 0, 0)
-            })
+            addView(label("Version ${release.versionName} · ${release.channel.uppercase()}", 12, muted, false).apply { setPadding(0, dp(4), 0, 0) })
         }
         top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(top)
-
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 10000
             progress = 0
@@ -7850,46 +7810,35 @@ open class MainActivity : Activity() {
                 progressBackgroundTintList = android.content.res.ColorStateList.valueOf(separator)
             }
         }
-        card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply {
-            topMargin = dp(24)
-            bottomMargin = dp(12)
-        })
-        val detail = label("Preparing download…", 12, muted, false)
+        card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(24); bottomMargin = dp(12) })
+        val detail = label("Preparing secure in-app download…", 12, muted, false)
         card.addView(detail)
-        val hint = label(
-            if (release.channel == "beta") "Beta requires a one-time password on first launch." else "Your update will be saved in the phone's Downloads folder.",
-            12, muted, false
-        ).apply { setPadding(0, dp(12), 0, dp(18)) }
-        card.addView(hint)
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        card.addView(label("Saved temporarily in private app storage. SHA-256 is checked before Android Installer opens.", 12, muted, false).apply {
+            setPadding(0, dp(12), 0, dp(18))
+        })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val hide = actionButton("Hide").apply {
             setTextColor(ink)
             background = selectableBackground(rounded(separator, 22), 22)
             setOnClickListener { dialog.dismiss() }
         }
-        var activeDownloadId = downloadId
         val cancelDownload = actionButton("Cancel download").apply {
             textSize = 13f
             setTextColor(Color.WHITE)
             background = rounded(Color.rgb(190, 55, 55), 22)
             setOnClickListener {
-                dialogBuilder()
-                    .setTitle("Cancel download?")
-                    .setMessage("The update download will stop and the incomplete APK will be removed.")
+                dialogBuilder().setTitle("Cancel download?")
+                    .setMessage("The private update transfer will stop and its temporary APK files will be removed.")
                     .setNegativeButton("Keep downloading", null)
                     .setPositiveButton("Cancel download") { _, _ ->
-                        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                        val removed = manager.remove(activeDownloadId)
-                        clearPendingMessengerDownload()
+                        PrivateUpdateDownloader.cancel()
                         dialog.dismiss()
-                        refreshUpdateSettingsButton()
-                        if (removed > 0) toast("Update download cancelled.")
-                        else toast("Download is no longer active.")
-                    }
-                    .show()
+                        handler.postDelayed({
+                            clearPendingMessengerDownload()
+                            refreshUpdateSettingsButton()
+                            toast("Update download cancelled.")
+                        }, 700)
+                    }.show()
             }
         }
         actions.addView(hide, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) })
@@ -7902,238 +7851,69 @@ open class MainActivity : Activity() {
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(420)), -2)
-        monitorMessengerDownload(release, downloadId, dialog, progress, detail) { nextId ->
-            activeDownloadId = nextId
-        }
-    }
 
-    private fun monitorMessengerDownload(
-        release: MessengerRelease,
-        downloadId: Long,
-        dialog: android.app.Dialog,
-        progressBar: ProgressBar,
-        detail: TextView,
-        onDownloadIdChanged: (Long) -> Unit
-    ) {
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-        var activeDownloadId = downloadId
-        var lastDiagnostic = ""
-        var lastBytes = -1L
-        var lastProgressAt = System.currentTimeMillis()
-        var missingRecordSince = 0L
-        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-        var retryCount = prefs.getInt("pending_download_retry_count", 0)
-
-        fun enqueueBetaRecovery(reason: String): Boolean {
-            if (release.channel != "beta" || retryCount >= 3) return false
-            return try {
-                // Accept the replacement before removing the old request.
-                val nextId = MessengerUpdates.enqueueDownload(this@MainActivity, release, retryCount + 1)
-                prefs.edit()
-                    .putLong("pending_download_id", nextId)
-                    .putString("pending_download_version", release.versionName)
-                    .putString("pending_download_channel", release.channel)
-                    .putString("pending_download_url", release.apkUrl)
-                    .putInt("pending_download_retry_count", retryCount + 1)
-                    .apply()
-                val previousId = activeDownloadId
-                activeDownloadId = nextId
-                retryCount += 1
-                onDownloadIdChanged(nextId)
-                try { manager.remove(previousId) } catch (_: Exception) { }
-                lastBytes = -1L
-                lastProgressAt = System.currentTimeMillis()
-                missingRecordSince = 0L
-                AppDebugLog.record("WARN", "UPDATES", "Re-enqueued stalled Beta transfer (attempt=$retryCount/3, oldId=$previousId, newId=$nextId, trigger=$reason)")
-                android.util.Log.w("OmegAUpdates", "Re-enqueued stalled Beta transfer (attempt=$retryCount/3, newId=$nextId)")
-                detail.text = "Restarting Beta download safely · retry $retryCount of 3…"
-                true
-            } catch (error: Exception) {
-                val message = "Beta download recovery enqueue failed: " + safeMessage(error)
-                AppDebugLog.record("ERROR", "UPDATES", message)
-                android.util.Log.e("OmegAUpdates", message, error)
-                false
-            }
-        }
-        val task = object : Runnable {
-            override fun run() {
-                try {
-                    val query = android.app.DownloadManager.Query().setFilterById(activeDownloadId)
-                    val cursor = manager.query(query)
-                    if (cursor == null) {
-                        detail.text = "Android download service did not return a status. Reopen Check for Updates to inspect again."
-                        AppDebugLog.record("ERROR", "UPDATES", "DownloadManager query returned null (downloadId=$activeDownloadId)")
-                        return
+        PrivateUpdateDownloader.start(this, release) { downloaded, total, state, error ->
+            handler.post {
+                if (!dialog.isShowing || isFinishing) return@post
+                when (state) {
+                    "downloading" -> {
+                        if (total > 0L) {
+                            progress.progress = ((downloaded * 10000L) / total).toInt().coerceIn(0, 10000)
+                            detail.text = "${formatUpdateBytes(downloaded)} of ${formatUpdateBytes(total)} · ${(downloaded * 100L / total).toInt().coerceIn(0, 100)}%"
+                        } else detail.text = "${formatUpdateBytes(downloaded)} downloaded"
                     }
-                    cursor.use {
-                        if (!it.moveToFirst()) {
-                            if (release.channel == "beta") {
-                                if (missingRecordSince == 0L) missingRecordSince = System.currentTimeMillis()
-                                val missingFor = System.currentTimeMillis() - missingRecordSince
-                                if (missingFor >= 5_000L && enqueueBetaRecovery("download-manager-record-missing")) {
-                                    handler.postDelayed(this, 900)
-                                } else if (retryCount >= 3) {
-                                    detail.text = "Android lost the download record after 3 recovery attempts. Cancel and start the Beta download again."
-                                } else {
-                                    detail.text = "Recovering missing Android download record…"
-                                    handler.postDelayed(this, 900)
-                                }
-                                return
-                            }
-                            clearPendingMessengerDownload()
-                            detail.text = "Download record is no longer available. Check for Updates to start again."
-                            AppDebugLog.record("WARN", "UPDATES", "DownloadManager record missing (downloadId=$activeDownloadId)")
-                            return
-                        }
-                        missingRecordSince = 0L
-                        val status = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
-                        val reason = it.getInt(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON))
-                        val downloaded = it.getLong(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                        val total = it.getLong(it.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                        if (downloaded != lastBytes) {
-                            lastBytes = downloaded
-                            lastProgressAt = System.currentTimeMillis()
-                        }
-                        val statusText = updateDownloadStatus(status, reason)
-                        val progressText = if (total > 0L) {
-                            val percent = (downloaded * 100L / total).toInt().coerceIn(0, 100)
-                            progressBar.progress = ((downloaded * 10000L) / total).toInt().coerceIn(0, 10000)
-                            "${formatUpdateBytes(downloaded)} of ${formatUpdateBytes(total)} · $percent%"
-                        } else "${formatUpdateBytes(downloaded)} downloaded"
-                        val stalledFor = System.currentTimeMillis() - lastProgressAt
-                        val stalled = downloaded == 0L && stalledFor >= 45_000L
-                        // STATUS_PENDING at zero bytes is a separate DownloadManager stall:
-                        // the previous recovery only handled PAUSED/FAILED, so this state could
-                        // remain queued forever with the UI stuck at "Waiting to start".
-                        val betaPendingRetryDue = release.channel == "beta" &&
-                            status == android.app.DownloadManager.STATUS_PENDING &&
-                            downloaded == 0L && stalledFor >= 60_000L
-                        val betaRetryDue = release.channel == "beta" &&
-                            status == android.app.DownloadManager.STATUS_PAUSED &&
-                            reason == android.app.DownloadManager.PAUSED_WAITING_TO_RETRY &&
-                            downloaded == 0L && stalledFor >= 90_000L
-                        val betaFailureRetryDue = release.channel == "beta" &&
-                            status == android.app.DownloadManager.STATUS_FAILED &&
-                            reason in setOf(
-                                android.app.DownloadManager.ERROR_HTTP_DATA_ERROR,
-                                android.app.DownloadManager.ERROR_CANNOT_RESUME,
-                                android.app.DownloadManager.ERROR_UNKNOWN
-                            )
-                        if (betaPendingRetryDue && enqueueBetaRecovery("pending-download-manager-stuck-at-zero-bytes")) {
-                            handler.postDelayed(this, 900)
-                            return
-                        }
-                        if (betaRetryDue && enqueueBetaRecovery("paused-waiting-to-retry-at-zero-bytes")) {
-                            handler.postDelayed(this, 900)
-                            return
-                        }
-                        if (betaFailureRetryDue && enqueueBetaRecovery("transient-download-manager-failure-$reason")) {
-                            handler.postDelayed(this, 900)
-                            return
-                        }
-                        detail.text = when {
-                            status == android.app.DownloadManager.STATUS_SUCCESSFUL -> "Download complete · $progressText"
-                            status == android.app.DownloadManager.STATUS_FAILED -> "Download failed: $statusText"
-                            stalled && release.channel == "beta" && retryCount < 3 -> "$statusText · Preparing automatic recovery from 0 B…"
-                            stalled -> "$statusText · Still at 0 B. Check network or retry after cancelling this request."
-                            else -> "$statusText · $progressText"
-                        }
-                        val diagnostic = "DownloadManager status=$status reason=$reason bytes=$downloaded total=$total"
-                        if (diagnostic != lastDiagnostic) {
-                            lastDiagnostic = diagnostic
-                            AppDebugLog.record(
-                                if (status == android.app.DownloadManager.STATUS_FAILED) "ERROR" else "INFO",
-                                "UPDATES",
-                                "$diagnostic ($statusText)"
-                            )
-                            android.util.Log.i("OmegAUpdates", diagnostic)
-                        }
-                        when (status) {
-                            android.app.DownloadManager.STATUS_SUCCESSFUL -> {
-                                clearPendingMessengerDownload()
-                                dialog.dismiss()
-                                refreshUpdateSettingsButton()
-                                installDownloadedMessengerUpdate(activeDownloadId)
-                            }
-                            android.app.DownloadManager.STATUS_FAILED -> {
-                                clearPendingMessengerDownload()
-                                dialog.dismiss()
-                                refreshUpdateSettingsButton()
-                                toast("Update download failed: $statusText")
-                            }
-                            else -> handler.postDelayed(this, 900)
-                        }
+                    "retrying" -> detail.text = error ?: "Connection interrupted; retrying…"
+                    "complete" -> {
+                        progress.progress = 10000
+                        detail.text = "SHA-256 verified · opening Android Installer…"
+                        dialog.dismiss()
+                        refreshUpdateSettingsButton()
+                        val file = PrivateUpdateDownloader.completedFile(this)
+                        if (file != null) installDownloadedMessengerUpdate(file) else toast("Verified update APK is missing.")
                     }
-                } catch (error: Exception) {
-                    val message = "Could not read download status: ${safeMessage(error)}"
-                    detail.text = message
-                    AppDebugLog.record("ERROR", "UPDATES", "DownloadManager status query failed: ${safeMessage(error)}")
-                    android.util.Log.e("OmegAUpdates", message, error)
-                    handler.postDelayed(this, 2_000)
+                    "cancelled" -> {
+                        detail.text = "Download cancelled."
+                        dialog.dismiss()
+                        refreshUpdateSettingsButton()
+                    }
+                    "error" -> {
+                        detail.text = error ?: "Update download failed."
+                        cancelDownload.text = "Close"
+                        cancelDownload.setOnClickListener { dialog.dismiss() }
+                        toast(error ?: "Update download failed.")
+                    }
                 }
             }
-        }
-        handler.post(task)
-    }
-
-    private fun updateDownloadStatus(status: Int, reason: Int): String {
-        return when (status) {
-            android.app.DownloadManager.STATUS_PENDING -> "Waiting for Android DownloadManager to start"
-            android.app.DownloadManager.STATUS_RUNNING -> "Downloading"
-            android.app.DownloadManager.STATUS_PAUSED -> when (reason) {
-                android.app.DownloadManager.PAUSED_WAITING_TO_RETRY -> "Connection interrupted; Android is waiting to retry"
-                android.app.DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Waiting for an available network"
-                android.app.DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi"
-                android.app.DownloadManager.PAUSED_UNKNOWN -> "Paused by Android (reason unknown)"
-                else -> "Paused by Android (reason $reason)"
-            }
-            android.app.DownloadManager.STATUS_FAILED -> when (reason) {
-                android.app.DownloadManager.ERROR_CANNOT_RESUME -> "Download cannot resume"
-                android.app.DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Download storage device not found"
-                android.app.DownloadManager.ERROR_FILE_ERROR -> "Storage file error"
-                android.app.DownloadManager.ERROR_HTTP_DATA_ERROR -> "Network data error"
-                android.app.DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough free storage"
-                android.app.DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Too many server redirects"
-                android.app.DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "Server returned HTTP error code $reason"
-                android.app.DownloadManager.ERROR_UNKNOWN -> "Unknown download error"
-                android.app.DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "Download file already exists"
-                else -> "Android download error (code $reason)"
-            }
-            android.app.DownloadManager.STATUS_SUCCESSFUL -> "Download complete"
-            else -> "Download status unavailable (status=$status, reason=$reason)"
         }
     }
 
     private fun formatUpdateBytes(bytes: Long): String {
-        if (bytes < 1024L) return "$bytes B"
+        if (bytes < 1024L) return "${bytes} B"
         val kb = bytes / 1024.0
         if (kb < 1024.0) return String.format(java.util.Locale.US, "%.1f KB", kb)
         val mb = kb / 1024.0
-        if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        if (mb < 1024.0) return String.format(java.util.Locale.US, "%.2f MB", mb)
         return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
     }
 
-    private fun installDownloadedMessengerUpdate(downloadId: Long) {
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
-                .putLong("install_download_id", downloadId).apply()
-            toast("Allow OmegA Messenger to install updates, then return to the app.")
-            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName")))
-            return
-        }
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-        val apkUri = manager.getUriForDownloadedFile(downloadId)
-        if (apkUri == null) {
+    private fun installDownloadedMessengerUpdate(apkFile: java.io.File) {
+        if (!apkFile.isFile || apkFile.length() <= 0L) {
             toast("Downloaded APK could not be opened.")
             return
         }
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            ExternalPreferences.get(this@MainActivity, "omega_updates").edit().putBoolean("install_pending", true).apply()
+            toast("Allow OmegA Messenger to install updates, then return to the app.")
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
         }
         try {
+            val apkUri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             startActivity(installIntent)
         } catch (error: Exception) {
             toast("Could not open Android installer: ${safeMessage(error)}")
@@ -8158,10 +7938,10 @@ open class MainActivity : Activity() {
             toast(if (granted) "Chat Heads enabled." else "Display over other apps permission was not granted.")
         }
         val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-        val pending = prefs.getLong("install_download_id", -1L)
-        if (pending >= 0L && (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
-            prefs.edit().remove("install_download_id").apply()
-            handler.post { installDownloadedMessengerUpdate(pending) }
+        val installPending = prefs.getBoolean("install_pending", false)
+        if (installPending && (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
+            prefs.edit().remove("install_pending").apply()
+            handler.post { PrivateUpdateDownloader.completedFile(this)?.let { installDownloadedMessengerUpdate(it) } }
         }
         allFilesAccessButton?.text = if (Environment.isExternalStorageManager()) "All Files Access: Granted" else "Grant All Files Access"
     }

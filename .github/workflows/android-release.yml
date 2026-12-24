@@ -166,6 +166,7 @@ jobs:
         run: gradle --no-daemon ${{ steps.version.outputs.build_task }} -PAPP_VERSION_CODE=${{ steps.version.outputs.version_code }} -PAPP_VERSION_NAME=${{ steps.version.outputs.version_name }}
 
       - name: Verify APK signature, alignment, package, version, SDK and ABI
+        id: verify
         shell: bash
         env:
           APK_DIR: ${{ steps.version.outputs.apk_dir }}
@@ -182,6 +183,8 @@ jobs:
           printf '%s\n' "$BADGING" | grep -q "versionName='${{ steps.version.outputs.version_name }}'"
           printf '%s\n' "$BADGING" | grep -q "native-code: 'arm64-v8a'"
           unzip -t "$APK" >/dev/null
+          APK_SHA256="$(sha256sum "$APK" | cut -d " " -f1)"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
           sha256sum "$APK"
 
       - name: Rename stable APK for updater
@@ -211,6 +214,7 @@ jobs:
           draft: false
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+            OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
             [FIX] Improve inbox loading with longer request handling, no unnecessary profile lookup, and a clear retry state when Facebook does not return conversations.
             [FIX] Improve real-time message delivery by handling wrapped incoming events immediately and coalescing overlapping conversation refreshes.
@@ -239,6 +243,7 @@ jobs:
               versionCode: ((.body | capture("OOMEGA_VERSION_CODE: (?<code>[0-9]+)").code) | tonumber),
               notes: (.body // ""),
               apkUrl: ([.assets[] | select(.name == $asset) | .browser_download_url][0] // ""),
+              sha256: ((.body // "" | capture("OOMEGA_APK_SHA256: (?<hash>[a-fA-F0-9]{64})").hash) | ascii_downcase),
               publishedAtMillis: ((.published_at | fromdateiso8601) * 1000),
               tagName: .tag_name,
               releaseUrl: .html_url
