@@ -1917,7 +1917,7 @@ open class MainActivity : Activity() {
                         threadLoadError = null
                         renderThreadRows()
                     }
-                    if (requestedFolder == "INBOX") enrichE2EEThreadProfiles(requestedUser, requestedFolder, items)
+                    if (requestedFolder == "INBOX") enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
                     finishThreadRefresh(onComplete)
                 }
             } catch (error: Exception) {
@@ -2126,7 +2126,7 @@ open class MainActivity : Activity() {
         return merged
     }
 
-    private fun enrichE2EEThreadProfiles(userId: String, folder: String, snapshot: JSONArray) {
+    private fun enrichInboxThreadProfiles(userId: String, folder: String, snapshot: JSONArray) {
         if (userId.isBlank() || folder != "INBOX") return
         val source = try { JSONArray(snapshot.toString()) } catch (_: Exception) { return }
         profileIo.execute {
@@ -2134,87 +2134,92 @@ open class MainActivity : Activity() {
                 val ids = linkedSetOf<String>()
                 for (threadIndex in 0 until source.length()) {
                     val thread = source.optJSONObject(threadIndex) ?: continue
-                    if (!thread.optBoolean("isE2EE", false)) continue
-                    val participants = thread.optJSONArray("participants") ?: continue
+                    val participants = thread.optJSONArray("participants") ?: JSONArray()
+                    val currentName = thread.optString("name")
+                    val needsName = currentName.isBlank() || isEncryptedPlaceholderName(currentName) ||
+                        currentName.equals("Facebook user", true)
+                    val needsAvatar = !isGroupThread(thread) && !thread.optString("imageSrc").startsWith("http", true) &&
+                        participantAvatar(participants).isBlank()
+                    if (!needsName && !needsAvatar) continue
                     for (participantIndex in 0 until participants.length()) {
                         val person = participants.optJSONObject(participantIndex) ?: continue
                         val id = participantId(person)
-                        if (id.isNotBlank() && id != userId && id.all { it.isDigit() }) ids.add(id)
+                        if (id.isBlank() || id == userId || !id.all { it.isDigit() }) continue
+                        val name = person.optString("name").ifBlank { person.optString("fullName") }
+                        val photo = listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
+                            .map { person.optString(it) }.firstOrNull { it.startsWith("http", true) }.orEmpty()
+                        if ((needsName && (name.isBlank() || isEncryptedPlaceholderName(name) || name.equals("Facebook user", true))) ||
+                            (needsAvatar && photo.isBlank())) ids.add(id)
+                    }
+                    if (!isGroupThread(thread)) {
+                        val directId = thread.optString("threadID").ifBlank { thread.optString("threadId") }
+                            .ifBlank { thread.optString("serverThreadKey") }
+                        if (directId.isNotBlank() && directId != userId && directId.all { it.isDigit() }) ids.add(directId)
                     }
                 }
                 if (ids.isEmpty()) return@execute
-                val response = FcaBridgeClient.call(
-                    "userInfo",
-                    JSONObject().put("userIds", JSONArray(ids.take(200))),
-                    25_000
-                )
-                val users = response.optJSONObject("users") ?: return@execute
+                val response = FcaBridgeClient.call("userInfo", JSONObject().put("userIds", JSONArray(ids.take(200))), 25_000)
+                val users = response.optJSONObject("users") ?: JSONObject()
                 var changed = false
                 var enriched = 0
                 for (threadIndex in 0 until source.length()) {
                     val thread = source.optJSONObject(threadIndex) ?: continue
-                    if (!thread.optBoolean("isE2EE", false)) continue
-                    val participants = thread.optJSONArray("participants") ?: continue
+                    val participants = thread.optJSONArray("participants") ?: JSONArray()
+                    val isGroup = isGroupThread(thread)
+                    if (!isGroup) {
+                        val directId = thread.optString("threadID").ifBlank { thread.optString("threadId") }
+                            .ifBlank { thread.optString("serverThreadKey") }
+                        val profile = users.optJSONObject(directId)
+                        val hasParticipant = (0 until participants.length()).any { participantId(participants.optJSONObject(it) ?: JSONObject()) == directId }
+                        if (profile != null && !hasParticipant && directId.isNotBlank() && directId != userId) {
+                            val photo = profile.optString("thumbSrc").ifBlank { profile.optString("profileUrl") }
+                            participants.put(JSONObject().put("userID", directId).put("name", profile.optString("name"))
+                                .put("profilePicture", photo).put("thumbSrc", photo))
+                            thread.put("participants", participants)
+                            changed = true
+                        }
+                    }
                     for (participantIndex in 0 until participants.length()) {
                         val person = participants.optJSONObject(participantIndex) ?: continue
-                        val id = participantId(person)
-                        val profile = users.optJSONObject(id) ?: continue
-                        val name = profile.optString("name")
-                            .ifBlank { profile.optString("fullName") }
-                            .ifBlank { profile.optString("firstName") }
-                            .trim()
-                        val photo = profile.optString("thumbSrc")
-                            .ifBlank { profile.optString("profileUrl") }
-                            .ifBlank { profile.optString("profilePicture") }
-                            .trim()
+                        val profile = users.optJSONObject(participantId(person)) ?: continue
+                        val name = profile.optString("name").ifBlank { profile.optString("fullName") }
+                            .ifBlank { profile.optString("firstName") }.trim()
+                        val photo = profile.optString("thumbSrc").ifBlank { profile.optString("profileUrl") }
+                            .ifBlank { profile.optString("profilePicture") }.trim()
                         var personChanged = false
-                        val currentName = person.optString("name").trim()
-                        if (name.isNotBlank() && (currentName.isBlank() ||
-                                currentName.equals("Facebook user", true) ||
-                                currentName.equals("Messenger conversation", true) ||
-                                currentName.equals("Conversation Messenger", true))) {
-                            person.put("name", name)
-                            personChanged = true
+                        val current = person.optString("name").trim()
+                        if (name.isNotBlank() && (current.isBlank() || current.equals("Facebook user", true) || isEncryptedPlaceholderName(current))) {
+                            person.put("name", name); personChanged = true
                         }
-                        val currentPhoto = listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl")
+                        val currentPhoto = listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
                             .map { person.optString(it) }.firstOrNull { it.startsWith("http", true) }.orEmpty()
                         if (photo.startsWith("http", true) && currentPhoto.isBlank()) {
-                            person.put("profilePicture", photo)
-                            person.put("thumbSrc", photo)
-                            personChanged = true
+                            person.put("profilePicture", photo); person.put("thumbSrc", photo); personChanged = true
                         }
-                        if (personChanged) {
-                            changed = true
-                            enriched++
+                        if (personChanged) { changed = true; enriched++ }
+                    }
+                    val title = thread.optString("name").trim()
+                    if (title.isBlank() || isEncryptedPlaceholderName(title) || title.equals("Facebook user", true)) {
+                        val resolved = participantTitle(participants)
+                        if (resolved.isNotBlank() && resolved != "Messenger conversation") {
+                            thread.put("name", resolved); changed = true
                         }
                     }
-                    val currentTitle = thread.optString("name").trim()
-                    if (isEncryptedPlaceholderName(currentTitle) || currentTitle.equals("Conversation Messenger", true)) {
-                        val resolvedTitle = participantTitle(participants)
-                        if (resolvedTitle.isNotBlank() && resolvedTitle != "Messenger conversation") {
-                            thread.put("name", resolvedTitle)
-                            changed = true
-                        }
-                    }
-                    if (thread.optString("imageSrc").isBlank()) {
+                    if (!isGroup && !thread.optString("imageSrc").startsWith("http", true)) {
                         val avatar = participantAvatar(participants)
-                        if (avatar.startsWith("http", true)) {
-                            thread.put("imageSrc", avatar)
-                            changed = true
-                        }
+                        if (avatar.startsWith("http", true)) { thread.put("imageSrc", avatar); changed = true }
                     }
                 }
                 if (!changed || sessionUserId != userId) return@execute
                 ThreadCache.save(this, userId, folder, source)
-                AppDebugLog.record("INFO", "INBOX", "Resolved E2EE participant profiles from Facebook contacts (updated=$enriched)")
+                AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${ids.size})")
                 handler.post {
                     if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
-                        threadItems = source
-                        renderThreadRows()
+                        threadItems = source; renderThreadRows()
                     }
                 }
             } catch (error: Exception) {
-                AppDebugLog.record("WARN", "INBOX", "E2EE profile enrichment unavailable: " + safeMessage(error).take(120))
+                AppDebugLog.record("WARN", "INBOX", "Inbox profile enrichment unavailable: " + safeMessage(error).take(120))
             }
         }
     }
@@ -2275,19 +2280,35 @@ open class MainActivity : Activity() {
                     "threads", JSONObject().put("limit", 200).put("folder", requestedFolder).put("before", cursor), 75_000
                 )
                 val older = result.optJSONArray("threads") ?: JSONArray()
+                val seenIds = mutableSetOf<String>()
+                for (index in 0 until existing.length()) {
+                    val row = existing.optJSONObject(index) ?: continue
+                    val id = row.optString("threadID").ifBlank { row.optString("threadId") }.ifBlank { row.optString("id") }
+                    if (id.isNotBlank() && id != "null") seenIds.add(id)
+                }
+                var added = 0
+                for (index in 0 until older.length()) {
+                    val row = older.optJSONObject(index) ?: continue
+                    val id = row.optString("threadID").ifBlank { row.optString("threadId") }.ifBlank { row.optString("id") }
+                    if (id.isNotBlank() && id != "null" && seenIds.add(id)) added++
+                }
                 val merged = mergeThreadPages(existing, older)
                 val encrypted = if (requestedFolder == "INBOX") E2EEBridgeManager.getE2EEThreads(requestedUser) else "[]"
                 val items = mergeE2EEThreads(merged, encrypted)
                 if (items.length() > 0) ThreadCache.save(this, requestedUser, requestedFolder, items)
+                val nextCursor = result.optLong("nextCursor").takeIf { it > 0L }
+                val canContinue = result.optBoolean("hasMore", false) && nextCursor != null && added > 0
+                AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
+                    "Older inbox page: received=${older.length()}, added=$added, hasMore=${canContinue}")
                 handler.post {
                     if (threadListGeneration == requestGeneration && sessionUserId == requestedUser &&
                         currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
-                        threadNextCursor = result.optLong("nextCursor").takeIf { it > 0L }
-                        threadHasMore = result.optBoolean("hasMore", false) && threadNextCursor != null
+                        threadNextCursor = if (canContinue) nextCursor else null
+                        threadHasMore = canContinue
                         threadLoadMoreInFlight = false
                         renderThreadRows()
-                        if (requestedFolder == "INBOX") enrichE2EEThreadProfiles(requestedUser, requestedFolder, items)
+                        if (requestedFolder == "INBOX") enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
                     }
                 }
             } catch (error: Exception) {
@@ -2300,6 +2321,32 @@ open class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun cachedThreadPreview(threadId: String): Pair<String, Long>? {
+        val messages = messageMemoryCache[threadId] ?: return null
+        var latest: JSONObject? = null
+        var latestTimestamp = 0L
+        for (index in 0 until messages.length()) {
+            val message = messages.optJSONObject(index) ?: continue
+            val timestamp = message.optLong("timestamp", message.optLong("timestampMs", 0L))
+            if (timestamp >= latestTimestamp) { latestTimestamp = timestamp; latest = message }
+        }
+        val message = latest ?: return null
+        val body = message.optString("body").ifBlank { message.optString("text") }.trim()
+        val previewBody = if (body.isNotBlank()) body.replace(Regex("\\s+"), " ").take(120) else {
+            val attachments = message.optJSONArray("attachments") ?: JSONArray()
+            when (attachments.optJSONObject(0)?.let { attachmentDisplayType(it) }) {
+                "image" -> "Photo"
+                "video" -> "Video"
+                "audio", "voice" -> "Voice message"
+                "sticker" -> "Sticker"
+                else -> if (attachments.length() > 0) "Attachment" else ""
+            }
+        }
+        if (previewBody.isBlank()) return null
+        val prefix = if (message.optString("senderID") == sessionUserId) "You: " else ""
+        return (prefix + previewBody) to latestTimestamp
     }
 
     private fun renderThreadRows() {
@@ -2317,7 +2364,17 @@ open class MainActivity : Activity() {
             val title = thread.optString("name").takeIf {
                 it.isNotBlank() && it != "null" && !isEncryptedPlaceholderName(it)
             } ?: participantTitle(participants)
-            val preview = thread.optString("snippet").takeIf { it.isNotBlank() && it != "null" } ?: "No messages yet"
+            val snippet = thread.optString("snippet").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val cachedPreview = cachedThreadPreview(id)
+            val threadTimestamp = listOf(thread.optString("lastMessageTimestamp"), thread.optString("lastMessageTime"),
+                thread.optString("updatedTime"), thread.optString("timestamp"), thread.optString("snippetTimestamp"))
+                .firstNotNullOfOrNull { it.toLongOrNull()?.let { value -> if (value < 1_000_000_000_000L) value * 1000L else value } } ?: 0L
+            val preview = when {
+                cachedPreview != null && (snippet.isBlank() || snippet.equals("End-to-end encrypted conversation", true) ||
+                    cachedPreview.second >= threadTimestamp) -> cachedPreview.first
+                snippet.isNotBlank() -> snippet
+                else -> "No messages yet"
+            }
             val avatarUrl = thread.optString("imageSrc").takeIf { it.startsWith("http") } ?: participantAvatar(participants)
             val rowThreadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
             val isGroup = thread.optBoolean("isGroup", false) ||
@@ -2370,7 +2427,11 @@ open class MainActivity : Activity() {
         }
         threadListScroll?.post {
             val view = threadListScroll
-            if (view != null) view.scrollTo(0, previousScrollY.coerceAtMost((container.height - view.height).coerceAtLeast(0)))
+            if (view != null) {
+                view.scrollTo(0, previousScrollY.coerceAtMost((container.height - view.height).coerceAtLeast(0)))
+                if (query.isEmpty() && remoteSearchResults == null && threadHasMore && !threadLoadMoreInFlight &&
+                    container.height <= view.height + dp(180)) loadMoreThreads()
+            }
         }
     }
 
@@ -6415,38 +6476,44 @@ open class MainActivity : Activity() {
         root.removeAllViews()
         root.alpha = 0.94f
         root.animate().alpha(1f).setDuration(170).start()
-        root.addView(header(title, "‹") {
+        val exitBrowser = {
             val originId = browserOriginConversationId
             val originName = browserOriginConversationName
             browserOriginConversationId = ""
             browserOriginConversationName = ""
             if (originId.isNotBlank()) openConversation(originId, originName.ifBlank { "Conversation" })
             else showSettings()
-        })
-        val browser = inAppWebView ?: WebView(this).also { inAppWebView = it }
-        (browser.parent as? ViewGroup)?.removeView(browser)
-        val browserToolbar = LinearLayout(this).apply {
+        }
+        val browserHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setPadding(dp(16), dp(8), dp(12), dp(8))
         }
-        val browserAddress = label("facebook.com", 13, ink, false).apply {
-            gravity = Gravity.CENTER_VERTICAL
+        browserHeader.addView(label(title, 18, ink, true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            background = rounded(surface, 22)
-            setPadding(dp(14), 0, dp(14), 0)
-        }
-        val browserOverflow = label("⋮", 28, ink, true).apply {
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val browserOverflow = label("⋮", 25, ink, true).apply {
             gravity = Gravity.CENTER
-            background = rounded(surface, 22)
+            background = rounded(surface, 20)
             contentDescription = "Browser options"
             isClickable = true
             isFocusable = true
         }
-        browserToolbar.addView(browserAddress, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(8) })
-        browserToolbar.addView(browserOverflow, LinearLayout.LayoutParams(dp(42), dp(42)))
-        root.addView(browserToolbar)
+        val browserExit = label("×", 29, ink, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(surface, 20)
+            contentDescription = "Exit browser"
+            isClickable = true
+            isFocusable = true
+        }
+        browserHeader.addView(browserOverflow, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(6) })
+        browserHeader.addView(browserExit, LinearLayout.LayoutParams(dp(40), dp(40)))
+        browserExit.setOnClickListener { exitBrowser() }
+        root.addView(browserHeader, LinearLayout.LayoutParams(-1, dp(56)))
+        val browser = inAppWebView ?: WebView(this).also { inAppWebView = it }
+        (browser.parent as? ViewGroup)?.removeView(browser)
+
         browserOverflow.setOnClickListener {
             val popup = android.widget.PopupMenu(this, browserOverflow)
             popup.menu.add(Menu.NONE, 1, Menu.NONE, "Back").isEnabled = browser.canGoBack()
@@ -6517,7 +6584,6 @@ open class MainActivity : Activity() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 browserLoadingOverlay.visibility = View.VISIBLE
                 val uri = Uri.parse(url)
-                browserAddress.text = uri.host ?: title
                 if (uri.host?.lowercase()?.let { it == "facebook.com" || it.endsWith(".facebook.com") } == true &&
                     uri.path.orEmpty().contains("logout", ignoreCase = true)) {
                     logoutNavigationObserved = true
@@ -6529,7 +6595,6 @@ open class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 val elapsed = (android.os.SystemClock.elapsedRealtime() - pageLoadStartedAt).coerceAtLeast(0L)
                 val uri = Uri.parse(url)
-                browserAddress.text = uri.host ?: title
                 val host = uri.host?.lowercase().orEmpty()
                 val isFacebook = host == "facebook.com" || host.endsWith(".facebook.com")
                 val loginDestination = uri.path.orEmpty().let {
