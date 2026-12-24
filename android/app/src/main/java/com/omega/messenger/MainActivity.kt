@@ -1750,7 +1750,11 @@ open class MainActivity : Activity() {
             try {
                 val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 200).put("folder", requestedFolder), 75_000)
                 val fetched = result.optJSONArray("threads") ?: JSONArray()
-                val encryptedThreads = E2EEBridgeManager.getE2EEThreads(requestedUser)
+                val encryptedThreads = if (requestedFolder == "INBOX") {
+                    E2EEBridgeManager.getE2EEThreads(requestedUser)
+                } else {
+                    "[]"
+                }
                 var items = mergeE2EEThreads(fetched, encryptedThreads)
                 val encryptedAdded = (items.length() - fetched.length()).coerceAtLeast(0)
                 if (encryptedAdded > 0) {
