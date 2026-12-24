@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import org.json.JSONArray
@@ -66,7 +67,15 @@ class BackgroundMessagingService : Service() {
             registerReceiver(e2eeEventReceiver, e2eeFilter)
         }
         e2eeReceiverRegistered = true
-        startForeground(SERVICE_NOTIFICATION_ID, serviceNotification("Connecting securely…"))
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                SERVICE_NOTIFICATION_ID,
+                serviceNotification("Connecting securely…"),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
+            )
+        } else {
+            startForeground(SERVICE_NOTIFICATION_ID, serviceNotification("Connecting securely…"))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

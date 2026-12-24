@@ -20,6 +20,8 @@ object E2EEBridgeManager {
     private val lock = Any()
     private val controlExecutor = Executors.newSingleThreadExecutor()
     private val eventExecutor = Executors.newCachedThreadPool()
+    private val inboxSyncExecutor = Executors.newSingleThreadExecutor()
+    private val pendingReadyCallbacks = mutableListOf<Pair<String, (Boolean, String) -> Unit>>()
     private val generation = AtomicLong(0)
 
     @Volatile private var bridge: Bridge? = null
@@ -56,7 +58,9 @@ object E2EEBridgeManager {
             if (accountId != userId) null else bridge
         } ?: return "[]"
         return try {
-            if (!current.isE2EEConnected()) "[]" else current.getE2EEThreads()
+            // The Messenger local-sync cache remains useful while the E2EE
+            // socket is reconnecting; inbox rendering must not wait for it.
+            current.getE2EEThreads()
         } catch (error: Exception) {
             AppDebugLog.recordException("WARN", "E2EE", "Encrypted thread cache could not be read", error)
             "[]"
@@ -71,75 +75,100 @@ object E2EEBridgeManager {
     ) {
         val appContext = context.applicationContext
         controlExecutor.execute {
+            var candidate: Bridge? = null
+            var published = false
             try {
                 require(cookieHeader.isNotBlank()) { "Messenger session cookie is missing" }
                 require(userId.isNotBlank()) { "Messenger account ID is missing" }
-                if (isConnected(userId)) {
-                    callback?.invoke(true, "Secure messaging is already connected.")
+
+                val existing = synchronized(lock) {
+                    if (accountId == userId) bridge else null
+                }
+                if (existing != null) {
+                    if (existing.isE2EEConnected()) {
+                        status = "Connected"
+                        callback?.invoke(true, "Secure messaging is already connected.")
+                    } else if (status == "Connection failed") {
+                        callback?.invoke(false, "Secure messaging needs attention; the saved session was retained.")
+                    } else {
+                        if (callback != null) synchronized(lock) {
+                            pendingReadyCallbacks.add(userId to callback)
+                        }
+                        status = "Reconnecting…"
+                    }
                     return@execute
                 }
 
                 closeCurrent(appContext)
                 status = "Connecting…"
                 val stored = E2EEStateVault.load(appContext, userId)
-                val candidate = Mobile.newBridge()
-                try {
-                    candidate.init(
-                        cookieHeader,
-                        userId,
-                        stored?.deviceData.orEmpty(),
-                        stored?.historyDeviceData.orEmpty()
-                    )
-                    val profile = JSONObject(candidate.connect())
-                    if (profile.get("userId").toString() != userId) {
-                        throw IOException("Messenger account does not match the active OmegA account")
-                    }
-                    val threadTypes = profile.optJSONObject("threadTypeCounts")?.toString() ?: "{}"
-                    AppDebugLog.record(
-                        "INFO", "E2EE",
-                        "Messenger local-sync inbox: threads=${profile.optInt("threadCacheCount")}, " +
-                            "encrypted=${profile.optInt("encryptedThreadCount")}, " +
-                            "olderPages=${profile.optInt("threadSyncPages")}, types=$threadTypes"
-                    )
-                    val threadSyncError = profile.optString("threadSyncError")
-                    if (threadSyncError.isNotBlank()) {
-                        AppDebugLog.record("WARN", "E2EE", "Messenger inbox pagination incomplete: ${threadSyncError.take(200)}")
-                    }
-                    candidate.connectE2EE()
-                    // connectE2EE() starts the transport asynchronously. Do not report
-                    // success or allow Secure Storage calls until the bridge itself is ready.
-                    val readyDeadline = System.currentTimeMillis() + 30_000L
-                    var ready = false
-                    while (System.currentTimeMillis() < readyDeadline) {
-                        if (candidate.isE2EEConnected()) {
-                            ready = true
-                            break
-                        }
-                        try { Thread.sleep(250L) } catch (_: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            throw IOException("Secure messaging connection wait was interrupted")
-                        }
-                    }
-                    if (!ready) throw IOException("Secure messaging did not become ready within 30 seconds")
-                    persistState(appContext, userId, candidate)
+                val created = Mobile.newBridge()
+                candidate = created
+                created.init(
+                    cookieHeader,
+                    userId,
+                    stored?.deviceData.orEmpty(),
+                    stored?.historyDeviceData.orEmpty(),
+                    appContext.cacheDir.absolutePath
+                )
+                val profile = JSONObject(created.connect())
+                if (profile.get("userId").toString() != userId) {
+                    throw IOException("Messenger account does not match the active OmegA account")
+                }
+                AppDebugLog.record(
+                    "INFO", "E2EE",
+                    "Messenger local-sync initial cache: threads=${profile.optInt("threadCacheCount")}, " +
+                        "encrypted=${profile.optInt("encryptedThreadCount")}; older pages scheduled in background"
+                )
 
-                    val run = generation.incrementAndGet()
-                    synchronized(lock) {
-                        bridge = candidate
-                        accountId = userId
-                        status = "Connected"
-                    }
-                    startEventLoop(appContext, candidate, userId, run)
-                    callback?.invoke(true, "End-to-end encryption connected.")
+                val run = generation.incrementAndGet()
+                synchronized(lock) {
+                    bridge = created
+                    accountId = userId
+                    status = "Connecting encrypted messaging…"
+                }
+                published = true
+                currentContext = appContext
+                if (callback != null) synchronized(lock) {
+                    pendingReadyCallbacks.add(userId to callback)
+                }
+                startEventLoop(appContext, created, userId, run)
+                syncInboxInBackground(appContext, created, userId, run)
+
+                try {
+                    // messagix/whatsmeow already has native auto-reconnect enabled.
+                    // Do not cancel that reconnect loop just because the first
+                    // handshake takes longer than a UI-oriented timeout.
+                    created.connectE2EE()
                 } catch (error: Exception) {
-                    try { candidate.close() } catch (_: Exception) { }
-                    throw error
+                    status = "Connection failed"
+                    AppDebugLog.recordException("ERROR", "E2EE", "Secure messaging connection failed", error)
+                    completePendingStartCallbacks(
+                        userId, false,
+                        error.message?.take(240)?.ifBlank { "Secure messaging connection failed." }
+                            ?: "Secure messaging connection failed."
+                    )
+                    return@execute
+                }
+
+                if (created.isE2EEConnected()) {
+                    persistState(appContext, userId, created)
+                    status = "Connected"
+                    completePendingStartCallbacks(userId, true, "End-to-end encryption connected.")
+                } else {
+                    status = "Reconnecting…"
+                    AppDebugLog.record("WARN", "E2EE", "Secure transport is reconnecting in the background; device state remains active")
                 }
             } catch (error: Exception) {
+                if (!published) {
+                    try { candidate?.close() } catch (_: Exception) { }
+                }
                 status = "Connection failed"
                 AppDebugLog.recordException("ERROR", "E2EE", "Secure messaging connection failed", error)
-                callback?.invoke(false, error.message?.take(240)?.ifBlank { "Secure messaging connection failed." }
-                    ?: "Secure messaging connection failed.")
+                val message = error.message?.take(240)?.ifBlank { "Secure messaging connection failed." }
+                    ?: "Secure messaging connection failed."
+                if (published) completePendingStartCallbacks(userId, false, message)
+                else callback?.invoke(false, message)
             }
         }
     }
@@ -303,12 +332,25 @@ object E2EEBridgeManager {
         }
     }
 
-    private fun currentBridge(userId: String): Bridge =
-        synchronized(lock) {
+    private fun currentBridge(userId: String): Bridge {
+        val current = synchronized(lock) {
             if (accountId != userId) throw IOException("Secure messaging is not connected for this account")
-            bridge?.takeIf { it.isE2EEConnected() }
-                ?: throw IOException("Secure messaging is not connected")
+            bridge ?: throw IOException("Secure messaging is not connected")
         }
+        val deadline = System.currentTimeMillis() + 15_000L
+        while (true) {
+            if (current.isE2EEConnected()) return current
+            if (System.currentTimeMillis() >= deadline) {
+                throw IOException("Secure messaging is reconnecting; please try again shortly")
+            }
+            try {
+                Thread.sleep(200L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Secure messaging wait was interrupted")
+            }
+        }
+    }
 
     private fun persistState(context: Context, userId: String, current: Bridge) {
         val deviceData = current.getDeviceData()
@@ -331,11 +373,24 @@ object E2EEBridgeManager {
                 try {
                     val event = JSONObject(raw)
                     val type = event.optString("type")
+                    val data = event.optJSONObject("data")
                     if (type == "deviceDataChanged") {
                         try { persistState(context, userId, current) } catch (_: Exception) { }
                     }
-                    if (type == "disconnected") status = "Disconnected"
-                    if (type == "reconnected" || type == "ready" || type == "e2eeConnected") status = "Connected"
+                    if (type == "disconnected" && data?.optBoolean("isE2EE", false) == true) {
+                        val retryable = data.optBoolean("retryable", false) ||
+                            data.optBoolean("nativeReconnecting", false)
+                        status = if (retryable) "Reconnecting…" else "Connection failed"
+                        if (!retryable) {
+                            completePendingStartCallbacks(userId, false, "Messenger encrypted transport needs attention.")
+                        }
+                    }
+                    if (current.isE2EEConnected() &&
+                        (type == "e2eeConnected" || type == "reconnected" || type == "ready")) {
+                        status = "Connected"
+                        try { persistState(context, userId, current) } catch (_: Exception) { }
+                        completePendingStartCallbacks(userId, true, "End-to-end encryption connected.")
+                    }
                     context.sendBroadcast(
                         Intent(ACTION_EVENT)
                             .setPackage(context.packageName)
@@ -344,6 +399,61 @@ object E2EEBridgeManager {
                 } catch (_: Exception) {
                     // Do not log raw E2EE event payloads; they may contain plaintext.
                 }
+            }
+        }
+    }
+
+    private fun completePendingStartCallbacks(userId: String, ok: Boolean, message: String) {
+        val callbacks = synchronized(lock) {
+            val matches = pendingReadyCallbacks.filter { it.first == userId }.map { it.second }
+            pendingReadyCallbacks.removeAll { it.first == userId }
+            matches
+        }
+        callbacks.forEach { callback ->
+            try { callback(ok, message) } catch (_: Exception) { }
+        }
+    }
+
+    private fun syncInboxInBackground(context: Context, current: Bridge, userId: String, run: Long) {
+        inboxSyncExecutor.execute {
+            var lastError: Exception? = null
+            for (attempt in 0..2) {
+                if (generation.get() != run || synchronized(lock) { bridge !== current || accountId != userId }) {
+                    return@execute
+                }
+                try {
+                    val result = JSONObject(current.syncInboxThreads())
+                    AppDebugLog.record(
+                        "INFO", "INBOX",
+                        "Messenger E2EE background inbox sync complete: pages=${result.optInt("pages")}, " +
+                            "threads=${result.optInt("threadCacheCount")}, encrypted=${result.optInt("encryptedThreadCount")}"
+                    )
+                    val event = JSONObject()
+                        .put("type", "inboxSyncCompleted")
+                        .put("data", result)
+                    context.sendBroadcast(
+                        Intent(ACTION_EVENT)
+                            .setPackage(context.packageName)
+                            .putExtra(EXTRA_EVENT_JSON, event.toString())
+                    )
+                    return@execute
+                } catch (error: Exception) {
+                    lastError = error
+                    AppDebugLog.recordException(
+                        "WARN", "INBOX",
+                        "Messenger E2EE background inbox sync attempt ${attempt + 1} failed",
+                        error
+                    )
+                    if (attempt < 2) {
+                        try { Thread.sleep(1_000L * (attempt + 1)) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return@execute
+                        }
+                    }
+                }
+            }
+            lastError?.let {
+                AppDebugLog.record("WARN", "INBOX", "Messenger E2EE background inbox sync stopped: " + (it.message ?: "unknown error").take(160))
             }
         }
     }
@@ -359,6 +469,7 @@ object E2EEBridgeManager {
             if (old == null || oldAccount.isBlank()) null else Pair(old, oldAccount)
         } ?: return
 
+        completePendingStartCallbacks(previous.second, false, "Messenger account session was closed.")
         try { persistState(context, previous.second, previous.first) } catch (_: Exception) { }
         try { previous.first.close() } catch (_: Exception) { }
     }

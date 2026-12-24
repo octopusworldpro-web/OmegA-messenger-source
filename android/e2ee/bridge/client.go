@@ -64,6 +64,7 @@ type Client struct {
 	Platform    types.Platform
 
 	mediaTransport       *http.Transport
+	mediaTempDir         string
 	eventChan            chan *Event
 	eventMu              sync.RWMutex
 	eventsClosed         bool
@@ -102,6 +103,7 @@ type ClientConfig struct {
 	E2EEMemoryOnly bool              `json:"e2eeMemoryOnly,omitempty"` // If true, E2EE state is stored in memory only (no file, no events)
 	LogLevel       string            `json:"logLevel"`
 	Proxy          string            `json:"proxy,omitempty"`
+	MediaTempDir   string            `json:"mediaTempDir,omitempty"`
 }
 
 type e2eeConnectOperations struct {
@@ -217,6 +219,7 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 		Platform:           platform,
 		proxy:              cfg.Proxy,
 		mediaTransport:     mediaTransport,
+		mediaTempDir:       cfg.MediaTempDir,
 		eventChan:          make(chan *Event, 100),
 		ctx:                ctx,
 		cancel:             cancel,

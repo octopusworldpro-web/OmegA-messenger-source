@@ -38,7 +38,7 @@ func NewBridge() *Bridge { return &Bridge{} }
 
 // Init accepts the existing authenticated cookie header and Android-Keystore
 // decrypted device state. It never writes device keys to disk itself.
-func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceData string) error {
+func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceData, mediaTempDir string) error {
 	b.Close()
 	expected, err := strconv.ParseInt(strings.TrimSpace(expectedUserID), 10, 64)
 	if err != nil || expected <= 0 {
@@ -61,8 +61,9 @@ func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceDat
 	client, err := bridge.NewClient(&bridge.ClientConfig{
 		Cookies:    cookies,
 		Platform:   "facebook",
-		DeviceData: deviceData,
-		LogLevel:   "none",
+		DeviceData:   deviceData,
+		MediaTempDir: strings.TrimSpace(mediaTempDir),
+		LogLevel:     "none",
 	})
 	if err != nil {
 		return fmt.Errorf("initialize Messenger E2EE client: %w", err)
@@ -144,10 +145,9 @@ func (b *Bridge) Connect() (string, error) {
 		name = user.Name
 	}
 
-	// The initial Messenger page is not guaranteed to contain the whole inbox.
-	// Wait for its sync range, then walk older inbox pages before reporting the
-	// native encrypted-thread cache to Android.
-	threadSyncPages, threadSyncErr := client.SyncInboxThreads()
+	// Return the first locally available thread snapshot immediately. Older
+	// encrypted inbox pages are fetched by SyncInboxThreads in the background,
+	// after the realtime transports have started.
 	threads := client.GetThreads()
 	threadTypeCounts := make(map[string]int)
 	encryptedThreadCount := 0
@@ -161,18 +161,37 @@ func (b *Bridge) Connect() (string, error) {
 			encryptedThreadCount++
 		}
 	}
-	threadSyncError := ""
-	if threadSyncErr != nil {
-		threadSyncError = threadSyncErr.Error()
-	}
 	return marshal(map[string]any{
 		"userId": client.FBID,
 		"name": name,
-		"threadSyncPages": threadSyncPages,
 		"threadCacheCount": len(threads),
 		"encryptedThreadCount": encryptedThreadCount,
 		"threadTypeCounts": threadTypeCounts,
-		"threadSyncError": threadSyncError,
+	})
+}
+
+// SyncInboxThreads fetches older Messenger local-sync inbox pages. It is
+// deliberately separate from Connect so pagination cannot delay E2EE startup.
+func (b *Bridge) SyncInboxThreads() (string, error) {
+	client, _, err := b.snapshot()
+	if err != nil {
+		return "", err
+	}
+	pages, err := client.SyncInboxThreads()
+	if err != nil {
+		return "", err
+	}
+	threads := client.GetThreads()
+	encrypted := 0
+	for _, thread := range threads {
+		if thread != nil && b.IsE2EEThreadType(int64(thread.Type)) {
+			encrypted++
+		}
+	}
+	return marshal(map[string]any{
+		"pages": pages,
+		"threadCacheCount": len(threads),
+		"encryptedThreadCount": encrypted,
 	})
 }
 
@@ -230,9 +249,8 @@ func (b *Bridge) GetE2EEThreads() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !client.IsE2EEConnected() {
-		return "", errors.New("Messenger E2EE transport is not connected")
-	}
+	// Thread metadata is available from the authenticated local-sync cache
+	// even while the E2EE socket is reconnecting.
 	threads := client.GetThreads()
 	encrypted := make([]*bridge.Thread, 0, len(threads))
 	for _, thread := range threads {

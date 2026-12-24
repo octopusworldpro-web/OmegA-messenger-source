@@ -41,8 +41,14 @@ type boundedMediaFile struct {
 	maxSize int64
 }
 
-func createE2EEMediaTempFile(maxSize int64) (*boundedMediaFile, error) {
-	file, err := createPrivateTempFile(os.TempDir(), "fbchat-e2ee-media-*", 0600)
+func createE2EEMediaTempFile(directory string, maxSize int64) (*boundedMediaFile, error) {
+	if strings.TrimSpace(directory) == "" {
+		directory = os.TempDir()
+	}
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return nil, fmt.Errorf("create private E2EE media directory: %w", err)
+	}
+	file, err := createPrivateTempFile(directory, "fbchat-e2ee-media-*", 0600)
 	if err != nil {
 		return nil, fmt.Errorf("create bounded E2EE media file: %w", err)
 	}
@@ -1286,7 +1292,7 @@ func (c *Client) DownloadE2EEMedia(opts *DownloadE2EEMediaOptions) (*DownloadE2E
 		maxTemporarySize = opts.FileSize + maxEncryptedMediaOverhead
 	}
 
-	boundedFile, err := createE2EEMediaTempFile(maxTemporarySize)
+	boundedFile, err := createE2EEMediaTempFile(c.mediaTempDir, maxTemporarySize)
 	if err != nil {
 		return nil, err
 	}

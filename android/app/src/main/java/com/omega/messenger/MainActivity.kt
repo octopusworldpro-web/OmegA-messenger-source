@@ -1736,14 +1736,44 @@ open class MainActivity : Activity() {
         val requestedUser = sessionUserId
         io.execute {
             try {
-                val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 200).put("folder", requestedFolder), 75_000)
+                // Paint the last encrypted snapshot first. The disk cache is
+                // account-encrypted and can render while FCA/MQTT/E2EE reconnect.
+                val cachedSnapshot = try {
+                    ThreadCache.load(this, requestedUser, requestedFolder)
+                } catch (_: Exception) {
+                    null
+                }
+                if (cachedSnapshot != null && cachedSnapshot.length() > 0) {
+                    val cachedForUi = JSONArray(cachedSnapshot.toString())
+                    handler.post {
+                        if (sessionUserId == requestedUser && currentScreen == "chats" &&
+                            currentFolder == requestedFolder && threadItems.length() == 0) {
+                            threadItems = cachedForUi
+                            renderThreadRows()
+                        }
+                    }
+                }
+
+                val result = FcaBridgeClient.call(
+                    "threads",
+                    JSONObject().put("limit", 200).put("folder", requestedFolder),
+                    75_000
+                )
                 val fetched = result.optJSONArray("threads") ?: JSONArray()
                 val encryptedThreads = if (requestedFolder == "INBOX") {
                     E2EEBridgeManager.getE2EEThreads(requestedUser)
                 } else {
                     "[]"
                 }
-                var items = mergeE2EEThreads(fetched, encryptedThreads)
+                // Cached E2EE metadata is independent of the live Noise socket.
+                // Merge it before the live local-sync snapshot so names/photos
+                // remain visible while the encrypted transport is reconnecting.
+                var items = if (requestedFolder == "INBOX" && cachedSnapshot != null) {
+                    mergeE2EEThreads(fetched, cachedSnapshot.toString())
+                } else {
+                    JSONArray(fetched.toString())
+                }
+                items = mergeE2EEThreads(items, encryptedThreads)
                 val encryptedAdded = (items.length() - fetched.length()).coerceAtLeast(0)
                 val nativeEncryptedCount = try { JSONArray(encryptedThreads).length() } catch (_: Exception) { 0 }
                 AppDebugLog.record(
@@ -1753,21 +1783,26 @@ open class MainActivity : Activity() {
                 val fetchedGroups = countGroupThreads(items)
                 val fetchedDirect = items.length() - fetchedGroups
                 if (requestedFolder == "INBOX" && countDirectThreads(items) == 0) {
-                    // Keep previously cached direct conversations visible if Facebook's
-                    // current INBOX response unexpectedly contains groups only. Never
-                    // discard the cached snapshot just because this response is partial.
-                    val cached = try { ThreadCache.load(this, requestedUser, requestedFolder) } catch (_: Exception) { null }
-                    val cachedDirect = cached?.let { countDirectThreads(it) } ?: 0
-                    if (cached != null && cachedDirect > 0) {
-                        items = mergeCachedDirectThreads(items, cached)
-                        AppDebugLog.record("WARN", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); preserved $cachedDirect cached direct conversations")
+                    val cachedDirect = cachedSnapshot?.let { countDirectThreads(it) } ?: 0
+                    if (cachedSnapshot != null && cachedDirect > 0) {
+                        items = mergeCachedDirectThreads(items, cachedSnapshot)
+                        AppDebugLog.record(
+                            "WARN", "INBOX",
+                            "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); preserved $cachedDirect cached direct conversations"
+                        )
                     } else {
-                        AppDebugLog.record("WARN", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); no cached direct conversations available")
+                        AppDebugLog.record(
+                            "WARN", "INBOX",
+                            "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); no cached direct conversations available"
+                        )
                     }
                 } else {
-                    AppDebugLog.record("INFO", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect)")
+                    AppDebugLog.record(
+                        "INFO", "INBOX",
+                        "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect)"
+                    )
                 }
-                if (countDirectThreads(items) > 0 || requestedFolder != "INBOX") {
+                if (items.length() > 0 || requestedFolder != "INBOX") {
                     ThreadCache.save(this, requestedUser, requestedFolder, items)
                 }
                 handler.post {
@@ -1781,7 +1816,8 @@ open class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 handler.post {
-                    if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder && threadItems.length() == 0) {
+                    if (sessionUserId == requestedUser && currentScreen == "chats" &&
+                        currentFolder == requestedFolder && threadItems.length() == 0) {
                         threadLoadError = "Could not load conversations. Check your connection and pull down to retry."
                         renderThreadRows()
                         toast("Could not load conversations: ${safeMessage(error)}")
@@ -1843,15 +1879,18 @@ open class MainActivity : Activity() {
         val encrypted = try { JSONArray(rawThreads) } catch (_: Exception) { JSONArray() }
         for (index in 0 until encrypted.length()) {
             val source = encrypted.optJSONObject(index) ?: continue
-            val id = source.optString("id").trim()
-            val type = source.optInt("type", 0)
+            val id = source.optString("id").ifBlank { source.optString("threadID") }.trim()
+            val type = source.optInt("type", source.optInt("threadType", source.optInt("thread_type", 0)))
             if (id.isBlank() || id == "null" || !E2EEBridgeManager.isE2EEThreadType(type)) continue
             val isGroup = E2EEBridgeManager.isGroupThreadType(type)
             val sourceName = source.optString("name").trim()
             val sourceSnippet = source.optString("snippet").trim()
             val serverThreadKey = source.optString("serverThreadKey").trim().ifBlank { id }
             val sourceParticipants = try { JSONArray(source.optJSONArray("participants")?.toString() ?: "[]") } catch (_: Exception) { JSONArray() }
-            val timestamp = source.optLong("lastActivityTimestampMs", 0L)
+            val timestamp = source.optLong(
+                "lastActivityTimestampMs",
+                source.optLong("timestamp", source.optLong("lastMessageTimestamp", 0L))
+            )
             // E2EE hybrid JIDs and Facebook inbox thread keys can be different IDs.
             // Match both identities so the normal inbox participant/avatar metadata is retained.
             val existingEntry = byId.entries.firstOrNull { (key, row) ->
@@ -6557,7 +6596,29 @@ open class MainActivity : Activity() {
                     AppDebugLog.record("WARN", "E2EE",
                         "Encrypted messaging reported an error" + if (detail.isBlank()) "" else ": " + detail.take(160))
                 }
-                "e2eeConnected", "reconnected" -> AppDebugLog.record("INFO", "E2EE", "Encrypted transport ready")
+                "e2eeConnected", "reconnected" -> {
+                    AppDebugLog.record("INFO", "E2EE", "Encrypted transport ready")
+                    handler.post {
+                        if (sessionUserId.isNotBlank()) {
+                            if (currentScreen == "chats" && currentFolder == "INBOX") refreshThreads()
+                            if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                                maybeLoadE2EEHistory(selectedThreadId)
+                            }
+                        }
+                    }
+                }
+                "inboxSyncCompleted" -> {
+                    val data = envelope.optJSONObject("data")
+                    AppDebugLog.record(
+                        "INFO", "INBOX",
+                        "Background encrypted inbox sync completed (pages=${data?.optInt("pages") ?: 0})"
+                    )
+                    handler.post {
+                        if (sessionUserId.isNotBlank() && currentScreen == "chats" && currentFolder == "INBOX") {
+                            refreshThreads()
+                        }
+                    }
+                }
             }
         } catch (_: Exception) {
             // Never log raw encrypted events; event bodies may contain plaintext.
