@@ -36,6 +36,8 @@ const {
   generateOfflineThreadingID,
   generateTimestampRelative,
   generateThreadingID,
+  generateTimestampRelative,
+  getSignatureID,
   getCurrentTimestamp
 } = formatMod;
 
@@ -124,8 +126,12 @@ export function attachLegacyApiSurface(
   const messages = createMessagesDomain({
     send: {
       ctx,
+      defaultFuncs,
       uploadAttachment,
       generateOfflineThreadingID,
+      generateThreadingID,
+      generateTimestampRelative,
+      getSignatureID,
       isReadableStream,
       logError
     },
@@ -258,6 +264,7 @@ export function attachLegacyApiSurface(
     },
     history: {
       defaultFuncs,
+      api,
       ctx,
       logError
     },

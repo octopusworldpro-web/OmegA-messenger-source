@@ -111,6 +111,12 @@ open class MainActivity : Activity() {
     }
     private var selectedThreadId = ""
     private var selectedThreadName = ""
+    private var selectedThreadIsNewConversation = false
+    private var conversationStatusLabel: TextView? = null
+    private var conversationPresenceDot: View? = null
+    private data class PresenceSnapshot(val statusCode: Int?, val lastActiveAt: Long)
+    private val presenceByUserId = mutableMapOf<String, PresenceSnapshot>()
+    private val readReceiptTimestampsByThread = mutableMapOf<String, MutableMap<String, Long>>()
     private var latestEventId = 0L
     private var foreground = true
     private var polling = false
@@ -201,19 +207,55 @@ open class MainActivity : Activity() {
                                     handleRemoteSessionInvalidation(event.optString("reason").ifBlank { "Facebook session expired or requires verification." })
                                     return@post
                                 }
+                                if (event.optString("type").equals("presence", true)) {
+                                    val userId = event.optString("userID").ifBlank { event.optString("userId") }
+                                    if (userId.isNotBlank() && userId != "null") {
+                                        presenceByUserId[userId] = PresenceSnapshot(
+                                            parsePresenceStatus(event.opt("statuses")),
+                                            event.optLong("timestamp", 0L)
+                                        )
+                                        if (currentScreen == "conversation") updateConversationPresence()
+                                        if (currentScreen == "chats") renderThreadRows()
+                                    }
+                                    continue
+                                }
+                                if (event.optString("type").equals("read_receipt", true)) {
+                                    applyReadReceiptEvent(event)
+                                    continue
+                                }
                                 val nestedMessage = event.optJSONObject("message")
                                 val logData = event.optJSONObject("logMessageData")
+                                val nestedMetadata = nestedMessage?.optJSONObject("messageMetadata")
+                                    ?: nestedMessage?.optJSONObject("message_metadata")
+                                    ?: event.optJSONObject("messageMetadata")
+                                    ?: event.optJSONObject("message_metadata")
+                                val replyMessage = event.optJSONObject("messageReply")
+                                    ?: event.optJSONObject("message_reply")
+                                    ?: nestedMessage?.optJSONObject("messageReply")
+                                    ?: nestedMessage?.optJSONObject("message_reply")
+                                val replyMetadata = replyMessage?.optJSONObject("messageMetadata")
+                                    ?: replyMessage?.optJSONObject("message_metadata")
                                 val threadKey = logData?.optJSONObject("threadKey")
                                     ?: event.optJSONObject("threadKey")
                                     ?: nestedMessage?.optJSONObject("threadKey")
+                                    ?: nestedMetadata?.optJSONObject("threadKey")
+                                    ?: nestedMetadata?.optJSONObject("thread_key")
+                                    ?: replyMetadata?.optJSONObject("threadKey")
+                                    ?: replyMetadata?.optJSONObject("thread_key")
+                                    ?: replyMessage?.optJSONObject("threadKey")
+                                    ?: replyMessage?.optJSONObject("thread_key")
                                 val eventThread = sequenceOf(
                                     event.optString("threadID"), event.optString("threadId"),
                                     nestedMessage?.optString("threadID").orEmpty(),
                                     nestedMessage?.optString("threadId").orEmpty(),
                                     logData?.optString("threadID").orEmpty(),
                                     logData?.optString("threadId").orEmpty(),
+                                    replyMessage?.optString("threadID").orEmpty(),
+                                    replyMessage?.optString("threadId").orEmpty(),
                                     threadKey?.optString("threadFbId").orEmpty(),
-                                    threadKey?.optString("otherUserFbId").orEmpty()
+                                    threadKey?.optString("thread_fbid").orEmpty(),
+                                    threadKey?.optString("otherUserFbId").orEmpty(),
+                                    threadKey?.optString("other_user_id").orEmpty()
                                 ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
                                 val eventType = event.optString("type")
                                 val isMessageEvent = eventType.equals("message", true) ||
@@ -1257,6 +1299,9 @@ open class MainActivity : Activity() {
         polling = false
         handler.removeCallbacks(eventPoll)
         selectedThreadId = ""
+        selectedThreadIsNewConversation = false
+        conversationStatusLabel = null
+        conversationPresenceDot = null
         root.animate().cancel()
         root.removeAllViews()
         root.alpha = 0.94f
@@ -1578,6 +1623,9 @@ open class MainActivity : Activity() {
         threadLoadMoreInFlight = false
         threadListGeneration++
         selectedThreadId = ""
+        selectedThreadIsNewConversation = false
+        conversationStatusLabel = null
+        conversationPresenceDot = null
         root.animate().cancel()
         root.removeAllViews()
         root.alpha = 0.94f
@@ -2380,6 +2428,9 @@ open class MainActivity : Activity() {
             val rowThreadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
             val isGroup = thread.optBoolean("isGroup", false) ||
                 E2EEBridgeManager.isGroupThreadType(rowThreadType) || participants.length() > 2
+            val presencePeerId = if (isGroup) "" else presenceParticipantIds(thread)
+                .firstOrNull { it != sessionUserId } ?: id
+            val isActive = presenceByUserId[presencePeerId]?.statusCode == 2
             val unreadCount = thread.optInt("unreadCount", thread.optInt("unreadMessages", 0)).coerceAtLeast(0)
             val lastMessage = thread.optJSONObject("lastMessage")
             val timestampRaw = listOf(
@@ -2395,7 +2446,8 @@ open class MainActivity : Activity() {
             container.addView(chatRow(
                 title, preview, unreadCount, timeLabel, avatarUrl, isGroup,
                 onClick = { openConversation(id, title) },
-                onLongClick = { showConversationListMenu(thread) }
+                onLongClick = { showConversationListMenu(thread) },
+                isActive = isActive
             ))
             if (currentFolder == "PENDING" || currentFolder == "OTHER") {
                 val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, 0, 0, dp(8)) }
@@ -2455,7 +2507,7 @@ open class MainActivity : Activity() {
             .edit().putInt("scroll_$selectedThreadId", position).apply()
     }
 
-    private fun openConversation(threadId: String, title: String) {
+    private fun openConversation(threadId: String, title: String, newConversation: Boolean = false) {
         saveConversationPosition()
         val restoredPosition = conversationScrollPositions[threadId]
             ?: ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
@@ -2463,6 +2515,9 @@ open class MainActivity : Activity() {
         val inMemorySnapshot = messageMemoryCache[threadId]?.let { JSONArray(it.toString()) }
         currentScreen = "conversation"
         selectedThreadId = threadId
+        selectedThreadIsNewConversation = newConversation && findThread(threadId) == null
+        conversationStatusLabel = null
+        conversationPresenceDot = null
         if (isChatHeadWindow) {
             intent.putExtra(ChatHeadActivity.EXTRA_THREAD_ID, threadId)
             intent.putExtra(ChatHeadActivity.EXTRA_THREAD_NAME, title)
@@ -2500,12 +2555,26 @@ open class MainActivity : Activity() {
         back.setOnClickListener { showChats(currentFolder) }
         val photo = thread?.optString("imageSrc").orEmpty().ifBlank { participantAvatar(participants) }
             .ifBlank { if (isChatHeadWindow) intent.getStringExtra(ChatHeadActivity.EXTRA_AVATAR_URL).orEmpty() else "" }
-        headerRow.addView(avatarView(photo, title, 42), LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+        val avatarSlot = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        avatarSlot.addView(avatarView(photo, title, 42), FrameLayout.LayoutParams(-1, -1))
+        val presenceDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(46, 204, 113))
+                setStroke(dp(2), surface)
+            }
+            visibility = View.GONE
+        }
+        conversationPresenceDot = presenceDot
+        avatarSlot.addView(presenceDot, FrameLayout.LayoutParams(dp(13), dp(13), Gravity.BOTTOM or Gravity.END))
+        headerRow.addView(avatarSlot, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
             setMargins(dp(8), 0, dp(10), 0)
         })
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleColumn.addView(label(title, 17, ink, true).apply { maxLines = 1 })
-        titleColumn.addView(label(if (thread?.optBoolean("isGroup", false) == true) "${participants.length()} members" else "Active conversation", 11, muted, false))
+        val statusLabel = label(conversationPresenceText(threadId, thread), 11, muted, false)
+        conversationStatusLabel = statusLabel
+        titleColumn.addView(statusLabel)
         headerRow.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
         val refresh = premiumIconButton("⟳", "Refresh messages", 44, true)
         headerRow.addView(refresh, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
@@ -2519,6 +2588,7 @@ open class MainActivity : Activity() {
                 }
             }
         }
+        updateConversationPresence()
         if (isE2EEThread(threadId, thread, currentThreadType)) {
             headerRow.addView(label("🔒", 17, blue, true).apply {
                 contentDescription = "End-to-end encrypted conversation"
@@ -3131,6 +3201,60 @@ open class MainActivity : Activity() {
 
     private fun isUnsendEvent(event: JSONObject): Boolean = UnsendMessageCache.isUnsendEvent(event)
 
+    private fun applyReadReceiptEvent(event: JSONObject) {
+        val threadId = event.optString("threadID").ifBlank { event.optString("threadId") }
+        val readerId = event.optString("reader").ifBlank { event.optString("userID") }
+        if (threadId.isBlank() || threadId == "null" || readerId.isBlank() || readerId == "null" || readerId == sessionUserId) return
+        val rawTime = event.optLong("time", event.optLong("timestamp", 0L))
+        val timeMs = if (rawTime in 1 until 1_000_000_000_000L) rawTime * 1000L else rawTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val receipts = readReceiptTimestampsByThread.getOrPut(threadId) { mutableMapOf() }
+        receipts[readerId] = maxOf(receipts[readerId] ?: 0L, timeMs)
+        if (currentScreen == "conversation" && selectedThreadId == threadId) {
+            renderMessages(JSONArray(currentMessages.toString()))
+        } else {
+            messageMemoryCache[threadId]?.let { cached ->
+                val updated = JSONArray(cached.toString())
+                applyCachedReadReceipts(updated, threadId)
+                messageMemoryCache[threadId] = updated
+            }
+        }
+        AppDebugLog.record("INFO", "READ_RECEIPT", "Read receipt received: thread=$threadId, reader=$readerId")
+    }
+
+    private fun applyCachedReadReceipts(messages: JSONArray, threadId: String) {
+        if (threadId.isBlank()) return
+        val receipts = readReceiptTimestampsByThread[threadId] ?: return
+        for (index in 0 until messages.length()) {
+            val message = messages.optJSONObject(index) ?: continue
+            message.remove("readBy")
+            message.remove("readAt")
+        }
+        for ((readerId, watermark) in receipts) {
+            var targetIndex = -1
+            var targetTimestamp = Long.MIN_VALUE
+            for (index in 0 until messages.length()) {
+                val message = messages.optJSONObject(index) ?: continue
+                if (message.optString("senderID") != sessionUserId) continue
+                val rawTimestamp = message.optString("timestamp").toLongOrNull() ?: 0L
+                val timestamp = if (rawTimestamp in 1 until 1_000_000_000_000L) rawTimestamp * 1000L else rawTimestamp
+                if (timestamp > 0L && timestamp > watermark) continue
+                if (targetIndex < 0 || timestamp >= targetTimestamp) {
+                    targetIndex = index
+                    targetTimestamp = timestamp
+                }
+            }
+            if (targetIndex >= 0) {
+                val target = messages.optJSONObject(targetIndex) ?: continue
+                val readBy = target.optJSONArray("readBy") ?: JSONArray()
+                var exists = false
+                for (index in 0 until readBy.length()) if (readBy.optString(index) == readerId) exists = true
+                if (!exists) readBy.put(readerId)
+                target.put("readBy", readBy)
+                target.put("readAt", watermark)
+            }
+        }
+    }
+
     private fun applyIncomingMessageEvent(event: JSONObject): Boolean {
         val nested = event.optJSONObject("message")
         val message = JSONObject(event.toString())
@@ -3150,10 +3274,26 @@ open class MainActivity : Activity() {
             }
             return ""
         }
+        val metadata = message.optJSONObject("messageMetadata") ?: message.optJSONObject("message_metadata")
+        val threadKey = metadata?.optJSONObject("threadKey") ?: metadata?.optJSONObject("thread_key")
         val messageId = value("messageID", "messageId", "message_id", "mid")
+            .ifBlank { metadata?.optString("messageId").orEmpty().ifBlank { metadata?.optString("message_id").orEmpty() } }
         val senderId = value("senderID", "senderId", "author")
+            .ifBlank { metadata?.optString("actorFbId").orEmpty().ifBlank { metadata?.optString("actor_fbid").orEmpty() } }
         val threadId = value("threadID", "threadId")
+            .ifBlank {
+                threadKey?.optString("threadFbId").orEmpty().ifBlank {
+                    threadKey?.optString("thread_fbid").orEmpty().ifBlank {
+                        threadKey?.optString("otherUserFbId").orEmpty().ifBlank { threadKey?.optString("other_user_id").orEmpty() }
+                    }
+                }
+            }
         if (messageId.isBlank() || senderId.isBlank() || threadId != selectedThreadId) return false
+        if (!message.has("messageReply")) {
+            val reply = event.optJSONObject("messageReply") ?: event.optJSONObject("message_reply")
+                ?: nested?.optJSONObject("messageReply") ?: nested?.optJSONObject("message_reply")
+            if (reply != null) message.put("messageReply", reply)
+        }
 
         message.put("messageID", messageId)
         message.put("senderID", senderId)
@@ -3168,6 +3308,7 @@ open class MainActivity : Activity() {
         }
         if (!message.has("timestamp") || message.optString("timestamp").isBlank()) {
             val timestamp = value("timestamp", "timestampMs")
+                .ifBlank { metadata?.optString("timestamp").orEmpty().ifBlank { metadata?.optString("timestamp_ms").orEmpty() } }
             message.put("timestamp", timestamp.ifBlank { System.currentTimeMillis().toString() })
         }
         if (!message.has("body") || message.isNull("body")) {
@@ -3337,6 +3478,7 @@ open class MainActivity : Activity() {
 
     private fun renderMessages(messages: JSONArray, scrollToBottom: Boolean = false) {
         val previousScrollY = messageScroll?.scrollY ?: conversationScrollPositions[selectedThreadId] ?: 0
+        applyCachedReadReceipts(messages, selectedThreadId)
         currentMessages = messages
         if (selectedThreadId.isNotBlank()) {
             messageMemoryCache[selectedThreadId] = JSONArray(messages.toString())
@@ -3630,8 +3772,13 @@ open class MainActivity : Activity() {
                 reactionRow.setOnClickListener { showReactionDetails(message) }
                 bubble.addView(reactionRow)
             }
-            val meta = label(if (deleted) "Deleted" else formatTimestamp(message.optString("timestamp")) + "  ·  #" + message.optString("messageID").takeLast(7),
-                9, if (deleted) muted else if (mine) Color.rgb(225, 240, 255) else muted, false)
+            val readBy = message.optJSONArray("readBy") ?: JSONArray()
+            val seenLabel = if (mine && readBy.length() > 0) {
+                if (findThread(selectedThreadId)?.let { isGroupThread(it) } == true) "Seen by ${readBy.length()}" else "Seen"
+            } else ""
+            val metaText = (if (deleted) "Deleted" else formatTimestamp(message.optString("timestamp")) + "  ·  #" + message.optString("messageID").takeLast(7)) +
+                if (seenLabel.isNotBlank()) "  ·  $seenLabel" else ""
+            val meta = label(metaText, 9, if (deleted) muted else if (mine) Color.rgb(225, 240, 255) else muted, false)
             bubble.addView(meta.apply { gravity = Gravity.END; setPadding(0, dp(5), 0, 0) })
             fun attachMessageLongPress(target: View) {
                 target.isLongClickable = true
@@ -4235,6 +4382,8 @@ open class MainActivity : Activity() {
         pendingSendView = pendingRow
         messageListContainer?.addView(pendingRow)
         messageScroll?.post { messageScroll?.fullScroll(View.FOCUS_DOWN) }
+        var resolvedThreadId = threadId
+        val newConversation = selectedThreadIsNewConversation && !encryptedThread
         io.execute {
             var encryptedMediaBytes: ByteArray? = null
             var encryptedMediaName = ""
@@ -4242,6 +4391,7 @@ open class MainActivity : Activity() {
             var encryptedMediaType = ""
             try {
                 val payload = JSONObject().put("threadId", threadId).put("body", body)
+                    .put("newConversation", newConversation)
                 if (mentionPayload.length() > 0) payload.put("mentions", mentionPayload)
                 replyToMessageId?.let { payload.put("replyToMessage", it) }
                 if (replyToMessageId != null) {
@@ -4303,6 +4453,7 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (uploadCancelRequested) throw IOException("Attachment upload canceled")
+                AppDebugLog.record("INFO", "MESSAGING", "User-initiated send started: newConversation=$newConversation, thread=$threadId")
                 AppDebugLog.record("INFO", "MENTION", "Outgoing send: mentionCount=${mentionPayload.length()}, attachment=${attachmentUri != null}, bodyLength=${body.length}")
                 payload.put("userInitiated", true)
                 if (encryptedThread) {
@@ -4374,7 +4525,7 @@ open class MainActivity : Activity() {
                         }
                     }
                 } else {
-                    FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
+                    val sendResponse = FcaBridgeClient.call("send", payload, 120_000) { loadedBytes, totalBytes ->
                         if (attachmentUri != null && attachmentTotalBytes > 0L && totalBytes > 0L) {
                             val fraction = (loadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
                             val shownLoaded = (attachmentTotalBytes * fraction).toLong().coerceIn(0L, attachmentTotalBytes)
@@ -4386,8 +4537,20 @@ open class MainActivity : Activity() {
                             }
                         }
                     }
+                    val returnedThreadId = sendResponse.optJSONObject("result")?.optString("threadID").orEmpty()
+                    if (returnedThreadId.isNotBlank() && returnedThreadId != "null") resolvedThreadId = returnedThreadId
+                    AppDebugLog.record("INFO", "MESSAGING", "User-initiated send accepted: thread=$resolvedThreadId, message=" +
+                        sendResponse.optJSONObject("result")?.optString("messageID").orEmpty())
                 }
                 handler.post {
+                    if (selectedThreadId == threadId) {
+                        selectedThreadIsNewConversation = false
+                        if (resolvedThreadId != threadId) {
+                            selectedThreadId = resolvedThreadId
+                            messageMemoryCache.remove(threadId)?.let { messageMemoryCache[resolvedThreadId] = it }
+                            if (isChatHeadWindow) intent.putExtra(ChatHeadActivity.EXTRA_THREAD_ID, resolvedThreadId)
+                        }
+                    }
                     pendingProgressLabel?.text = "Sent"
                     stopUploadProgressPolling()
                     stopUploadForegroundService()
@@ -4405,16 +4568,16 @@ open class MainActivity : Activity() {
                     sendButton?.text = "➤"
                     sendStatus?.text = "Sent"
                     sendInFlight = false
-                    refreshMessages(threadId) {
+                    refreshMessages(resolvedThreadId) {
                         pendingSendView?.let { messageListContainer?.removeView(it) }
                         pendingSendView = null
                     }
                     refreshThreads()
                 }
             } catch (error: Exception) {
-                AppDebugLog.record("ERROR", "ATTACHMENT",
-                    "Outgoing attachment send failed: encrypted=$encryptedThread, type=$encryptedMediaType, " +
-                        "bytes=${encryptedMediaBytes?.size ?: 0}, error=${safeMessage(error).take(160)}")
+                AppDebugLog.record("ERROR", "MESSAGING",
+                    "User-initiated send failed: newConversation=$newConversation, encrypted=$encryptedThread, " +
+                        "attachmentType=$encryptedMediaType, error=${safeMessage(error).take(200)}")
                 encryptedMediaBytes?.fill(0)
                 handler.post {
                     stopUploadProgressPolling()
@@ -4543,7 +4706,7 @@ open class MainActivity : Activity() {
         }))
         if (id.isNotBlank() && id != sessionUserId) {
             options.add(Triple("👤", "View Facebook profile", { openFacebookProfileInApp(id) }))
-            options.add(Triple("✉", "Message $name", { openConversation(id, name) }))
+            options.add(Triple("✉", "Message $name", { openConversation(id, name, newConversation = findThread(id) == null) }))
         }
         showMessengerSheet(name, options)
     }
@@ -5255,33 +5418,41 @@ open class MainActivity : Activity() {
     private fun markRead(threadId: String, attempt: Int = 0) {
         if (threadId.isBlank()) return
         io.execute {
-            // A queued receipt must never mark a conversation after the user has left it.
             if (currentScreen != "conversation" || selectedThreadId != threadId) return@execute
-            val threadKey = threadId.toLongOrNull()
+            val thread = findThread(threadId)
+            val threadType = thread?.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0))) ?: 0
+            val encrypted = isE2EEThread(threadId, thread, threadType)
+            val serverThreadId = thread?.optString("serverThreadKey")
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?: thread?.optString("server_thread_key")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: threadId
             val watermark = latestReadWatermarkMillis()
-            if (threadKey != null && threadKey > 0L && watermark > 0L && sessionUserId.isNotBlank()) {
-                // Match mautrix-meta: send the Facebook thread key and the timestamp
-                // of the newest loaded message through ThreadMarkReadTask.
+            if (encrypted && watermark > 0L && sessionUserId.isNotBlank()) {
+                val threadKey = serverThreadId.toLongOrNull()
+                if (threadKey == null || threadKey <= 0L) {
+                    AppDebugLog.record("WARN", "READ_RECEIPT", "Encrypted read receipt skipped: Facebook server thread key is unavailable")
+                    return@execute
+                }
                 E2EEBridgeManager.markRead(sessionUserId, threadKey, watermark) { error ->
                     handler.post {
                         if (currentScreen != "conversation" || selectedThreadId != threadId) return@post
                         if (error == null) {
-                            AppDebugLog.record("INFO", "READ_RECEIPT", "Messenger read watermark confirmed for selected conversation")
+                            AppDebugLog.record("INFO", "READ_RECEIPT", "Encrypted Messenger read watermark confirmed")
                         } else {
-                            AppDebugLog.record("WARN", "READ_RECEIPT", "Messenger watermark path unavailable; trying FCA fallback: $error")
-                            markReadLegacy(threadId, attempt)
+                            AppDebugLog.record("WARN", "READ_RECEIPT", "Encrypted watermark path unavailable; trying FCA fallback: $error")
+                            markReadLegacy(serverThreadId, attempt, threadId)
                         }
                     }
                 }
-            } else {
-                markReadLegacy(threadId, attempt)
+            } else if (!encrypted) {
+                markReadLegacy(threadId, attempt, threadId)
             }
         }
     }
 
-    private fun markReadLegacy(threadId: String, attempt: Int) {
+    private fun markReadLegacy(threadId: String, attempt: Int, selectedConversationId: String = threadId) {
         io.execute {
-            if (currentScreen != "conversation" || selectedThreadId != threadId) return@execute
+            if (currentScreen != "conversation" || selectedThreadId != selectedConversationId) return@execute
             try {
                 val result = FcaBridgeClient.call("markRead", JSONObject().put("threadId", threadId))
                 if (!result.optBoolean("marked", false)) {
@@ -5296,8 +5467,8 @@ open class MainActivity : Activity() {
                 )
                 if (attempt < 2) {
                     handler.postDelayed({
-                        if (currentScreen == "conversation" && selectedThreadId == threadId) {
-                            markRead(threadId, attempt + 1)
+                        if (currentScreen == "conversation" && selectedThreadId == selectedConversationId) {
+                            markRead(selectedConversationId, attempt + 1)
                         }
                     }, 1_200L * (attempt + 1))
                 }
@@ -5761,7 +5932,8 @@ open class MainActivity : Activity() {
         avatarUrl: String,
         isGroup: Boolean,
         onClick: () -> Unit,
-        onLongClick: (() -> Unit)? = null
+        onLongClick: (() -> Unit)? = null,
+        isActive: Boolean = false
     ): View {
         val unread = unreadCount > 0
         val row = LinearLayout(this).apply {
@@ -5781,7 +5953,18 @@ open class MainActivity : Activity() {
                 if (action == null) false else { action(); true }
             }
         }
-        row.addView(avatarView(avatarUrl, name, 56), LinearLayout.LayoutParams(dp(56), dp(56)))
+        val avatarSlot = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        avatarSlot.addView(avatarView(avatarUrl, name, 56), FrameLayout.LayoutParams(-1, -1))
+        if (isActive) {
+            avatarSlot.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(46, 204, 113))
+                    setStroke(dp(2), surface)
+                }
+            }, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.BOTTOM or Gravity.END))
+        }
+        row.addView(avatarSlot, LinearLayout.LayoutParams(dp(56), dp(56)))
         val textColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), 0, dp(7), 0)
@@ -5967,7 +6150,7 @@ open class MainActivity : Activity() {
                             setOnClickListener {
                                 if (id.isNotBlank()) {
                                     val known = findThread(id)
-                                    openConversation(known?.optString("threadID")?.takeIf { !it.isNullOrBlank() } ?: id, name)
+                                    openConversation(known?.optString("threadID")?.takeIf { !it.isNullOrBlank() } ?: id, name, newConversation = known == null)
                                 }
                             }
                         }
@@ -5985,11 +6168,98 @@ open class MainActivity : Activity() {
     }
 
     private fun findThread(id: String): JSONObject? {
-        for (i in 0 until threadItems.length()) {
-            val item = threadItems.optJSONObject(i) ?: continue
-            if (item.optString("threadID") == id) return item
+        for (source in listOf(threadItems, remoteSearchResults ?: JSONArray())) {
+            for (i in 0 until source.length()) {
+                val item = source.optJSONObject(i) ?: continue
+                if (item.optString("threadID") == id || item.optString("threadId") == id || item.optString("id") == id) return item
+            }
         }
         return null
+    }
+
+    private fun parsePresenceStatus(value: Any?): Int? {
+        when (value) {
+            is Number -> return value.toInt()
+            is String -> return value.trim().toIntOrNull()
+            is JSONObject -> {
+                val keys = value.keys()
+                var idleStatus: Int? = null
+                while (keys.hasNext()) {
+                    val nested = parsePresenceStatus(value.opt(keys.next()))
+                    if (nested == 2) return 2
+                    if (nested == 0) idleStatus = 0
+                }
+                return idleStatus
+            }
+            is JSONArray -> {
+                var idleStatus: Int? = null
+                for (index in 0 until value.length()) {
+                    val nested = parsePresenceStatus(value.opt(index))
+                    if (nested == 2) return 2
+                    if (nested == 0) idleStatus = 0
+                }
+                return idleStatus
+            }
+        }
+        return null
+    }
+
+    private fun presenceParticipantIds(thread: JSONObject?): List<String> {
+        val participants = thread?.optJSONArray("participants") ?: JSONArray()
+        return (0 until participants.length()).mapNotNull { index ->
+            val participant = participants.opt(index)
+            val id = if (participant is JSONObject) {
+                participant.optString("userID").ifBlank { participant.optString("id") }
+                    .ifBlank { participant.optString("userId") }
+            } else participant?.toString().orEmpty()
+            id.takeIf { it.isNotBlank() && it != "null" }
+        }.distinct()
+    }
+
+    private fun presenceLastActiveLabel(timestampValue: Long): String {
+        if (timestampValue <= 0L) return "Last active time unavailable"
+        val timestamp = if (timestampValue < 1_000_000_000_000L) timestampValue * 1000L else timestampValue
+        val elapsed = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+        return when {
+            elapsed < 60_000L -> "Last active just now"
+            elapsed < 3_600_000L -> "Last active ${elapsed / 60_000L}m ago"
+            elapsed < 86_400_000L -> "Last active ${elapsed / 3_600_000L}h ago"
+            else -> "Last active ${elapsed / 86_400_000L}d ago"
+        }
+    }
+
+    private fun conversationPresenceText(threadId: String, thread: JSONObject?): String {
+        val participants = thread?.optJSONArray("participants") ?: JSONArray()
+        val participantIds = presenceParticipantIds(thread).filter { it != sessionUserId }
+        val threadType = thread?.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0))) ?: 0
+        val isGroup = thread?.optBoolean("isGroup", false) == true ||
+            E2EEBridgeManager.isGroupThreadType(threadType) || participants.length() > 2
+        if (isGroup) {
+            val activeCount = participantIds.count { presenceByUserId[it]?.statusCode == 2 }
+            return if (activeCount > 0) "$activeCount active now · ${participants.length()} members"
+                else "${participants.length()} members"
+        }
+        val peerId = participantIds.firstOrNull() ?: threadId
+        val presence = presenceByUserId[peerId] ?: return "Active status unavailable"
+        return when (presence.statusCode) {
+            2 -> "Active now"
+            0 -> presenceLastActiveLabel(presence.lastActiveAt)
+            else -> "Active status unavailable"
+        }
+    }
+
+    private fun updateConversationPresence() {
+        if (currentScreen != "conversation" || selectedThreadId.isBlank()) return
+        val thread = findThread(selectedThreadId)
+        val participants = presenceParticipantIds(thread).filter { it != sessionUserId }
+        val threadType = thread?.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0))) ?: 0
+        val isGroup = thread?.optBoolean("isGroup", false) == true ||
+            E2EEBridgeManager.isGroupThreadType(threadType) ||
+            (thread?.optJSONArray("participants")?.length() ?: 0) > 2
+        val peerId = participants.firstOrNull() ?: selectedThreadId
+        conversationStatusLabel?.text = conversationPresenceText(selectedThreadId, thread)
+        conversationPresenceDot?.visibility =
+            if (!isGroup && presenceByUserId[peerId]?.statusCode == 2) View.VISIBLE else View.GONE
     }
 
     private fun showNewMessageDialog() {
@@ -6019,7 +6289,7 @@ open class MainActivity : Activity() {
                                 .setItems(names.toTypedArray()) { _, index ->
                                     val id = ids[index]
                                     val name = names[index]
-                                    openConversation(id, name)
+                                    openConversation(id, name, newConversation = findThread(id) == null)
                                 }.show()
                         }
                     } catch (error: Exception) {
@@ -6219,7 +6489,7 @@ open class MainActivity : Activity() {
                 setPadding(dp(12), 0, 0, 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             memberRow.addView(label("Message", 12, blue, true))
-            memberRow.setOnClickListener { openConversation(userId, name) }
+            memberRow.setOnClickListener { openConversation(userId, name, newConversation = findThread(userId) == null) }
             memberList.addView(memberRow)
         }
         memberScroll.addView(memberList)
@@ -8042,7 +8312,7 @@ open class MainActivity : Activity() {
                 when {
                     openInApp -> {
                         val id = Uri.parse(url).lastPathSegment.orEmpty()
-                        if (id.isNotBlank()) openConversation(id, title) else showInAppBrowser(url, title)
+                        if (id.isNotBlank()) openConversation(id, title, newConversation = findThread(id) == null) else showInAppBrowser(url, title)
                     }
                     title.equals("Facebook", true) -> openFacebookProfile(Uri.parse(url).lastPathSegment.orEmpty())
                     else -> openExternalInChrome(url)

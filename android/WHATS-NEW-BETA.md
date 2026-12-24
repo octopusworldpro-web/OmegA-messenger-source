@@ -1,5 +1,11 @@
 - **[FIX] Conversation history compatibility:** Retry a failed Facebook thread-history GraphQL response once with the alternate Messenger history document before reporting the conversation as unavailable. Existing parser and session handling remain intact.
 - **[FIX] FCA history error diagnostics:** Preserve structured Facebook/FCA error codes and messages in Android bridge logs instead of collapsing object errors to `[object Object]`.
+- **[FIX] Inbox pagination cap:** Request Facebook's current 24-thread page size so full pages continue loading as the user scrolls instead of being mistaken for the final page.
+- **[FIX] Conversation history compatibility:** Fall back to legacy Mercury history when both GraphQL documents omit the thread node; a valid new conversation with no messages returns an empty history.
+- **[FIX] New direct conversations:** Use FCA's direct-recipient Mercury route for the first user-initiated text message to a profile without an existing thread, then adopt Facebook's returned thread ID.
+- **[FIX] Read receipts:** Apply Facebook read receipts to the latest eligible outgoing message and send the correct Facebook server thread key when marking encrypted conversations as read.
+- **[FIX] Group replies:** Accept outer-event and snake_case reply metadata/thread keys so valid group replies are not discarded when Facebook changes the event envelope.
+- **[FEATURE] Active status:** Enable Facebook presence events and show online/last-active status where Facebook provides it.
 # OmegA Messenger — Cumulative Beta What's New
 
 - **[IMPROVEMENT] Smaller Android APK:** Compress native Android libraries inside the APK to reduce download size without removing app features, changing the UI, or minifying runtime code.
@@ -17,7 +23,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable tag: [`v0.1.7`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7)
 - Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.7/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.125`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.158)
+- Latest published Beta: [`0.1.7-beta.159`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.159)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 

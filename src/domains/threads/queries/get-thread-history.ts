@@ -2,8 +2,9 @@ import { createLegacyPromise } from "../../../compat/legacy-promise";
 import { postGraphqlBatch } from "../../../transport/http/graphql";
 import formatMod from "../../../utils/format";
 import { extractReplyMetadata } from "../../../utils/format/reply-metadata";
+import { parseAndCheckLogin, saveCookies } from "../../../utils/client";
 
-const { getAdminTextMessageType } = formatMod;
+const { getAdminTextMessageType, formatHistoryMessage } = formatMod;
 
 function getExtension(originalExtension: Loose, filename = "") {
   if (originalExtension) {
@@ -610,15 +611,76 @@ export interface GetThreadHistoryQueryDeps {
   defaultFuncs: {
     post: (url: string, jar: Loose, form?: Record<string, Loose>) => Promise<Loose>;
   };
+  api?: Loose;
   ctx: {
     jar: Loose;
     userID?: string;
+    globalOptions?: { pageID?: string };
   };
   logError?: (scope: string, error: Loose) => void;
 }
 
 export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
-  const { defaultFuncs, ctx, logError } = deps;
+  const { defaultFuncs, api = {}, ctx, logError } = deps;
+
+  const requestMercuryHistory = async (threadID: string, amount: number, timestamp: Loose): Promise<Loose[]> => {
+    let userLookup: Loose = {};
+    if (typeof api.getUserInfo === "function") {
+      try { userLookup = await api.getUserInfo(threadID); } catch { userLookup = {}; }
+    }
+    const isKnownUser = !!userLookup && typeof userLookup === "object" && Object.keys(userLookup).length > 0;
+    const firstKey = isKnownUser ? "user_ids" : "thread_fbids";
+    const keyOrder = [firstKey, firstKey === "user_ids" ? "thread_fbids" : "user_ids"];
+    let emptyResponseCount = 0;
+    let lastError: Loose = null;
+    for (const key of keyOrder) {
+      try {
+        const form: Record<string, Loose> = {
+          client: "mercury",
+          [`messages[${key}][${threadID}][offset]`]: 0,
+          [`messages[${key}][${threadID}][timestamp]`]: timestamp == null ? "" : timestamp,
+          [`messages[${key}][${threadID}][limit]`]: amount
+        };
+        if (ctx.globalOptions?.pageID) form.request_user_id = ctx.globalOptions.pageID;
+        const response = await defaultFuncs
+          .post("https://www.facebook.com/ajax/mercury/thread_info.php", ctx.jar, form)
+          .then(saveCookies(ctx.jar))
+          .then(parseAndCheckLogin(ctx as Loose, defaultFuncs as Loose));
+        if (!response || response.error) {
+          throw new Error(String(response?.errorDescription || response?.error || "Mercury thread history failed"));
+        }
+        if (!response.payload || typeof response.payload !== "object") {
+          lastError = new Error("Mercury thread history returned no payload for " + key);
+          continue;
+        }
+        const actions: Loose[] = Array.isArray(response.payload.actions) ? response.payload.actions : [];
+        if (actions.length === 0) {
+          emptyResponseCount += 1;
+          continue;
+        }
+        const senderIDs = [...new Set(actions.map((action) =>
+          String(action?.author || action?.sender_fbid || action?.senderID || "").split(":").pop() || ""
+        ).filter(Boolean))];
+        let senderProfiles: Loose = {};
+        if (senderIDs.length > 0 && typeof api.getUserInfo === "function") {
+          try { senderProfiles = await api.getUserInfo(senderIDs); } catch { senderProfiles = {}; }
+        }
+        for (const action of actions) {
+          const author = String(action?.author || action?.sender_fbid || action?.senderID || "");
+          const senderID = author.split(":").pop() || "";
+          action.sender_name = senderProfiles?.[senderID]?.name ||
+            senderProfiles?.[senderID]?.fullName || action.sender_name || "Facebook User";
+          action.sender_fbid = author || senderID;
+          delete action.author;
+        }
+        return actions.map((action) => formatHistoryMessage(action));
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (emptyResponseCount === keyOrder.length) return [];
+    throw lastError || new Error("Mercury thread history could not be retrieved");
+  };
 
   return function getThreadHistoryGraphQL(
     threadID: Loose,
@@ -682,15 +744,23 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
           throw primaryError;
         }
         logError?.("getThreadHistoryGraphQL.primary", primaryError);
-        return requestHistory("1860982147341344", true).catch((fallbackError: Loose) => {
-          const primaryMessage = String(primaryError?.message || primaryError || "primary query failed");
-          const fallbackMessage = String(fallbackError?.message || fallbackError || "fallback query failed");
-          const combined = new Error(
-            "getThreadHistory: primary and compatibility GraphQL queries failed (" +
-            primaryMessage.slice(0, 240) + "; " + fallbackMessage.slice(0, 240) + ")"
-          );
-          (combined as Error & { cause?: Loose }).cause = fallbackError;
-          throw combined;
+        return requestHistory("1860982147341344", true).catch(async (fallbackError: Loose) => {
+          logError?.("getThreadHistoryGraphQL.compatibility", fallbackError);
+          try {
+            // Mercury still handles a valid new direct conversation with no messages.
+            return await requestMercuryHistory(String(threadID), Number(amount), timestamp);
+          } catch (mercuryError: Loose) {
+            const primaryMessage = String(primaryError?.message || primaryError || "primary query failed");
+            const fallbackMessage = String(fallbackError?.message || fallbackError || "compatibility query failed");
+            const mercuryMessage = String(mercuryError?.message || mercuryError || "Mercury query failed");
+            const combined = new Error(
+              "getThreadHistory: GraphQL and Mercury history queries failed (" +
+              primaryMessage.slice(0, 180) + "; " + fallbackMessage.slice(0, 180) +
+              "; " + mercuryMessage.slice(0, 180) + ")"
+            );
+            (combined as Error & { cause?: Loose }).cause = mercuryError;
+            throw combined;
+          }
         });
       })
       .then((messages: Loose) => cb(null, messages))

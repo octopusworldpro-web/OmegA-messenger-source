@@ -319,7 +319,7 @@ function createListenMqtt(deps: Loose) {
           };
           globalCallback(null, typ);
         } else if (topic === "/orca_presence") {
-          if (!ctx.globalOptions.updatePresence) {
+          if (ctx.globalOptions.updatePresence) {
             for (const data of (jsonMessage.list || [])) {
               const presence = { type: "presence", userID: String(data.u), timestamp: data.l * 1000, statuses: data.p };
               globalCallback(null, presence);

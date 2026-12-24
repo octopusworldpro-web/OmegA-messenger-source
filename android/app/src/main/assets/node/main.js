@@ -180,9 +180,9 @@ async function handle(method, payload) {
       const context = await loginAsync(hasAppState ? { appState } : { Cookie: cookie }, {
         selfListen: false,
         selfListenEvent: false,
-        listenEvents: false,
+        listenEvents: true,
         listenTyping: false,
-        updatePresence: false,
+        updatePresence: true,
         autoMarkRead: false,
         autoMarkDelivery: false,
         autoReconnect: false,
@@ -243,7 +243,7 @@ async function handle(method, payload) {
           selfListenEvent: true,
           listenEvents: true,
           listenTyping: true,
-          updatePresence: false,
+          updatePresence: true,
           autoReconnect: true,
           online: false,
           emitReady: true
@@ -292,7 +292,9 @@ async function handle(method, payload) {
       const rowsById = new Map();
       let pages = 0;
       while (rowsById.size < limit && pages < 5) {
-        const pageLimit = Math.min(100, limit - rowsById.size);
+        // Messenger's thread-list endpoint currently caps a page at 24 rows.
+        // Requesting 100 makes a short page look like the end of the inbox.
+        const pageLimit = Math.min(24, limit - rowsById.size);
         const page = await api.getThreadList(pageLimit, before, [folder]);
         pages += 1;
         const rows = Array.isArray(page) ? page : [];
@@ -469,7 +471,13 @@ async function handle(method, payload) {
           }
         }
         if (uploadAbortController?.signal.aborted) throw new Error('Attachment upload canceled');
-        const result = await api.sendMessage(message, threadId);
+        const result = await api.sendMessage(
+          message,
+          threadId,
+          undefined,
+          undefined,
+          payload.newConversation === true
+        );
         return { sent: true, result: safeValue(result || {}) };
       } finally {
         uploadProgress = null;

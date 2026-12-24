@@ -155,43 +155,45 @@ function getMentionsFromDeltaMessage(m: Loose) {
 }
 
 export function formatDeltaQuotedMessage(m: Loose, fallbackThreadID?: string): Loose {
-  const metadata = m?.messageMetadata || {};
-  const threadKey = metadata.threadKey || {};
-  const threadID = String(
-    threadKey.threadFbId || threadKey.otherUserFbId || fallbackThreadID || ""
-  );
+  const metadata = m?.messageMetadata || m?.message_metadata || {};
+  const threadKey = metadata.threadKey || metadata.thread_key || m?.threadKey || m?.thread_key || {};
+  const threadFbId = threadKey.threadFbId || threadKey.thread_fbid;
+  const otherUserFbId = threadKey.otherUserFbId || threadKey.other_user_id || threadKey.otherUserId;
+  const threadID = String(threadFbId || otherUserFbId || m?.threadID || m?.threadId || fallbackThreadID || "");
   const body = String(m?.body || "");
   const mentions = getMentionsFromDeltaMessage(m || {});
   return {
     type: "Message",
     threadID: threadID ? formatID(threadID) : "",
-    messageID: String(metadata.messageId || ""),
-    senderID: String(metadata.actorFbId || ""),
+    messageID: String(metadata.messageId || metadata.message_id || m?.messageId || m?.message_id || ""),
+    senderID: String(metadata.actorFbId || metadata.actor_fbid || m?.senderID || m?.senderId || ""),
     attachments: (Array.isArray(m?.attachments) ? m.attachments : []).map(formatIncomingAttachment),
     args: body.trim() ? body.trim().split(/\s+/) : [],
     body,
-    isGroup: !!threadKey.threadFbId,
+    isGroup: !!threadFbId,
     mentions,
-    timestamp: Number.parseInt(String(metadata.timestamp || 0), 10) || 0,
+    timestamp: Number.parseInt(String(metadata.timestamp || metadata.timestamp_ms || m?.timestamp || m?.timestamp_ms || 0), 10) || 0,
     participantIDs: (Array.isArray(m?.participants) ? m.participants : []).map((id: Loose) => formatID(String(id)))
   };
 }
 
 export function formatDeltaMessage(m: Loose) {
-  const md = m?.messageMetadata || {};
-  const threadKey = md.threadKey || {};
+  const md = m?.messageMetadata || m?.message_metadata || {};
+  const threadKey = md.threadKey || md.thread_key || m?.threadKey || m?.thread_key || {};
+  const threadFbId = threadKey.threadFbId || threadKey.thread_fbid;
+  const otherUserFbId = threadKey.otherUserFbId || threadKey.other_user_id || threadKey.otherUserId;
   const body = String(m?.body || "");
   const event: Loose = {
     type: "message",
-    senderID: formatID(String(md.actorFbId || "")),
-    threadID: formatID(String(threadKey.threadFbId || threadKey.otherUserFbId || "")),
+    senderID: formatID(String(md.actorFbId || md.actor_fbid || m?.senderID || m?.senderId || "")),
+    threadID: formatID(String(threadFbId || otherUserFbId || m?.threadID || m?.threadId || "")),
     messageID: String(md.messageId || ""),
     args: body.trim() ? body.trim().split(/\s+/) : [],
     body,
     attachments: (Array.isArray(m?.attachments) ? m.attachments : []).map(formatIncomingAttachment),
     mentions: getMentionsFromDeltaMessage(m || {}),
     timestamp: md.timestamp,
-    isGroup: !!threadKey.threadFbId,
+    isGroup: !!threadFbId,
     participantIDs: (Array.isArray(m?.participants) ? m.participants : []).map((p: Loose) => formatID(String(p))),
     isUnread: md.isUnread !== undefined ? md.isUnread : false
   };
@@ -204,10 +206,12 @@ export function formatDeltaMessage(m: Loose) {
 }
 
 function formatDeltaReadReceipt(delta: Loose) {
-  const threadKey = delta?.threadKey || {};
-  const threadID = threadKey.otherUserFbId || threadKey.threadFbId || "";
+  const threadKey = delta?.threadKey || delta?.thread_key || {};
+  const otherUserFbId = threadKey.otherUserFbId || threadKey.other_user_id;
+  const threadFbId = threadKey.threadFbId || threadKey.thread_fbid;
+  const threadID = threadFbId || otherUserFbId || "";
   return {
-    reader: String(threadKey.otherUserFbId || delta?.actorFbId || ""),
+    reader: String(delta?.actorFbId || delta?.actor_fbid || otherUserFbId || ""),
     time: delta?.actionTimestampMs,
     threadID: formatID(String(threadID)),
     type: "read_receipt"

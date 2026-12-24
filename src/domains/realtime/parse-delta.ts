@@ -73,7 +73,10 @@ function createParseDelta(deps: Loose) {
       const clientPayload = decodeClientPayload(delta.payload);
       if (clientPayload && clientPayload.deltas) {
         for (const d of clientPayload.deltas) {
-          if (d.deltaMessageReaction && !!ctx.globalOptions.listenEvents) {
+          if (d.deltaReadReceipt && !!ctx.globalOptions.listenEvents) {
+            const readReceipt = formatDeltaReadReceipt(d.deltaReadReceipt);
+            if (readReceipt.threadID && readReceipt.reader) globalCallback(null, readReceipt);
+          } else if (d.deltaMessageReaction && !!ctx.globalOptions.listenEvents) {
             const messageReactionThreadID = (
               d.deltaMessageReaction.threadKey.threadFbId
                 ? d.deltaMessageReaction.threadKey.threadFbId
@@ -111,19 +114,22 @@ function createParseDelta(deps: Loose) {
           } else if (d.deltaMessageReply) {
             let callbackToReturn: Loose;
             try {
-              const msg = d.deltaMessageReply.message;
-              if (!msg || !msg.messageMetadata) {
-                logger("parseDelta: deltaMessageReply.message or messageMetadata is missing", "warn");
+              const replyData = d.deltaMessageReply;
+              const msg = replyData.message || replyData.messageData || replyData;
+              const messageMetadata = msg?.messageMetadata || msg?.message_metadata ||
+                replyData.messageMetadata || replyData.message_metadata || {};
+              const threadKey = messageMetadata.threadKey || messageMetadata.thread_key ||
+                replyData.threadKey || replyData.thread_key || {};
+              if (!msg || !threadKey || Object.keys(threadKey).length === 0) {
+                logger("parseDelta: group/direct reply is missing its thread key", "warn");
                 return;
               }
-              callbackToReturn = {
-                ...formatDeltaQuotedMessage(msg),
-                type: "message_reply"
-              };
-            if (d.deltaMessageReply.repliedToMessage?.messageMetadata?.threadKey) {
-              const repliedTo = d.deltaMessageReply.repliedToMessage;
-              callbackToReturn.messageReply = formatDeltaQuotedMessage(repliedTo, callbackToReturn.threadID);
-            } else if (d.deltaMessageReply.replyToMessageId) {
+              const normalizedMessage = { ...msg, messageMetadata: { ...messageMetadata, threadKey } };
+              callbackToReturn = { ...formatDeltaQuotedMessage(normalizedMessage), type: "message_reply" };
+            const repliedToMessage = replyData.repliedToMessage || replyData.replied_to_message;
+            if (repliedToMessage) {
+              callbackToReturn.messageReply = formatDeltaQuotedMessage(repliedToMessage, callbackToReturn.threadID);
+            } else if (replyData.replyToMessageId || replyData.reply_to_message_id) {
               return defaultFuncs.post("https://www.facebook.com/api/graphqlbatch/", ctx.jar, {
                 av: ctx.globalOptions.pageID,
                 queries: JSON.stringify({
@@ -132,7 +138,7 @@ function createParseDelta(deps: Loose) {
                     query_params: {
                       thread_and_message_id: {
                         thread_id: callbackToReturn.threadID,
-                        message_id: d.deltaMessageReply.replyToMessageId.id
+                        message_id: (replyData.replyToMessageId || replyData.reply_to_message_id).id || (replyData.replyToMessageId || replyData.reply_to_message_id)
                       }
                     }
                   }

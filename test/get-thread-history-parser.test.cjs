@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { formatMessagesGraphQLResponse } = require("../dist/cjs.cjs");
+const { formatMessagesGraphQLResponse, createParseDelta } = require("../dist/cjs.cjs");
 
 const message = {
   __typename: "UserMessage",
@@ -89,4 +89,44 @@ assertFormatted(
   "renamed messages connection field"
 );
 
-console.log("Thread history response parser tests passed");
+const parseDelta = createParseDelta({
+  parseAndCheckLogin: () => (response) => response
+});
+const parsedEvents = [];
+const parserContext = { userID: "1001", globalOptions: { listenEvents: true, selfListen: true } };
+const collectEvent = (error, event) => {
+  if (!error && event) parsedEvents.push(event);
+};
+parseDelta({}, {}, parserContext, collectEvent, {
+  delta: {
+    class: "ReadReceipt",
+    threadKey: { threadFbId: "987654321" },
+    actorFbId: "2002",
+    timestamp: 1798048001000
+  }
+});
+assert.equal(parsedEvents[0]?.type, "read_receipt", "ReadReceipt deltas should reach the Android event bridge");
+assert.equal(parsedEvents[0]?.threadID, "987654321");
+assert.equal(parsedEvents[0]?.reader, "2002");
+
+const clientPayload = {
+  deltas: [{
+    deltaMessageReply: {
+      message: {
+        body: "group reply",
+        messageMetadata: { messageId: "mid-group-reply", actorFbId: "2003", timestamp: 1798048002000 }
+      },
+      threadKey: { threadFbId: "987654321" }
+    }
+  }]
+};
+const payloadBytes = Array.from(Buffer.from(JSON.stringify(clientPayload), "utf8"));
+parseDelta({}, {}, parserContext, collectEvent, {
+  delta: { class: "ClientPayload", payload: payloadBytes }
+});
+const groupReply = parsedEvents.find((event) => event?.type === "message_reply");
+assert.ok(groupReply, "group reply with an outer thread key should be emitted");
+assert.equal(groupReply.threadID, "987654321");
+assert.equal(groupReply.isGroup, true);
+
+console.log("Thread history, read receipt, and group reply compatibility tests passed");

@@ -1,5 +1,6 @@
 import { ensureNodeCallback, type NodeStyleCallback } from "../../../compat/callbackify";
 import { publishLsRequestWithAck } from "../../../transport/realtime/ls-requests";
+import { parseAndCheckLogin, saveCookies } from "../../../utils/client";
 import type { MqttRequestClient } from "../../../transport/contracts/request";
 import type {
   ReplyPayload,
@@ -17,13 +18,21 @@ export interface SendMessageContext {
   wsReqNumber?: number;
   wsTaskNumber?: number;
   userID?: string;
+  i_userID?: string;
+  clientID?: string;
+  jar?: Loose;
+  globalOptions?: { pageID?: string };
   _checkpointActive?: boolean;
 }
 
 export interface SendMessageCommandDeps {
   ctx: SendMessageContext;
+  defaultFuncs?: Loose;
   uploadAttachment: (attachments: StreamAttachment[]) => Promise<UploadAttachmentResult>;
   generateOfflineThreadingID: () => string;
+  generateThreadingID?: (clientID: string) => string;
+  generateTimestampRelative?: () => string;
+  getSignatureID?: () => string;
   isReadableStream: (value: Loose) => boolean;
   logError?: (scope: string, error: Loose) => void;
 }
@@ -159,13 +168,84 @@ function isPreUploadedAttachmentTuple(value: Loose): value is [string, string | 
 }
 
 export function createSendMessageCommand(deps: SendMessageCommandDeps) {
-  const { ctx, uploadAttachment, generateOfflineThreadingID, isReadableStream, logError } = deps;
+  const {
+    ctx, defaultFuncs, uploadAttachment, generateOfflineThreadingID,
+    generateThreadingID, generateTimestampRelative, getSignatureID, isReadableStream, logError
+  } = deps;
+
+  const sendNewConversationViaMercury = async (body: string, recipientID: string): Promise<SendMessageResult> => {
+    if (!defaultFuncs?.post || !ctx.jar || !generateThreadingID || !generateTimestampRelative || !getSignatureID) {
+      throw new Error("New conversation Mercury sender is not configured");
+    }
+    const authorID = String(ctx.i_userID || ctx.userID || "").trim();
+    if (!authorID) throw new Error("New conversation sender identity is unavailable");
+    const offlineThreadingID = generateOfflineThreadingID();
+    const pageID = String(ctx.globalOptions?.pageID || "").trim();
+    const form: Record<string, Loose> = {
+      client: "mercury",
+      action_type: "ma-type:user-generated-message",
+      author: "fbid:" + (pageID || authorID),
+      timestamp: Date.now(),
+      timestamp_absolute: "Today",
+      timestamp_relative: generateTimestampRelative(),
+      timestamp_time_passed: "0",
+      is_unread: false,
+      is_cleared: false,
+      is_forward: false,
+      is_filtered_content: false,
+      is_filtered_content_bh: false,
+      is_filtered_content_account: false,
+      is_filtered_content_quasar: false,
+      is_filtered_content_invalid_app: false,
+      is_spoof_warning: false,
+      source: "source:chat:web",
+      "source_tags[0]": "source:chat",
+      body,
+      html_body: false,
+      ui_push_phase: "V3",
+      status: "0",
+      offline_threading_id: offlineThreadingID,
+      message_id: offlineThreadingID,
+      threading_id: generateThreadingID(String(ctx.clientID || "")),
+      "ephemeral_ttl_mode:": "0",
+      manual_retry_cnt: "0",
+      has_attachment: false,
+      signatureID: getSignatureID(),
+      "specific_to_list[0]": "fbid:" + recipientID,
+      "specific_to_list[1]": "fbid:" + (pageID || authorID),
+      other_user_fbid: recipientID
+    };
+    if (pageID) {
+      form["creator_info[creatorID]"] = authorID;
+      form["creator_info[creatorType]"] = "direct_admin";
+      form["creator_info[labelType]"] = "sent_message";
+      form["creator_info[pageID]"] = pageID;
+      form.request_user_id = pageID;
+      form["creator_info[profileURI]"] = "https://www.facebook.com/profile.php?id=" + authorID;
+    }
+    const response = await defaultFuncs
+      .post("https://www.facebook.com/messaging/send/", ctx.jar, form)
+      .then(saveCookies(ctx.jar))
+      .then(parseAndCheckLogin(ctx as Loose, defaultFuncs as Loose));
+    if (!response || response.error) {
+      throw new Error(String(response?.errorDescription || response?.error || "Facebook rejected the new conversation message"));
+    }
+    const actions = Array.isArray(response?.payload?.actions) ? response.payload.actions : [];
+    const sentAction = [...actions].reverse().find((action: Loose) => action?.message_id || action?.mid);
+    if (!sentAction) throw new Error("Facebook did not confirm the new conversation message");
+    return {
+      threadID: String(sentAction.thread_fbid || sentAction.threadID || recipientID),
+      messageID: String(sentAction.message_id || sentAction.mid),
+      timestamp: Number(sentAction.timestamp) || Date.now()
+    };
+  };
 
   const sendMessageOnce = async function sendMessage(
     msg: SendMessagePayload,
     threadID: string,
     callback?: NodeStyleCallback<SendMessageResult> | string,
-    replyToMessage?: string
+    replyToMessage?: string,
+    isNewConversation = false
   ): Promise<SendMessageResult> {
     if (typeof threadID === "function") {
       return (threadID as Loose as NodeStyleCallback<SendMessageResult>)({
@@ -211,6 +291,23 @@ export function createSendMessageCommand(deps: SendMessageCommandDeps) {
     const attachmentValue = "attachment" in normalized ? normalized.attachment : undefined;
     const forwardAttachmentIdsValue =
       "forwardAttachmentIds" in normalized ? normalized.forwardAttachmentIds : undefined;
+
+    const isPlainTextNewConversation = isNewConversation && baseBody.trim().length > 0 &&
+      !attachmentValue && !stickerValue && !emojiValue && !locationValue &&
+      !forwardAttachmentIdsValue && !effectiveReplyTo &&
+      !(Array.isArray(normalized.mentions) && normalized.mentions.length > 0);
+    if (isPlainTextNewConversation) {
+      try {
+        const result = await sendNewConversationViaMercury(baseBody, String(threadID));
+        cb(undefined, result);
+        return result;
+      } catch (error) {
+        logError?.("sendMessage.newConversation", error);
+        cb(error);
+        throw error;
+      }
+    }
+
     if (typeof ctx.wsReqNumber !== "number" || !Number.isSafeInteger(ctx.wsReqNumber)) ctx.wsReqNumber = 0;
     if (typeof ctx.wsTaskNumber !== "number" || !Number.isSafeInteger(ctx.wsTaskNumber)) ctx.wsTaskNumber = 0;
     const requestId = ++ctx.wsReqNumber;
@@ -387,7 +484,8 @@ export function createSendMessageCommand(deps: SendMessageCommandDeps) {
     msg: SendMessagePayload,
     threadID: string,
     callback?: NodeStyleCallback<SendMessageResult> | string,
-    replyToMessage?: string
+    replyToMessage?: string,
+    isNewConversation = false
   ): Promise<SendMessageResult> {
     const idempotencyKey =
       msg && typeof msg === "object" && "idempotencyKey" in msg
@@ -396,7 +494,7 @@ export function createSendMessageCommand(deps: SendMessageCommandDeps) {
 
     // Without an explicit key, preserve the original one-call/one-send behavior.
     if (!idempotencyKey) {
-      return sendMessageOnce(msg, threadID, callback, replyToMessage);
+      return sendMessageOnce(msg, threadID, callback, replyToMessage, isNewConversation);
     }
 
     const scopedKey = String(threadID || "") + ":" + idempotencyKey;
@@ -409,7 +507,7 @@ export function createSendMessageCommand(deps: SendMessageCommandDeps) {
       return existing;
     }
 
-    const operation = sendMessageOnce(msg, threadID, callback, replyToMessage);
+    const operation = sendMessageOnce(msg, threadID, callback, replyToMessage, isNewConversation);
     inFlightSendActions.set(scopedKey, operation);
     try {
       return await operation;
