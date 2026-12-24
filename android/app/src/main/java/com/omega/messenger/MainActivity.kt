@@ -7713,6 +7713,12 @@ open class MainActivity : Activity() {
                         } else "${formatUpdateBytes(downloaded)} downloaded"
                         val stalledFor = System.currentTimeMillis() - lastProgressAt
                         val stalled = downloaded == 0L && stalledFor >= 45_000L
+                        // STATUS_PENDING at zero bytes is a separate DownloadManager stall:
+                        // the previous recovery only handled PAUSED/FAILED, so this state could
+                        // remain queued forever with the UI stuck at "Waiting to start".
+                        val betaPendingRetryDue = release.channel == "beta" &&
+                            status == android.app.DownloadManager.STATUS_PENDING &&
+                            downloaded == 0L && stalledFor >= 60_000L
                         val betaRetryDue = release.channel == "beta" &&
                             status == android.app.DownloadManager.STATUS_PAUSED &&
                             reason == android.app.DownloadManager.PAUSED_WAITING_TO_RETRY &&
@@ -7724,6 +7730,10 @@ open class MainActivity : Activity() {
                                 android.app.DownloadManager.ERROR_CANNOT_RESUME,
                                 android.app.DownloadManager.ERROR_UNKNOWN
                             )
+                        if (betaPendingRetryDue && enqueueBetaRecovery("pending-download-manager-stuck-at-zero-bytes")) {
+                            handler.postDelayed(this, 900)
+                            return
+                        }
                         if (betaRetryDue && enqueueBetaRecovery("paused-waiting-to-retry-at-zero-bytes")) {
                             handler.postDelayed(this, 900)
                             return
