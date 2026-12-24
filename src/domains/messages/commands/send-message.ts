@@ -235,7 +235,8 @@ export function createSendMessageCommand(deps: SendMessageCommandDeps) {
     if (!sentAction) throw new Error("Facebook did not confirm the new conversation message");
     return {
       threadID: String(sentAction.thread_fbid || sentAction.threadID || recipientID),
-      messageID: String(sentAction.message_id || sentAction.mid)
+      messageID: String(sentAction.message_id || sentAction.mid),
+      body
     };
   };
 
