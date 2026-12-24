@@ -316,10 +316,10 @@ export function formatMessagesGraphQLResponse(data: Loose) {
   const diagnosticRoots: string[] = [];
   let visitedCount = 0;
 
-  while (queue.length > 0 && visitedCount < 5000) {
+  while (queue.length > 0 && visitedCount < 10000) {
     const current = queue.shift()!;
     const value = current.value;
-    if (current.depth > 10 || value == null) continue;
+    if (current.depth > 24 || value == null) continue;
     // Facebook may serialize a per-query batch payload as JSON text.
     if (typeof value === "string") {
       const trimmed = value.trim();
@@ -350,7 +350,7 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       ? value.map((entry, index) => [String(index), entry] as const)
       : Object.entries(value as Record<string, Loose>);
     for (const [key, child] of entries) {
-      if (child && typeof child === "object" && current.depth < 10) {
+      if (child && typeof child === "object" && current.depth < 24) {
         queue.push({ value: child, path: current.path + "." + key, depth: current.depth + 1 });
       }
     }
