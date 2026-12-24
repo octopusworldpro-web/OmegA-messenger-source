@@ -1,15 +1,14 @@
 # OmegA Messenger — Android APK Project
 
-## Current verified release and CI status — 2026-12-23
+## Current verified release and CI status — 2026-12-24
 
-- Latest Stable: [v0.1.6](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.6), with the signed `omega-messenger-stable.apk` and verified `latest-stable.json` manifest.
-- Latest published Beta: [0.1.6-beta.528](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.6-beta.528). The next configured Beta line is `0.1.7-beta.N`, where N is the Android APK workflow run number in this repository.
-- Authoritative Android source remains `octopusworldpro-web/OmegA-messenger-source`, branch `main`.
-- Root Node.js CI run [51234690426](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51234690426) passed on Node.js 20 and 22, including tests, typecheck, lint, package dry-run, high-severity dependency audit, and SQLite native source build.
-- Android APK run [51234682355](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51234682355) stopped before Gradle because `BETA_ACCESS_PASSWORD` was empty in that run. The signing setup step passed. Add `BETA_ACCESS_PASSWORD` as a repository Actions secret before expecting automatic Beta APK builds to pass; do not paste it into source or chat.
-- Device-level installation, Facebook login, live send/receive, and emulator runtime acceptance remain separate checks; a release artifact or Node.js CI pass does not prove those behaviors.
-- The Android APK workflow follows the `messenger` branch workflow structure, adjusted to trigger on `main`; its next Beta line is `0.1.7-beta.N`. The Stable workflow retains its separate manual-version/tag publishing path. The Beta release body is limited to the queued 0.1.7 changes listed in `android/WHATS-NEW-BETA.md`.
-
+- Latest Stable: [v0.1.7](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7); Stable manifest and signed APK are published.
+- Latest published Beta: [0.1.7-beta.123](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.123).
+- Android source: `octopusworldpro-web/OmegA-messenger-source`, branch `main`.
+- Android APK workflow run [51539929264](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51539929264) passed APK build, signing, alignment/package/version/SDK/ABI verification, artifact upload, Beta publication, and manifest publication.
+- Node/Go CI run [51539929191](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51539929191) passed Node.js 20 and 22 checks, Go E2EE tests/vet, package audit, and SQLite native build.
+- Beta 123 includes Keystore-backed session/cache encryption, background E2EE event handling, safe Chat Head behavior for known encrypted chats, and unique Beta retry filenames. Build success does not prove existing-device data migration, Facebook login, live E2EE handshake, background notification delivery, or device UI behavior.
+- Stable publishing remains separate and was skipped by the Beta 123 workflow. Do not infer Stable changes from a Beta build.
 
 > **Repository lock:** The only authoritative Android source is `octopusworldpro-web/OmegA-messenger-source`, branch `main`. All Android code, tests, workflows, releases and documentation work must use this repository and branch. `OmegA-FCA-test` and its `messenger` branch are not valid Android work targets.
 

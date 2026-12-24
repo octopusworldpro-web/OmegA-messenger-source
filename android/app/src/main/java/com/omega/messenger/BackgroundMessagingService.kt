@@ -133,7 +133,7 @@ class BackgroundMessagingService : Service() {
                     }
                     userId = restoredId
                     sessionReady = true
-                    startE2EEBridge(stored)
+                    startE2EEBridge(StoredFcaSession(refreshed.ifBlank { stored.cookie }, restoredId))
                     updateServiceNotification("Connected • waiting for messages")
                     sendPendingReplies()
                     startPollingIfNeeded()

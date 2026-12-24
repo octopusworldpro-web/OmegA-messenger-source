@@ -1361,7 +1361,7 @@ open class MainActivity : Activity() {
     }
 
     private fun buildE2EECookieHeader(cookieHeader: String, userId: String): String =
-        FacebookCookieUtils.buildE2EECookieHeader(this, cookieHeader, userId)
+        FacebookCookieUtils.buildE2EECookieHeader(cookieHeader, userId)
 
     private fun isAllowedFacebookLoginUrl(uri: Uri): Boolean {
         val host = uri.host?.lowercase().orEmpty()

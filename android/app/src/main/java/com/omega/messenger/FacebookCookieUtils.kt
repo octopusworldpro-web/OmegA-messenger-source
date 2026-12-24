@@ -1,11 +1,10 @@
 package com.omega.messenger
 
-import android.content.Context
 import android.webkit.CookieManager
 
 /** Merge persisted FCA cookies with same-account WebView cookies for Messenger E2EE. */
 object FacebookCookieUtils {
-    fun buildE2EECookieHeader(context: Context, cookieHeader: String, userId: String): String {
+    fun buildE2EECookieHeader(cookieHeader: String, userId: String): String {
         fun parse(header: String): LinkedHashMap<String, String> {
             val values = linkedMapOf<String, String>()
             header.split(";").forEach { raw ->
