@@ -22,6 +22,11 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Reply metadata resolution:** Handle FCA Delta `messageReply` / `repliedToMessage`, GraphQL quote metadata, nested message IDs, and outgoing E2EE reply previews.
+- **[FIX] E2EE live message retention:** Keep decrypted events for inactive conversations in session memory without writing plaintext E2EE content to the persistent message cache; log transport/decrypt errors without logging message bodies.
+- **[FIX] Muted reply notifications:** Apply conversation mute filtering to `message_reply` events and resolve thread IDs from nested Messenger event metadata in foreground and background paths.
+- **[FIX] History response parsing:** Traverse deeper Facebook GraphQL batch envelopes and cover the extended nesting depth with a regression test.
+
 - **[UI] Messenger-style message bubbles:** Size text bubbles to their content while preserving the existing 76% screen-width maximum; long messages wrap at that maximum.
 - **[FIX] Reply-to-bubble detection:** Resolve Facebook reply-source IDs and Matrix-style in-reply-to event IDs against loaded conversation history, while retaining embedded quoted-message previews.
 
