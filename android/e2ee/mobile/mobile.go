@@ -47,6 +47,7 @@ func (b *Bridge) Init(cookieHeader, expectedUserID, deviceData, historyDeviceDat
 	if err = validateMessengerCookieHeader(cookieHeader, strconv.FormatInt(expected, 10)); err != nil {
 		return err
 	}
+	cookies := parseCookieHeader(cookieHeader)
 	if strings.TrimSpace(deviceData) == "" {
 		memoryStore, storeErr := bridge.NewDeviceStoreMemoryOnly()
 		if storeErr != nil {
