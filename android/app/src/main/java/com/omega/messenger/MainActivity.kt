@@ -126,6 +126,7 @@ open class MainActivity : Activity() {
     // a chat never flashes a loading screen while the encrypted disk snapshot is read.
     private val messageMemoryCache = mutableMapOf<String, JSONArray>()
     private val replyResolutionWarnings = mutableSetOf<String>()
+    private val replyFetchAttempts = mutableSetOf<String>()
     private val conversationScrollPositions = mutableMapOf<String, Int>()
     private var messageRefreshRequestId = 0
     private var messageRefreshInFlightThreadId = ""
@@ -236,8 +237,9 @@ open class MainActivity : Activity() {
                                     activeConversationNeedsRefresh = true
                                     continue
                                 }
-                                val looksLikeMessage = eventTypeLower == "message" || eventTypeLower == "event" ||
-                                    event.has("messageID") || event.optJSONObject("message") != null
+                                val looksLikeMessage = eventTypeLower == "message" || eventTypeLower == "message_reply" ||
+                                    eventTypeLower == "event" || event.has("messageID") ||
+                                    event.optJSONObject("message") != null
                                 if (currentScreen == "conversation" && eventThread == selectedThreadId && looksLikeMessage) {
                                     // FCA may wrap a normal incoming message in a generic
                                     // "event" envelope. Let the normalizer inspect both shapes;
@@ -1358,6 +1360,27 @@ open class MainActivity : Activity() {
         manager.flush()
     }
 
+    private fun buildE2EECookieHeader(cookieHeader: String, userId: String): String {
+        fun parse(header: String): LinkedHashMap<String, String> {
+            val values = linkedMapOf<String, String>()
+            header.split(";").forEach { raw ->
+                val pair = raw.trim()
+                val separator = pair.indexOf('=')
+                if (separator <= 0) return@forEach
+                val name = pair.substring(0, separator).trim()
+                if (name.isNotBlank()) values[name] = pair.substring(separator + 1).trim()
+            }
+            return values
+        }
+        val merged = parse(cookieHeader)
+        val browser = linkedMapOf<String, String>()
+        val manager = CookieManager.getInstance()
+        parse(manager.getCookie("https://www.facebook.com").orEmpty()).forEach { (key, value) -> browser[key] = value }
+        parse(manager.getCookie("https://web.facebook.com").orEmpty()).forEach { (key, value) -> browser[key] = value }
+        if (browser["c_user"] == userId) merged.putAll(browser)
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
     private fun isAllowedFacebookLoginUrl(uri: Uri): Boolean {
         val host = uri.host?.lowercase().orEmpty()
         return uri.scheme.equals("https", ignoreCase = true) &&
@@ -1725,19 +1748,24 @@ open class MainActivity : Activity() {
         val requestedUser = sessionUserId
         io.execute {
             try {
-                val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 60).put("folder", requestedFolder), 75_000)
+                val result = FcaBridgeClient.call("threads", JSONObject().put("limit", 200).put("folder", requestedFolder), 75_000)
                 val fetched = result.optJSONArray("threads") ?: JSONArray()
-                val fetchedGroups = countGroupThreads(fetched)
-                val fetchedDirect = fetched.length() - fetchedGroups
-                var items = fetched
-                if (requestedFolder == "INBOX" && fetchedDirect == 0) {
+                val encryptedThreads = E2EEBridgeManager.getE2EEThreads(requestedUser)
+                var items = mergeE2EEThreads(fetched, encryptedThreads)
+                val encryptedAdded = (items.length() - fetched.length()).coerceAtLeast(0)
+                if (encryptedAdded > 0) {
+                    AppDebugLog.record("INFO", "INBOX", "Merged $encryptedAdded encrypted conversations from Messenger local sync")
+                }
+                val fetchedGroups = countGroupThreads(items)
+                val fetchedDirect = items.length() - fetchedGroups
+                if (requestedFolder == "INBOX" && countDirectThreads(items) == 0) {
                     // Keep previously cached direct conversations visible if Facebook's
                     // current INBOX response unexpectedly contains groups only. Never
                     // discard the cached snapshot just because this response is partial.
                     val cached = try { ThreadCache.load(this, requestedUser, requestedFolder) } catch (_: Exception) { null }
                     val cachedDirect = cached?.let { countDirectThreads(it) } ?: 0
                     if (cached != null && cachedDirect > 0) {
-                        items = mergeCachedDirectThreads(fetched, cached)
+                        items = mergeCachedDirectThreads(items, cached)
                         AppDebugLog.record("WARN", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); preserved $cachedDirect cached direct conversations")
                     } else {
                         AppDebugLog.record("WARN", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=0); no cached direct conversations available")
@@ -1745,7 +1773,7 @@ open class MainActivity : Activity() {
                 } else {
                     AppDebugLog.record("INFO", "INBOX", "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect)")
                 }
-                if (fetchedDirect > 0 || requestedFolder != "INBOX") {
+                if (countDirectThreads(items) > 0 || requestedFolder != "INBOX") {
                     ThreadCache.save(this, requestedUser, requestedFolder, items)
                 }
                 handler.post {
@@ -1807,6 +1835,61 @@ open class MainActivity : Activity() {
             if (id.isBlank() || id == "null" || !seen.add(id)) continue
             merged.put(JSONObject(item.toString()))
         }
+        return merged
+    }
+
+    private fun mergeE2EEThreads(fresh: JSONArray, rawThreads: String): JSONArray {
+        val byId = linkedMapOf<String, JSONObject>()
+        for (index in 0 until fresh.length()) {
+            val item = fresh.optJSONObject(index) ?: continue
+            val id = item.optString("threadID", item.optString("threadId", item.optString("id")))
+            if (id.isNotBlank() && id != "null") byId[id] = JSONObject(item.toString())
+        }
+        val encrypted = try { JSONArray(rawThreads) } catch (_: Exception) { JSONArray() }
+        for (index in 0 until encrypted.length()) {
+            val source = encrypted.optJSONObject(index) ?: continue
+            val id = source.optString("id").trim()
+            val type = source.optInt("type", 0)
+            if (id.isBlank() || id == "null" || !E2EEBridgeManager.isE2EEThreadType(type)) continue
+            val isGroup = E2EEBridgeManager.isGroupThreadType(type)
+            val sourceName = source.optString("name").trim()
+            val sourceSnippet = source.optString("snippet").trim()
+            val timestamp = source.optLong("lastActivityTimestampMs", 0L)
+            val existing = byId[id]
+            if (existing != null) {
+                existing.put("isE2EE", true)
+                existing.put("threadType", type)
+                existing.put("isGroup", isGroup)
+                if (existing.optString("name").isBlank() && sourceName.isNotBlank()) existing.put("name", sourceName)
+                if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
+                if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
+                continue
+            }
+            val displayName = sourceName.ifBlank {
+                if (isGroup) "Encrypted group · ${id.takeLast(4)}" else "Encrypted chat · ${id.takeLast(4)}"
+            }
+            val participants = JSONArray()
+            if (!isGroup) participants.put(JSONObject().put("userID", id).put("name", displayName))
+            val row = JSONObject()
+                .put("threadID", id)
+                .put("name", displayName)
+                .put("isGroup", isGroup)
+                .put("threadType", type)
+                .put("isE2EE", true)
+                .put("timestamp", timestamp)
+                .put("lastMessageTimestamp", timestamp)
+                .put("snippet", sourceSnippet.ifBlank { "End-to-end encrypted conversation" })
+                .put("participants", participants)
+                .put("participantIDs", JSONArray())
+                .put("unreadCount", 0)
+                .put("folder", "INBOX")
+            byId[id] = row
+        }
+        val ordered = byId.values.sortedByDescending {
+            maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L))
+        }
+        val merged = JSONArray()
+        ordered.forEach { merged.put(it) }
         return merged
     }
 
@@ -2948,6 +3031,9 @@ open class MainActivity : Activity() {
                 setOnClickListener { showSenderInfo(message) }
             })
             val replied = replyObject(message)
+            if (replied?.optBoolean("isReplyPlaceholder", false) == true) {
+                fetchReplyTarget(selectedThreadId, replied.optString("messageID"))
+            }
             if (replied != null) {
                 val quote = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -3153,6 +3239,40 @@ open class MainActivity : Activity() {
             }
         }
         return resolved
+    }
+
+    private fun fetchReplyTarget(threadId: String, targetMessageId: String) {
+        if (threadId.isBlank() || targetMessageId.isBlank()) return
+        val requestKey = "$threadId:$targetMessageId"
+        if (!replyFetchAttempts.add(requestKey)) return
+        io.execute {
+            try {
+                val response = FcaBridgeClient.call(
+                    "messageAction",
+                    JSONObject()
+                        .put("action", "get")
+                        .put("threadId", threadId)
+                        .put("messageId", targetMessageId),
+                    30_000
+                )
+                val quoted = response.optJSONObject("message") ?: response
+                if (ReplyMetadata.messageId(quoted).isBlank()) quoted.put("messageID", targetMessageId)
+                if (quoted.optString("threadID").isBlank()) quoted.put("threadID", threadId)
+                if (quoted.optString("body").isBlank()) {
+                    val nestedText = quoted.optJSONObject("message")?.optString("text").orEmpty()
+                        .ifBlank { quoted.optJSONObject("content")?.optString("body").orEmpty() }
+                    if (nestedText.isNotBlank()) quoted.put("body", nestedText)
+                }
+                handler.post {
+                    if (threadId != selectedThreadId || currentScreen != "conversation") return@post
+                    currentMessages = mergeMessages(JSONArray().put(quoted), currentMessages)
+                    messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
+                    renderMessages(currentMessages, scrollToBottom = false)
+                }
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "REPLY", "Quoted original message could not be fetched: ${safeMessage(error).take(140)}")
+            }
+        }
     }
 
     private fun setReplyTarget(message: JSONObject?) {
@@ -6064,14 +6184,18 @@ open class MainActivity : Activity() {
         // Always connect the encrypted transport after a verified account login.
         // Legacy "enabled=false" preferences are intentionally ignored; E2EE has no
         // user-facing on/off switch.
-        E2EEBridgeManager.start(this, cookie, userId) { ok, message ->
+        val e2eeCookieHeader = buildE2EECookieHeader(cookie, userId)
+        E2EEBridgeManager.start(this, e2eeCookieHeader, userId) { ok, message ->
 
             val detail = if (ok) "Encrypted transport reconnected" else "Encrypted transport reconnect failed: " + message.take(160)
             AppDebugLog.record(if (ok) "INFO" else "WARN", "E2EE", detail)
             if (!ok) return@start
             handler.post {
-                if (sessionUserId == userId && currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
-                    maybeLoadE2EEHistory(selectedThreadId)
+                if (sessionUserId == userId) {
+                    if (currentScreen == "chats") refreshThreads()
+                    if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                        maybeLoadE2EEHistory(selectedThreadId)
+                    }
                 }
             }
             E2EEBridgeManager.getSecureStorageStatus(userId) { raw, error ->
