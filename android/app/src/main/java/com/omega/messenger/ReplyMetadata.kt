@@ -219,7 +219,64 @@ object ReplyMetadata {
             return null
         }
 
-        return walk(message, 0, false)
+        val resolved = walk(message, 0, false)
+        if (resolved != null) return resolved
+        val unresolvedId = replyTargetId(message)
+        if (unresolvedId.isBlank()) return null
+        return JSONObject()
+            .put("messageID", unresolvedId)
+            .put("senderName", "Original message")
+            .put("body", "Loading original message…")
+            .put("isReplyPlaceholder", true)
+    }
+
+    fun replyTargetId(message: JSONObject): String {
+        val currentId = messageId(message)
+        fun walk(node: Any?, depth: Int, inReplyContext: Boolean): String? {
+            if (node == null || depth > 12) return null
+            when (node) {
+                is JSONObject -> {
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = node.opt(key)
+                        val normalized = normalizedKey(key)
+                        val context = inReplyContext || replyKey.containsMatchIn(key)
+                        if (context && normalized in messageIdKeys) {
+                            val candidate = when (value) {
+                                is JSONObject -> messageId(value)
+                                is String, is Number -> value.toString().trim()
+                                else -> ""
+                            }
+                            if (candidate.isNotBlank() && candidate != "null" && candidate != currentId) return candidate
+                        }
+                        when (value) {
+                            is JSONObject -> walk(value, depth + 1, context)?.let { return it }
+                            is JSONArray -> walk(value, depth + 1, context)?.let { return it }
+                            is String -> if (context) {
+                                val trimmed = value.trim()
+                                if ((trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+                                    (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+                                    try {
+                                        val decoded: Any = if (trimmed.startsWith("{")) JSONObject(trimmed) else JSONArray(trimmed)
+                                        walk(decoded, depth + 1, true)?.let { return it }
+                                    } catch (_: Exception) {
+                                        // Ignore ordinary text that only resembles JSON.
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                is JSONArray -> {
+                    for (index in 0 until node.length()) {
+                        walk(node.opt(index), depth + 1, inReplyContext)?.let { return it }
+                    }
+                }
+            }
+            return null
+        }
+        return walk(message, 0, false).orEmpty()
     }
 
     fun messageId(message: JSONObject): String {
