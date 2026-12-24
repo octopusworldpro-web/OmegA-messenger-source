@@ -209,7 +209,7 @@ class BackgroundMessagingService : Service() {
 
     private fun startE2EEBridge(stored: StoredFcaSession) {
         try {
-            val cookieHeader = FacebookCookieUtils.buildE2EECookieHeader(this, stored.cookie, stored.userId)
+            val cookieHeader = FacebookCookieUtils.buildE2EECookieHeader(stored.cookie, stored.userId)
             E2EEBridgeManager.start(this, cookieHeader, stored.userId) { ok, message ->
                 AppDebugLog.record(
                     if (ok) "INFO" else "WARN",
