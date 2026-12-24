@@ -319,9 +319,16 @@ export function formatMessagesGraphQLResponse(data: Loose) {
   while (queue.length > 0 && visitedCount < 5000) {
     const current = queue.shift()!;
     const value = current.value;
-    if (!value || typeof value !== "object" || visited.has(value) || current.depth > 10) {
+    if (current.depth > 10 || value == null) continue;
+    // Facebook may serialize a per-query batch payload as JSON text.
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+        try { queue.push({ value: JSON.parse(trimmed), path: current.path + ".<json>", depth: current.depth + 1 }); } catch { /* Ignore ordinary string fields. */ }
+      }
       continue;
     }
+    if (typeof value !== "object" || visited.has(value)) continue;
     visited.add(value);
     visitedCount++;
 
