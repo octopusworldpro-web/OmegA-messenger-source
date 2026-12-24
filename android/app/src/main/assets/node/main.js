@@ -266,16 +266,31 @@ async function handle(method, payload) {
 
     case 'threads': {
       const api = requireContext().api;
-      const limit = Math.min(100, Math.max(1, Number(payload.limit) || 40));
+      const limit = Math.min(200, Math.max(1, Number(payload.limit) || 40));
       const folder = String(payload.folder || 'INBOX').toUpperCase();
       const allowedFolders = new Set(['INBOX', 'ARCHIVED', 'PENDING', 'OTHER']);
       if (!allowedFolders.has(folder)) throw new Error('Unsupported conversation folder');
-      const threads = await api.getThreadList(limit, null, [folder]);
-      // getThreadList already includes participant names and profile pictures.
-      // Do not block the inbox on a second, optional getUserInfo network request.
+      const rowsById = new Map();
+      let before = null;
+      let pages = 0;
+      while (rowsById.size < limit && pages < 5) {
+        const pageLimit = Math.min(100, limit - rowsById.size);
+        const page = await api.getThreadList(pageLimit, before, [folder]);
+        pages += 1;
+        const rows = Array.isArray(page) ? page : [];
+        if (!rows.length) break;
+        for (const thread of rows) {
+          const id = String(thread && (thread.threadID || thread.threadId || thread.id) || '').trim();
+          if (id && id !== 'null' && !rowsById.has(id)) rowsById.set(id, thread);
+        }
+        const last = rows[rows.length - 1];
+        const nextBefore = Number(last && last.timestamp);
+        if (rows.length < pageLimit || !Number.isSafeInteger(nextBefore) ||
+            nextBefore <= 0 || nextBefore === before) break;
+        before = nextBefore;
+      }
       // Keep the original participant payload intact for the Android UI.
-      const rows = Array.isArray(threads) ? threads : [];
-      return { folder, threads: safeValue(rows) };
+      return { folder, threads: safeValue([...rowsById.values()]), pages };
     }
 
     case 'searchThreads': {
