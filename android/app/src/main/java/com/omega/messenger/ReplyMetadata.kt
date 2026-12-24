@@ -139,6 +139,7 @@ object ReplyMetadata {
         // Resolve these explicit shapes first, then use the recursive fallback.
         val directQuotes = listOf(
             message.optJSONObject("messageReply"),
+            message.optJSONObject("message_reply"),
             message.optJSONObject("replyTo"),
             message.optJSONObject("replyToMessage"),
             message.optJSONObject("repliedToMessage"),

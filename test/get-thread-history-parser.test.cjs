@@ -58,5 +58,15 @@ assert.throws(
   () => formatMessagesGraphQLResponse({ message_thread: { thread_key: { other_user_id: "12345" }, messages: { cursor: "x" } } }),
   /messages: cursor/
 );
+assertFormatted({
+  o0: {
+    data: {
+      messageThread: {
+        threadKey: { otherUserId: "12345" },
+        messages: { nodes: [message] }
+      }
+    }
+  }
+}, "camelCase messageThread response inside Facebook o0 envelope");
 
 console.log("Thread history response parser tests passed");

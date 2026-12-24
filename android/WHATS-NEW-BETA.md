@@ -23,12 +23,13 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 - **[FIX] E2EE participant names:** retain participant-name sync rows across thread-cache timing and update blank cached names; use real participant names instead of generic encrypted placeholders when available.
-- **[FIX] Encrypted photo rendering:** classify attachments using MIME type and filename extension when Facebook labels an image as a generic file, so photos render and open as images.
-- **[FIX] Group reply metadata compatibility:** recognize additional reply/quote message-ID aliases and nested quoted-message field variants.
-- **[FIX] Audio attachment classification and diagnostics:** infer audio from common audio filename extensions when a provider supplies a generic MIME type; record safe MIME, byte-size, media-type, and send-stage diagnostics without logging file contents.
-- **[FIX] Native E2EE inbox discovery:** Wait for Messenger's initial local-sync inbox range, fetch older inbox pages, cache encrypted direct/group thread metadata, and create/update thread-cache entries from live encrypted messages. Add thread-type and pagination diagnostics without touching saved E2EE keys or history.
-- **[FIX] E2EE participant identity:** resolve encrypted direct-chat names from Messenger contact-participant sync rows instead of displaying a fabricated thread-ID label.
+- **[FIX] Encrypted photo rendering:** classify attachments using MIME/content type and filename extension when Facebook labels an image as a generic file, so photos render and open as images.
+- **[FIX] Group reply metadata compatibility:** preserve both "reply" and "replied" GraphQL field variants, including group quoted-message metadata, before Android reply resolution; accept camelCase messageThread/threadKey response aliases in history parsing.
+- **[FIX] Audio attachment classification and diagnostics:** infer audio from common audio filename extensions when a provider supplies a generic MIME type; for encrypted audio/document media, send a supplied caption as a separate encrypted text message instead of rejecting the attachment; record safe MIME, byte-size, media-type, and send-stage diagnostics without logging file contents.
+- **[FIX] Native E2EE inbox discovery:** Wait for Messenger's initial local-sync inbox range, fetch older inbox pages, cache encrypted direct/group thread metadata, and create/update thread-cache entries from live encrypted messages. Retry transient "socket is not open" page-send failures with bounded backoff without touching saved E2EE keys or history.
+- **[FIX] E2EE participant identity:** resolve encrypted direct-chat names from Messenger contact-participant sync rows instead of displaying a fabricated thread-ID label; propagate contact names that arrive after their participant rows into the cached Inbox title.
 - **[FIX] Hybrid E2EE archive history:** retain both Messenger ThreadJID and server ThreadKey and send the distinct identifiers in Secure Storage range-restore requests.
+- **[IMPROVEMENT] Inbox refresh efficiency:** refresh the conversation list only for incoming message events in other threads, not every receipt or non-message event.
 ## Included in Stable 0.1.6
 
 ### Changes delivered during Beta 0.1.6 development

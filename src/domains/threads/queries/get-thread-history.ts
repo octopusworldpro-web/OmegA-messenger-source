@@ -336,9 +336,12 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       diagnosticRoots.push(...Object.keys(value).slice(0, 20));
     }
 
-    const candidate = (value as Loose).message_thread;
+    const candidateKey = ["message_thread", "messageThread", "messageThreadV2"].find((key) =>
+      (value as Loose)[key] && typeof (value as Loose)[key] === "object" && !Array.isArray((value as Loose)[key])
+    );
+    const candidate = candidateKey ? (value as Loose)[candidateKey] : undefined;
     if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
-      candidates.push({ value: candidate, path: current.path + ".message_thread" });
+      candidates.push({ value: candidate, path: current.path + "." + candidateKey });
       // A complete candidate is preferred, but continue searching in case a
       // shallow wrapper contains only a partial/null GraphQL field.
       if ((candidate as Loose).thread_key && (candidate as Loose).messages != null) {
@@ -357,9 +360,10 @@ export function formatMessagesGraphQLResponse(data: Loose) {
   }
 
   const messageThread = candidates.find(({ value }) =>
-    (value as Loose).thread_key && (value as Loose).messages != null
+    ((value as Loose).thread_key || (value as Loose).threadKey) &&
+    ((value as Loose).messages != null || (value as Loose).messageConnection != null || (value as Loose).message_connection != null)
   )?.value || candidates[0]?.value;
-  const messageConnection = messageThread?.messages;
+  const messageConnection = messageThread?.messages ?? messageThread?.messageConnection ?? messageThread?.message_connection;
   const normalizeMessageEntries = (entries: Loose) =>
     Array.isArray(entries) ? entries.map((entry: Loose) => entry?.node || entry).filter(Boolean) : null;
   const messageNodes =
@@ -385,8 +389,9 @@ export function formatMessagesGraphQLResponse(data: Loose) {
       "; candidates: " + (candidatePaths || "none") + ")"
     );
   }
-  const threadKey = messageThread.thread_key || {};
-  const threadID = threadKey.thread_fbid || threadKey.other_user_id;
+  const threadKey = messageThread.thread_key || messageThread.threadKey || {};
+  const threadID = threadKey.thread_fbid || threadKey.other_user_id ||
+    threadKey.threadFbid || threadKey.otherUserId;
   if (!threadID) {
     throw new Error("getThreadHistory: Facebook response did not include a conversation ID");
   }

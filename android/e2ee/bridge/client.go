@@ -353,8 +353,30 @@ func (c *Client) syncInboxThreads(ctx context.Context, messenger inboxThreadSync
 		}
 
 		previousMinThreadKey := keyStore.MinThreadKey
-		generation := messenger.ThreadRangeGeneration(syncGroup)
-		_, tbl, err := messenger.FetchMoreThreads(ctx, syncGroup)
+		var tbl *table.LSTable
+		var err error
+		var generation uint64
+		for attempt := 0; attempt < 4; attempt++ {
+			generation = messenger.ThreadRangeGeneration(syncGroup)
+			_, tbl, err = messenger.FetchMoreThreads(ctx, syncGroup)
+			if err == nil { break }
+			if !strings.Contains(strings.ToLower(err.Error()), "socket is not open") || attempt == 3 {
+				return pages, fmt.Errorf("fetch Messenger E2EE inbox page %d (sync group %d): %w", pages+1, syncGroup, err)
+			}
+			// Messenger local-sync may be between disconnect and reconnect.
+			// Retry only this known transient send failure with bounded backoff.
+			delay := time.Duration(500*(1<<attempt)) * time.Millisecond
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return pages, fmt.Errorf("wait to retry Messenger E2EE inbox page %d: %w", pages+1, ctx.Err())
+			case <-timer.C:
+			}
+			if waitErr := messenger.WaitForInitialThreadRange(ctx, syncGroup); waitErr != nil {
+				return pages, fmt.Errorf("wait for Messenger E2EE socket recovery before page %d: %w", pages+1, waitErr)
+			}
+		}
 		if err != nil {
 			return pages, fmt.Errorf("fetch Messenger E2EE inbox page %d (sync group %d): %w", pages+1, syncGroup, err)
 		}
@@ -406,6 +428,24 @@ func (c *Client) cacheThreadTable(tbl *table.LSTable) int {
 	for _, row := range tbl.LSVerifyContactRowExists {
 		if row != nil && row.ContactId > 0 && strings.TrimSpace(row.Name) != "" {
 			c.contactCache[row.ContactId] = strings.TrimSpace(row.Name)
+		}
+	}
+	// Contact records may arrive after their thread-participant rows. Propagate
+	// late names into already-cached participants and direct-thread titles.
+	for _, thread := range c.threadCache {
+		if thread == nil { continue }
+		for index := range thread.Participants {
+			participant := &thread.Participants[index]
+			if name := c.contactCache[participant.UserID]; name != "" {
+				participant.Name = name
+				if thread.Type != 8 && thread.Type != 16 &&
+					(strings.TrimSpace(thread.Name) == "" ||
+						strings.EqualFold(strings.TrimSpace(thread.Name), "Encrypted") ||
+						strings.EqualFold(strings.TrimSpace(thread.Name), "Messenger conversation") ||
+						strings.HasPrefix(strings.ToLower(strings.TrimSpace(thread.Name)), "encrypted chat ·")) {
+					thread.Name = name
+				}
+			}
 		}
 	}
 	c.mu.Unlock()

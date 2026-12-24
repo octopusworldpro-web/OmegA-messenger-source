@@ -14,7 +14,7 @@ export function extractReplyMetadata(value: Loose, depth = 0): Loose | null {
 
   const metadata: Record<string, Loose> = {};
   for (const [key, child] of Object.entries(value as Record<string, Loose>)) {
-    if (/(reply|quote|reference|source.?message)/i.test(key)) {
+    if (/(reply|repl(?:ied)|quote|reference|source.?message)/i.test(key)) {
       metadata[key] = child;
       continue;
     }

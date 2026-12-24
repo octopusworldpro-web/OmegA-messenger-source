@@ -123,6 +123,26 @@ func TestCacheThreadTableUpdatesBlankParticipantName(t *testing.T) {
 	if thread.Participants[0].Name != "Alice Example" { t.Fatalf("participant name = %q, want Alice Example", thread.Participants[0].Name) }
 }
 
+func TestCacheThreadTableAppliesContactNameArrivingAfterParticipantRow(t *testing.T) {
+    client := &Client{FBID: 999, threadCache: map[int64]*Thread{
+        2002: {ID: 2002, ServerThreadKey: 1001, Type: 15, Name: "Messenger conversation",
+            Participants: []ThreadParticipant{{UserID: 3003}}},
+    }, contactCache: make(map[int64]string)}
+    client.cacheThreadTable(&table.LSTable{
+        LSDeleteThenInsertContact: []*table.LSDeleteThenInsertContact{
+            {Id: 3003, Name: "Alice Example"},
+        },
+    })
+    threads := client.GetThreads()
+    if len(threads) != 1 { t.Fatalf("thread cache has %d rows, want 1", len(threads)) }
+    if threads[0].Participants[0].Name != "Alice Example" {
+        t.Fatalf("late contact name = %q, want Alice Example", threads[0].Participants[0].Name)
+    }
+    if threads[0].Name != "Alice Example" {
+        t.Fatalf("direct thread title = %q, want Alice Example", threads[0].Name)
+    }
+}
+
 func TestBuildArchiveRangePayloadSeparatesHybridThreadIdentifiers(t *testing.T) {
 	device := &securehistory.Device{
 		ID: "device-id", BackupID: "backup-id", MailboxRootKey: []byte("mailbox-root-key"),

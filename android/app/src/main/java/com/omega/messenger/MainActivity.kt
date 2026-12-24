@@ -186,6 +186,7 @@ open class MainActivity : Activity() {
                         latestEventId = maxOf(latestEventId, latest)
                         if (incoming.length() > 0) {
                             var activeConversationNeedsRefresh = false
+                            var inboxNeedsRefresh = false
                             for (index in 0 until incoming.length()) {
                                 val item = incoming.optJSONObject(index) ?: continue
                                 val event = item.optJSONObject("event") ?: continue
@@ -240,6 +241,9 @@ open class MainActivity : Activity() {
                                 val looksLikeMessage = eventTypeLower == "message" || eventTypeLower == "message_reply" ||
                                     eventTypeLower == "event" || event.has("messageID") ||
                                     event.optJSONObject("message") != null
+                                if (looksLikeMessage && eventThread.isNotBlank() && eventThread != selectedThreadId) {
+                                    inboxNeedsRefresh = true
+                                }
                                 if (currentScreen == "conversation" && eventThread == selectedThreadId && looksLikeMessage) {
                                     // FCA may wrap a normal incoming message in a generic
                                     // "event" envelope. Let the normalizer inspect both shapes;
@@ -256,7 +260,7 @@ open class MainActivity : Activity() {
                             }
                             // The chat list is not visible while a conversation is open.
                             // Avoid competing network work; showChats() refreshes it on return.
-                            if (currentScreen != "conversation") refreshThreads()
+                            if (currentScreen != "conversation" && inboxNeedsRefresh) refreshThreads()
                             if (currentScreen == "notifications") showNotifications()
                         }
                     }
@@ -1950,8 +1954,9 @@ open class MainActivity : Activity() {
             val id = thread.optString("threadID")
             if (id.isBlank() || id == "null") continue
             val participants = thread.optJSONArray("participants") ?: JSONArray()
-            val title = thread.optString("name").takeIf { it.isNotBlank() && it != "null" }
-                ?: participantTitle(participants)
+            val title = thread.optString("name").takeIf {
+                it.isNotBlank() && it != "null" && !isEncryptedPlaceholderName(it)
+            } ?: participantTitle(participants)
             val preview = thread.optString("snippet").takeIf { it.isNotBlank() && it != "null" } ?: "No messages yet"
             val avatarUrl = thread.optString("imageSrc").takeIf { it.startsWith("http") } ?: participantAvatar(participants)
             val rowThreadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
@@ -5384,6 +5389,8 @@ open class MainActivity : Activity() {
     private fun attachmentDisplayType(attachment: JSONObject): String {
         val rawType = attachment.optString("type").trim().lowercase()
         val mimeType = attachment.optString("mimeType")
+            .ifBlank { attachment.optString("contentType") }
+            .ifBlank { attachment.optString("content_type") }
         val filename = attachment.optString("fileName").ifBlank { attachment.optString("filename") }.ifBlank { attachment.optString("name") }
         val inferred = inferMediaType(mimeType, filename)
         return if (rawType.isBlank() || rawType == "file" || rawType == "document" || rawType == "unknown") inferred else rawType
@@ -5399,8 +5406,14 @@ open class MainActivity : Activity() {
         val names = mutableListOf<String>()
         for (index in 0 until participants.length()) {
             val participant = participants.optJSONObject(index) ?: continue
+            val participantId = participant.optString("userID")
+                .ifBlank { participant.optString("userId") }
+                .ifBlank { participant.optString("id") }
+                .ifBlank { participant.optString("contactID") }
             val name = participant.optString("name")
-            if (name.isNotBlank() && name != "null" && participant.optString("userID") != sessionUserId) names.add(name)
+                .ifBlank { participant.optString("fullName") }
+                .ifBlank { participant.optString("firstName") }
+            if (name.isNotBlank() && name != "null" && participantId != sessionUserId) names.add(name)
         }
         return names.take(3).joinToString(", ").ifBlank { "Messenger conversation" }
     }
@@ -6397,9 +6410,6 @@ open class MainActivity : Activity() {
         mimeType: String, filename: String, caption: String, replyToId: String, replyToSenderJid: String
     ): JSONObject {
         val numericThreadId = threadId.toLongOrNull() ?: throw IOException("Encrypted Messenger thread ID is invalid")
-        if (caption.isNotBlank() && mediaType !in setOf("image", "video")) {
-            throw IOException("Encrypted audio and documents do not support captions here. Send the text separately.")
-        }
         AppDebugLog.record("INFO", "E2EE_MEDIA",
             "Encrypted media send started: type=$mediaType, mime=${mimeType.substringBefore(';').take(80)}, bytes=${data.size}, group=$isGroup")
         val latch = CountDownLatch(1)
@@ -6414,8 +6424,19 @@ open class MainActivity : Activity() {
             AppDebugLog.record("ERROR", "E2EE_MEDIA", "Encrypted media send failed: type=$mediaType, error=${it.take(160)}")
             throw IOException(it)
         }
+        val mediaResult = JSONObject(result ?: throw IOException("Encrypted media send returned no result"))
+        if (caption.isNotBlank() && mediaType !in setOf("image", "video")) {
+            // The current encrypted audio/document wire format has no inline caption
+            // field. Preserve the user's text as a separate encrypted message.
+            AppDebugLog.record("INFO", "E2EE_MEDIA", "Sending media caption as a separate encrypted text message: type=$mediaType")
+            try {
+                sendEncryptedTextBlocking(threadId, isGroup, caption, replyToId, replyToSenderJid)
+            } catch (error: Exception) {
+                throw IOException("Media was sent, but its caption could not be sent: ${safeMessage(error).take(140)}", error)
+            }
+        }
         AppDebugLog.record("INFO", "E2EE_MEDIA", "Encrypted media send completed: type=$mediaType")
-        return JSONObject(result ?: throw IOException("Encrypted media send returned no result"))
+        return mediaResult
     }
 
     private fun downloadEncryptedMediaBlocking(optionsJson: String): ByteArray {
