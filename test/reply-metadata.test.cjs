@@ -73,4 +73,25 @@ idOnlyMessage.reply_source_message_id = "quoted-message-42";
 const [idOnlyFormatted] = formatMessagesGraphQLResponse(idOnlyResponse);
 assert.equal(idOnlyFormatted.replyMetadata.reply_source_message_id, "quoted-message-42");
 
+// The working FCA Delta formatter uses repliedToMessage and emits messageReply.
+const deltaReplyResponse = structuredClone(response);
+const deltaReplyMessage = deltaReplyResponse.o0.data.message_thread.messages.nodes[0];
+delete deltaReplyMessage.replied_to_message;
+delete deltaReplyMessage.message_metadata;
+deltaReplyMessage.repliedToMessage = {
+  body: "Quoted from Delta",
+  messageMetadata: {
+    messageId: "quoted-message-42",
+    actorFbId: "sender-7"
+  }
+};
+const [deltaReplyFormatted] = formatMessagesGraphQLResponse(deltaReplyResponse);
+assert.deepEqual(deltaReplyFormatted.replyMetadata.repliedToMessage, {
+  body: "Quoted from Delta",
+  messageMetadata: {
+    messageId: "quoted-message-42",
+    actorFbId: "sender-7"
+  }
+});
+
 console.log("Reply metadata preservation tests passed");
