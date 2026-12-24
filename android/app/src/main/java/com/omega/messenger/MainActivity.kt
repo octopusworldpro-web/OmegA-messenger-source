@@ -6607,12 +6607,19 @@ open class MainActivity : Activity() {
                         }
                     }
                 }
-                "inboxSyncCompleted" -> {
+                "inboxCacheUpdated", "inboxSyncCompleted" -> {
                     val data = envelope.optJSONObject("data")
-                    AppDebugLog.record(
-                        "INFO", "INBOX",
-                        "Background encrypted inbox sync completed (pages=${data?.optInt("pages") ?: 0})"
-                    )
+                    if (type == "inboxCacheUpdated") {
+                        AppDebugLog.record(
+                            "INFO", "INBOX",
+                            "Initial encrypted inbox cache available: threads=${data?.optInt("threadCacheCount") ?: 0}, encrypted=${data?.optInt("encryptedThreadCount") ?: 0}"
+                        )
+                    } else {
+                        AppDebugLog.record(
+                            "INFO", "INBOX",
+                            "Background encrypted inbox sync completed (pages=${data?.optInt("pages") ?: 0})"
+                        )
+                    }
                     handler.post {
                         if (sessionUserId.isNotBlank() && currentScreen == "chats" && currentFolder == "INBOX") {
                             refreshThreads()

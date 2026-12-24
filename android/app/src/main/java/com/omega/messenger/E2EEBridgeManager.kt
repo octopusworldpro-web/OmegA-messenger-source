@@ -132,6 +132,16 @@ object E2EEBridgeManager {
                 if (callback != null) synchronized(lock) {
                     pendingReadyCallbacks.add(userId to callback)
                 }
+                // Publish the first local-sync snapshot before waiting for the
+                // E2EE socket. The normal Inbox can merge names and avatars now.
+                val cacheEvent = JSONObject()
+                    .put("type", "inboxCacheUpdated")
+                    .put("data", profile)
+                appContext.sendBroadcast(
+                    Intent(ACTION_EVENT)
+                        .setPackage(appContext.packageName)
+                        .putExtra(EXTRA_EVENT_JSON, cacheEvent.toString())
+                )
                 startEventLoop(appContext, created, userId, run)
                 syncInboxInBackground(appContext, created, userId, run)
 
