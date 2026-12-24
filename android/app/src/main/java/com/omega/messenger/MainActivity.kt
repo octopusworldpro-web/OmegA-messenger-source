@@ -208,11 +208,22 @@ open class MainActivity : Activity() {
                                     return@post
                                 }
                                 if (event.optString("type").equals("presence", true)) {
-                                    val userId = event.optString("userID").ifBlank { event.optString("userId") }
-                                    if (userId.isNotBlank() && userId != "null") {
-                                        presenceByUserId[userId] = PresenceSnapshot(
-                                            parsePresenceStatus(event.opt("statuses")),
-                                            event.optLong("timestamp", 0L)
+                                    val userId = sequenceOf(
+                                        event.optString("userID"), event.optString("userId"),
+                                        event.optString("user_id"), event.optString("u")
+                                    ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+                                    if (userId.isNotBlank()) {
+                                        val statusValue = event.opt("statuses") ?: event.opt("status") ?: event.opt("p")
+                                        val lastActive = event.optLong(
+                                            "timestamp",
+                                            event.optLong("lastActiveAt", event.optLong("last_active", 0L))
+                                        )
+                                        val statusCode = parsePresenceStatus(statusValue)
+                                        presenceByUserId[userId] = PresenceSnapshot(statusCode, lastActive)
+                                        AppDebugLog.record(
+                                            if (statusCode == null) "WARN" else "INFO",
+                                            "PRESENCE",
+                                            "MQTT presence received: user=$userId status=$statusCode"
                                         )
                                         if (currentScreen == "conversation") updateConversationPresence()
                                         if (currentScreen == "chats") renderThreadRows()
@@ -2346,7 +2357,10 @@ open class MainActivity : Activity() {
                 val items = mergeE2EEThreads(merged, encrypted)
                 if (items.length() > 0) ThreadCache.save(this, requestedUser, requestedFolder, items)
                 val nextCursor = result.optLong("nextCursor").takeIf { it > 0L }
-                val canContinue = result.optBoolean("hasMore", false) && nextCursor != null && added > 0
+                // Continue through overlapping pages while the server advances its cursor.
+                // Requiring added > 0 here can strand older conversations after a duplicate page.
+                val canContinue = result.optBoolean("hasMore", false) &&
+                    nextCursor != null && nextCursor != cursor && older.length() > 0
                 AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
                     "Older inbox page: received=${older.length()}, added=$added, hasMore=${canContinue}")
                 handler.post {
@@ -3813,14 +3827,18 @@ open class MainActivity : Activity() {
 
     private fun senderDisplayName(message: JSONObject): String {
         val direct = message.optString("senderName").ifBlank { message.optString("authorName") }
-        if (direct.isNotBlank() && direct != "null") return direct
+        if (direct.isNotBlank() && direct != "null" &&
+            !direct.equals("Facebook user", true) && !isEncryptedPlaceholderName(direct)) return direct
         val senderId = message.optString("senderID").ifBlank { message.optString("senderId") }
         val thread = findThread(selectedThreadId)
         val participants = thread?.optJSONArray("participants") ?: JSONArray()
         for (i in 0 until participants.length()) {
             val member = participants.optJSONObject(i) ?: continue
-            val id = member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") }
-            if (id == senderId) return member.optString("name").ifBlank { member.optString("fullName") }.ifBlank { member.optString("firstName") }.ifBlank { "Facebook user" }
+            if (participantId(member) == senderId) {
+                val resolved = member.optString("name").ifBlank { member.optString("fullName") }
+                    .ifBlank { member.optString("firstName") }.ifBlank { member.optString("displayName") }
+                if (resolved.isNotBlank() && resolved != "null" && !resolved.equals("Facebook user", true)) return resolved
+            }
         }
         return if (senderId == sessionUserId) "You" else "Facebook user"
     }
@@ -6180,12 +6198,28 @@ open class MainActivity : Activity() {
     private fun parsePresenceStatus(value: Any?): Int? {
         when (value) {
             is Number -> return value.toInt()
-            is String -> return value.trim().toIntOrNull()
+            is Boolean -> return if (value) 2 else 0
+            is String -> {
+                val normalized = value.trim().lowercase()
+                return when (normalized) {
+                    "active", "online", "available", "true" -> 2
+                    "idle", "inactive", "offline", "false" -> 0
+                    else -> normalized.toIntOrNull()
+                }
+            }
             is JSONObject -> {
+                for (key in listOf("p", "status", "statuses", "state", "active", "online", "availability")) {
+                    if (value.has(key)) {
+                        val nested = parsePresenceStatus(value.opt(key))
+                        if (nested != null) return nested
+                    }
+                }
                 val keys = value.keys()
                 var idleStatus: Int? = null
                 while (keys.hasNext()) {
-                    val nested = parsePresenceStatus(value.opt(keys.next()))
+                    val key = keys.next()
+                    if (key.contains("time", true) || key.contains("timestamp", true) || key.contains("lastactive", true)) continue
+                    val nested = parsePresenceStatus(value.opt(key))
                     if (nested == 2) return 2
                     if (nested == 0) idleStatus = 0
                 }
@@ -7506,23 +7540,40 @@ open class MainActivity : Activity() {
         val page = JSONObject(raw)
         val archived = page.optJSONArray("messages") ?: JSONArray()
         val converted = JSONArray()
+        val participants = findThread(threadId)?.optJSONArray("participants") ?: JSONArray()
         for (index in 0 until archived.length()) {
             val source = archived.optJSONObject(index) ?: continue
-            val messageId = source.optString("id")
+            val messageId = source.optString("id").trim()
             if (messageId.isBlank()) continue
-            val senderId = source.optString("senderId")
+            val senderId = source.optString("senderId").trim()
+            val sender = (0 until participants.length()).asSequence()
+                .mapNotNull { participants.optJSONObject(it) }
+                .firstOrNull { participantId(it) == senderId }
+            val senderName = if (senderId == sessionUserId) "You" else sender?.let {
+                it.optString("name").ifBlank { it.optString("fullName") }
+                    .ifBlank { it.optString("firstName") }.ifBlank { it.optString("displayName") }
+            }.orEmpty().ifBlank { "Facebook user" }
+            val senderPhoto = sender?.let {
+                listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
+                    .asSequence().map { key -> it.optString(key).trim() }
+                    .firstOrNull { url -> url.startsWith("https://", true) || url.startsWith("http://", true) }
+            }.orEmpty()
+            val body = source.optString("text").ifBlank { source.optString("body") }
+            val attachments = source.optJSONArray("attachments") ?: JSONArray()
+            if (body.isBlank() && attachments.length() == 0) continue
             val item = JSONObject()
                 .put("messageID", messageId)
                 .put("threadID", threadId)
                 .put("senderID", senderId)
-                .put("senderName", if (senderId == sessionUserId) "You" else "Facebook user")
+                .put("senderName", senderName)
+                .put("senderPhoto", senderPhoto)
                 .put("senderJid", source.optString("senderJid"))
                 .put("chatJid", source.optString("chatJid"))
-                .put("body", source.optString("text"))
+                .put("body", body)
                 .put("timestamp", source.optLong("timestampMs", 0L))
                 .put("type", "message")
                 .put("isE2EE", true)
-            source.optJSONArray("attachments")?.let { item.put("attachments", it) }
+            if (attachments.length() > 0) item.put("attachments", attachments)
             source.optJSONObject("replyTo")?.let { item.put("replyTo", it) }
             converted.put(item)
         }
@@ -7551,10 +7602,37 @@ open class MainActivity : Activity() {
                     return@post
                 }
                 try {
+                    val archivePage = JSONObject(raw.orEmpty())
+                    val archiveCount = archivePage.optJSONArray("messages")?.length() ?: 0
+                    val decodeErrors = archivePage.optInt("decodeErrors", 0)
                     val (converted, hasMoreBefore) = parseE2EEHistoryPage(raw.orEmpty(), threadId)
                     hasMoreMessages = hasMoreBefore
-                    if (converted.length() == 0) return@post
-                    currentMessages = mergeMessages(currentMessages, converted)
+                    val renderedCount = converted.length()
+                    AppDebugLog.record(
+                        if (renderedCount > 0) "INFO" else "WARN",
+                        "E2EE",
+                        "Decrypted history page: received=$archiveCount rendered=$renderedCount decodeErrors=$decodeErrors"
+                    )
+                    val cleanCurrent = JSONArray()
+                    for (index in 0 until currentMessages.length()) {
+                        val cached = currentMessages.optJSONObject(index) ?: continue
+                        val cachedBody = cached.optString("body").ifBlank { cached.optString("snippet") }.trim()
+                        val encryptedPlaceholder = !cached.optBoolean("isE2EE", false) &&
+                            (cachedBody.equals("Encrypted", true) ||
+                                cachedBody.equals("Encrypted message", true) ||
+                                cachedBody.equals("End-to-end encrypted message", true) ||
+                                cachedBody.equals("This message is encrypted", true))
+                        if (!encryptedPlaceholder) cleanCurrent.put(cached)
+                    }
+                    if (renderedCount == 0) {
+                        if (cleanCurrent.length() != currentMessages.length()) {
+                            currentMessages = cleanCurrent
+                            messageMemoryCache[threadId] = JSONArray(cleanCurrent.toString())
+                            renderMessages(cleanCurrent, scrollToBottom = false)
+                        }
+                        return@post
+                    }
+                    currentMessages = mergeMessages(cleanCurrent, converted)
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
                     renderMessages(currentMessages, scrollToBottom = false)
                     val snapshot = JSONArray(currentMessages.toString())
