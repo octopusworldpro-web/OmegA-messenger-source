@@ -35,7 +35,10 @@ object UnsendMessageCache {
     }
 
     fun threadId(event: JSONObject): String {
-        val keys = listOf("threadID", "threadId", "threadKey", "thread_id", "conversationId")
+        val keys = listOf(
+            "threadID", "threadId", "threadKey", "thread_id", "conversationId",
+            "threadFbId", "thread_fbid", "otherUserFbId", "other_user_id"
+        )
         return sources(event).asSequence().flatMap { source ->
             keys.asSequence().map { key -> source.optString(key).trim() }
         }.firstOrNull { it.isNotBlank() && it != "null" && it != "0" }.orEmpty()

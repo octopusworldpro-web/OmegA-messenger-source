@@ -2339,15 +2339,18 @@ open class MainActivity : Activity() {
     }
 
     private fun threadCursorFromRows(rows: JSONArray): Long? {
+        val timestampFields = listOf(
+            "timestamp", "lastMessageTimestamp", "lastMessageTime", "updatedTime",
+            "lastActivityTimestampMs"
+        )
         for (index in rows.length() - 1 downTo 0) {
             val row = rows.optJSONObject(index) ?: continue
-            val raw = listOf("timestamp", "lastMessageTimestamp", "lastMessageTime", "updatedTime", "lastActivityTimestampMs")
-                .asSequence()
-                .map { row.optString(it).trim() }
-                .firstOrNull { it.isNotBlank() && it != "null" }
-                ?: continue
-            val value = raw.toLongOrNull() ?: continue
-            if (value > 0L) return value
+            val value = timestampFields.asSequence()
+                .mapNotNull { key ->
+                    row.optString(key).trim().takeIf { it.isNotBlank() && it != "null" }?.toLongOrNull()
+                }
+                .firstOrNull { it > 0L }
+            if (value != null) return value
         }
         return null
     }
@@ -2882,7 +2885,26 @@ open class MainActivity : Activity() {
             } else false
         }
         if (inMemorySnapshot != null && inMemorySnapshot.length() > 0) {
-            // The chat is already visible from memory. Refresh quietly in the background.
+            // Render the in-memory snapshot immediately, then reconcile it with the
+            // durable encrypted snapshot so older cached pages are never skipped.
+            io.execute {
+                val cached = try {
+                    normalizeMessageOrder(MessageCache.load(this, sessionUserId, threadId) ?: JSONArray())
+                } catch (error: Exception) {
+                    android.util.Log.w("OmegAMessages", "Message cache reconciliation failed", error)
+                    JSONArray()
+                }
+                handler.post {
+                    if (threadId != selectedThreadId || currentScreen != "conversation" || cached.length() == 0) return@post
+                    val merged = mergeMessages(cached, currentMessages)
+                    if (merged.toString() != currentMessages.toString()) {
+                        currentMessages = merged
+                        messageMemoryCache[threadId] = JSONArray(merged.toString())
+                        renderMessages(merged, scrollToBottom = false)
+                    }
+                }
+            }
+            // Keep the network refresh quiet; cached history stays visible while it runs.
             refreshMessages(threadId)
             maybeLoadE2EEHistory(threadId)
         } else {
@@ -3588,6 +3610,48 @@ open class MainActivity : Activity() {
             messageMemoryCache[selectedThreadId] = JSONArray(messages.toString())
         }
         val container = messageListContainer ?: return
+        val senderAvatarUrls = linkedMapOf<String, String>()
+        fun firstAvatarUrl(source: JSONObject): String =
+            listOf("senderPhoto", "authorPhoto", "profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
+                .asSequence()
+                .map { source.optString(it).trim() }
+                .firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
+                .orEmpty()
+        for (index in 0 until messages.length()) {
+            val item = messages.optJSONObject(index) ?: continue
+            val senderId = item.optString("senderID").ifBlank { item.optString("senderId") }
+            val photo = firstAvatarUrl(item)
+            if (senderId.isNotBlank() && photo.isNotBlank() && !senderAvatarUrls.containsKey(senderId)) {
+                senderAvatarUrls[senderId] = photo
+            }
+        }
+        val participants = findThread(selectedThreadId)?.optJSONArray("participants") ?: JSONArray()
+        for (index in 0 until participants.length()) {
+            val participant = participants.optJSONObject(index) ?: continue
+            val senderId = participantId(participant)
+            if (senderId.isNotBlank() && !senderAvatarUrls.containsKey(senderId)) {
+                firstAvatarUrl(participant).takeIf { it.isNotBlank() }?.let { senderAvatarUrls[senderId] = it }
+            }
+        }
+        var avatarMetadataChanged = false
+        for (index in 0 until messages.length()) {
+            val item = messages.optJSONObject(index) ?: continue
+            val senderId = item.optString("senderID").ifBlank { item.optString("senderId") }
+            val knownPhoto = senderAvatarUrls[senderId].orEmpty()
+            if (senderId.isNotBlank() && knownPhoto.isNotBlank() && firstAvatarUrl(item).isBlank()) {
+                item.put("senderPhoto", knownPhoto)
+                avatarMetadataChanged = true
+            }
+        }
+        if (avatarMetadataChanged && selectedThreadId.isNotBlank() && sessionUserId.isNotBlank()) {
+            val snapshot = JSONArray(messages.toString())
+            val accountId = sessionUserId
+            val threadId = selectedThreadId
+            io.execute {
+                try { MessageCache.save(this, accountId, threadId, snapshot) }
+                catch (error: Exception) { android.util.Log.w("OmegAMessages", "Avatar metadata cache save failed", error) }
+            }
+        }
         container.removeAllViews()
         container.addView(label("↑  Load older messages", 12, blue, true).apply {
             gravity = Gravity.CENTER
@@ -3633,7 +3697,7 @@ open class MainActivity : Activity() {
                 gravity = if (mine) Gravity.END else Gravity.START
                 setPadding(0, dp(4), 0, dp(4))
             }
-            if (!mine) row.addView(avatarView(message.optString("senderPhoto"), message.optString("senderName"), 30).apply {
+            if (!mine) row.addView(avatarView(senderAvatarUrls[sender].orEmpty().ifBlank { firstAvatarUrl(message) }, message.optString("senderName"), 30).apply {
                 isClickable = true
                 setOnClickListener { showSenderInfo(message) }
             }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { gravity = Gravity.BOTTOM; setMargins(0, 0, dp(6), 0) })
@@ -3982,6 +4046,14 @@ open class MainActivity : Activity() {
                     currentMessages = mergeMessages(JSONArray().put(quoted), currentMessages)
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
                     renderMessages(currentMessages, scrollToBottom = false)
+                    val snapshot = JSONArray(currentMessages.toString())
+                    val accountId = sessionUserId
+                    io.execute {
+                        try { MessageCache.save(this, accountId, threadId, snapshot) }
+                        catch (saveError: Exception) {
+                            android.util.Log.w("OmegAMessages", "Reply target cache save failed", saveError)
+                        }
+                    }
                 }
             } catch (error: Exception) {
                 AppDebugLog.record("WARN", "REPLY", "Quoted original message could not be fetched: ${safeMessage(error).take(140)}")
@@ -7670,7 +7742,14 @@ open class MainActivity : Activity() {
                 .put("type", "message")
                 .put("isE2EE", true)
             if (attachments.length() > 0) item.put("attachments", attachments)
-            source.optJSONObject("replyTo")?.let { item.put("replyTo", it) }
+            arrayOf(
+                "replyTo", "messageReply", "message_reply", "replyMetadata", "reply_metadata",
+                "replyToMessage", "replyToMessageId", "reply_message_id", "reply_to_message",
+                "repliedToMessage", "replied_to_message", "replyMessage", "quotedMessage", "quoted_message"
+            ).forEach { key ->
+                val value = source.opt(key)
+                if (value != null && value != JSONObject.NULL) item.put(key, value)
+            }
             converted.put(item)
         }
         return Pair(converted, page.optBoolean("hasMoreBefore", false))

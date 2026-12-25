@@ -6,6 +6,11 @@
 - **[FIX] Read receipts:** Apply Facebook read receipts to the latest eligible outgoing message and send the correct Facebook server thread key when marking encrypted conversations as read.
 - **[FIX] Group replies:** Accept outer-event and snake_case reply metadata/thread keys so valid group replies are not discarded when Facebook changes the event envelope.
 - **[FEATURE] Active status:** Enable Facebook presence events and show online/last-active status where Facebook provides it.
+- **[FIX] Conversation history and reply persistence:** reconcile in-memory and encrypted disk snapshots on every conversation reopen, persist fetched reply targets and all E2EE reply metadata variants, and keep older loaded pages available after app restart.
+- **[FIX] Unsend recovery:** resolve nested Messenger thread keys in background unsend events and prevent cache merges from replacing the retained original message with an unsend tombstone.
+- **[FIX] Stable conversation avatars:** reuse the best known sender profile photo across all of that sender's loaded bubbles and persist the resolved avatar metadata to the encrypted cache.
+- **[FIX] Inbox pagination cursor:** inspect all supported timestamp fields when deriving the next page cursor so a non-numeric first field cannot block subsequent conversation pages.
+
 # OmegA Messenger — Cumulative Beta What's New
 
 - **[IMPROVEMENT] Smaller Android APK:** Compress native Android libraries inside the APK to reduce download size without removing app features, changing the UI, or minifying runtime code.
@@ -28,6 +33,10 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Conversation history and reply persistence:** reconcile in-memory and encrypted disk snapshots on every conversation reopen, persist fetched reply targets and all E2EE reply metadata variants, and keep older loaded pages available after app restart.
+- **[FIX] Unsend recovery:** resolve nested Messenger thread keys in background unsend events and prevent cache merges from replacing the retained original message with an unsend tombstone.
+- **[FIX] Stable conversation avatars:** reuse the best known sender profile photo across all of that sender's loaded bubbles and persist the resolved avatar metadata to the encrypted cache.
+- **[FIX] Inbox pagination cursor:** inspect all supported timestamp fields when deriving the next page cursor so a non-numeric first field cannot block subsequent conversation pages.
 - **[FIX] Unified offline message cache and reconnect sync:** persist normal FCA/MQTT and decrypted E2EE messages in the same Android-Keystore AES-GCM conversation cache; background message events update that cache while the UI is closed, network restoration wakes the background event poller, cached conversations render before quiet reconciliation, and duplicate E2EE history requests are coalesced.
 - **[FIX] Unified private update downloads:** Stable and Beta now use the same in-app OkHttp downloader, resumable private temporary storage, automatic network retry, SHA-256 verification, and Android's installer handoff; no APK is written to public Downloads.
 - **[FIX] Beta update download startup:** check that Android's Download Manager system provider is installed and enabled before enqueueing; report a clear actionable error instead of silently retrying a disabled provider.

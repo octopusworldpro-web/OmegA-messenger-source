@@ -92,14 +92,37 @@ object MessageCache {
             val old = byId[id]
             if (old == null) byId[id] = JSONObject(item.toString())
             else {
-                val updated = JSONObject(old.toString())
-                val fields = item.keys()
-                while (fields.hasNext()) {
-                    val field = fields.next()
-                    val value = item.opt(field)
-                    if (value != null && value != JSONObject.NULL) updated.put(field, value)
+                val oldBody = old.optString("body").trim()
+                val incomingBody = item.optString("body").trim()
+                val oldUnsent = old.optBoolean("isUnsent", false) ||
+                    oldBody.equals("This message was unsent", true)
+                val incomingUnsent = item.optBoolean("isUnsent", false) ||
+                    incomingBody.equals("This message was unsent", true)
+                if (oldUnsent || incomingUnsent) {
+                    fun hasOriginalContent(candidate: JSONObject): Boolean {
+                        val body = candidate.optString("body").ifBlank { candidate.optString("text") }.trim()
+                        val placeholder = body.equals("This message was unsent", true) ||
+                            body.equals("This message was deleted", true) ||
+                            body.equals("Message unsent", true)
+                        val attachments = candidate.optJSONArray("attachments") ?: JSONArray()
+                        val hasReply = candidate.has("replyTo") || candidate.has("messageReply") ||
+                            candidate.has("replyMetadata") || candidate.has("replied_to_message")
+                        return (!placeholder && body.isNotBlank()) || attachments.length() > 0 || hasReply
+                    }
+                    val original = listOf(old, item).firstOrNull(::hasOriginalContent) ?: old
+                    byId[id] = JSONObject(original.toString())
+                        .put("isDeleted", true)
+                        .put("isUnsent", true)
+                } else {
+                    val updated = JSONObject(old.toString())
+                    val fields = item.keys()
+                    while (fields.hasNext()) {
+                        val field = fields.next()
+                        val value = item.opt(field)
+                        if (value != null && value != JSONObject.NULL) updated.put(field, value)
+                    }
+                    byId[id] = updated
                 }
-                byId[id] = updated
             }
         }
         for (i in 0 until existing.length()) existing.optJSONObject(i)?.let(::merge)
