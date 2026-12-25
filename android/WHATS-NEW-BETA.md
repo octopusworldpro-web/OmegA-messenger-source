@@ -38,6 +38,9 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Inbox cursor compatibility:** discard a cursor row only when Facebook actually echoes it; retain valid first rows when the server already returns an exclusive older page.
+- **[FIX] Reply target history compatibility:** resolve message connections in the current unwrapped Facebook GraphQL envelope using the requested conversation ID when Facebook omits its legacy thread wrapper.
+- **[IMPROVEMENT] Inbox responsiveness:** debounce presence-driven list rendering, merge E2EE inbox updates locally, and defer encrypted older-page sync until the secure socket is connected.
 - **[FIX] Messenger-style inbox paging:** initially load 24 conversations, then append the next 24 near the bottom with the loading spinner; preserve existing rows and continue until the server reports no more pages.
 - **[UI] WhatsApp-style offline last seen:** show the exact local time as today, yesterday, or a date with the time when a contact is offline; keep Active now for online contacts.
 - **[FIX] Conversation history and reply persistence:** reconcile in-memory and encrypted disk snapshots on every conversation reopen, persist fetched reply targets and all E2EE reply metadata variants, and keep older loaded pages available after app restart.

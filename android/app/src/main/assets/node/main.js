@@ -305,7 +305,13 @@ async function handle(method, payload) {
           if (id && id !== 'null' && !rowsById.has(id)) rowsById.set(id, thread);
         }
         const last = rows[rows.length - 1];
-        const nextBefore = Number(last && last.timestamp);
+        const nextBefore = [
+          last && last.timestamp,
+          last && last.updatedTime,
+          last && last.updated_time_precise,
+          last && last.lastMessageTimestamp,
+          last && last.lastMessageTime
+        ].map((value) => Number(value)).find((value) => Number.isSafeInteger(value) && value > 0) || null;
         if (rows.length < pageLimit || !Number.isSafeInteger(nextBefore) ||
             nextBefore <= 0 || nextBefore === before) {
           hasMore = false;

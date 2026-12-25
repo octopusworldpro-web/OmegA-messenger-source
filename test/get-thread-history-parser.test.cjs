@@ -32,6 +32,19 @@ function assertFormatted(response, label) {
 }
 
 assertFormatted(thread({ nodes: [message] }), "nodes connection");
+const unwrappedMessages = formatMessagesGraphQLResponse(
+  { o0: { data: { messages: { nodes: [message] } } } },
+  "12345"
+);
+assert.equal(unwrappedMessages.length, 1, "unwrapped o0 message connection should use the requested thread ID");
+assert.equal(unwrappedMessages[0].threadID, "12345");
+const { stripThreadListCursorEcho } = require("../dist/cjs.cjs");
+const cursor = 1798048000000;
+const cursorRow = { updated_time_precise: String(cursor) };
+const olderRow = { updated_time_precise: String(cursor - 1000) };
+assert.deepEqual(stripThreadListCursorEcho([cursorRow, olderRow], cursor), [olderRow]);
+assert.deepEqual(stripThreadListCursorEcho([olderRow], cursor), [olderRow]);
+assert.deepEqual(stripThreadListCursorEcho([olderRow], null), [olderRow]);
 assertFormatted(thread({ edges: [{ node: message }] }), "edges connection");
 assertFormatted(thread([message]), "direct messages array");
 assertFormatted(thread({ data: [message] }), "data array");

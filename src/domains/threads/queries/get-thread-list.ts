@@ -169,6 +169,16 @@ function formatThreadList(data: Loose[], logError?: (scope: string, error: Loose
   });
 }
 
+export function stripThreadListCursorEcho(nodes: Loose[], timestamp: number | null): Loose[] {
+  if (timestamp == null || nodes.length === 0) return nodes;
+  // Some Messenger responses include the cursor row, while newer responses
+  // already start with the next older row. Remove only a verified cursor echo.
+  const firstTimestamp = Number(nodes[0]?.updated_time_precise);
+  return Number.isSafeInteger(firstTimestamp) && firstTimestamp === timestamp
+    ? nodes.slice(1)
+    : nodes;
+}
+
 export function createGetThreadListQuery(deps: GetThreadListQueryDeps) {
   const { defaultFuncs, ctx, logError } = deps;
 
@@ -253,11 +263,8 @@ export function createGetThreadListQuery(deps: GetThreadListQueryDeps) {
           throw { error: "getThreadList: Invalid payload structure" };
         }
 
-        if (timestamp && nodes.length > 0) {
-          nodes.shift();
-        }
-
-        cb(null, formatThreadList(nodes, logError));
+        const pageNodes = stripThreadListCursorEcho(nodes, timestamp);
+        cb(null, formatThreadList(pageNodes, logError));
       })
       .catch((error: Loose) => {
         logError?.("getThreadList", error);

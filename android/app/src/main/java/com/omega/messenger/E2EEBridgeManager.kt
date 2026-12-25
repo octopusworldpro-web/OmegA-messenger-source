@@ -23,6 +23,7 @@ object E2EEBridgeManager {
     private val inboxSyncExecutor = Executors.newSingleThreadExecutor()
     private val pendingReadyCallbacks = mutableListOf<Pair<String, (Boolean, String) -> Unit>>()
     private val generation = AtomicLong(0)
+    @Volatile private var inboxSyncScheduledRun: Long = -1L
 
     @Volatile private var bridge: Bridge? = null
     @Volatile private var accountId: String = ""
@@ -143,7 +144,6 @@ object E2EEBridgeManager {
                         .putExtra(EXTRA_EVENT_JSON, cacheEvent.toString())
                 )
                 startEventLoop(appContext, created, userId, run)
-                syncInboxInBackground(appContext, created, userId, run)
 
                 try {
                     // messagix/whatsmeow already has native auto-reconnect enabled.
@@ -162,6 +162,7 @@ object E2EEBridgeManager {
                 }
 
                 if (created.isE2EEConnected()) {
+                    scheduleInboxSync(appContext, created, userId, run)
                     persistState(appContext, userId, created)
                     status = "Connected"
                     completePendingStartCallbacks(userId, true, "End-to-end encryption connected.")
@@ -397,6 +398,7 @@ object E2EEBridgeManager {
                     }
                     if (current.isE2EEConnected() &&
                         (type == "e2eeConnected" || type == "reconnected" || type == "ready")) {
+                        scheduleInboxSync(context, current, userId, run)
                         status = "Connected"
                         try { persistState(context, userId, current) } catch (_: Exception) { }
                         completePendingStartCallbacks(userId, true, "End-to-end encryption connected.")
@@ -422,6 +424,18 @@ object E2EEBridgeManager {
         callbacks.forEach { callback ->
             try { callback(ok, message) } catch (_: Exception) { }
         }
+    }
+
+    private fun scheduleInboxSync(context: Context, current: Bridge, userId: String, run: Long) {
+        if (!current.isE2EEConnected()) return
+        val shouldStart = synchronized(lock) {
+            if (inboxSyncScheduledRun == run) false
+            else {
+                inboxSyncScheduledRun = run
+                true
+            }
+        }
+        if (shouldStart) syncInboxInBackground(context, current, userId, run)
     }
 
     private fun syncInboxInBackground(context: Context, current: Bridge, userId: String, run: Long) {

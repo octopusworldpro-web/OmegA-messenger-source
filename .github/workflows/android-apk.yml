@@ -287,6 +287,9 @@ jobs:
             [FIX] E2EE session authentication: merge same-account Facebook browser cookies with the FCA session and validate c_user, xs and datr before starting the secure bridge.
             [FIX] Reply-to rendering: retain unresolved reply target IDs, show quote context while loading, fetch the original message when available, and refresh on FCA message_reply events.
             [FIX] Messenger-style inbox paging: initially load 24 conversations, append the next 24 near the bottom with a loading spinner, and continue by timestamp cursor without dropping existing rows.
+            [FIX] Inbox cursor compatibility: discard a cursor row only when Facebook actually echoes it; preserve older rows when the server already returns an exclusive page.
+            [FIX] Reply target compatibility: parse unwrapped Facebook message connections using the requested conversation ID when the legacy thread wrapper is absent.
+            [IMPROVEMENT] Inbox responsiveness: debounce presence-driven list rendering, merge E2EE updates locally, and wait for the secure socket before starting older encrypted inbox sync.
             [UI] Offline last seen: show the contact’s local last-active time as today, yesterday, or a date with the time; keep Active now while online.
             [IMPROVEMENT] Inbox refresh efficiency: refresh the conversation list only for incoming message events in other threads, not every receipt or non-message event.
             [FIX] Messenger E2EE: automatically connect the secure transport after login, recognize Facebook's native encrypted direct/group thread types, and route encrypted history through Secure Storage. A PIN is reported as verified only after the recovery protocol validates it; already-restored devices do not accept an unchecked PIN. Encrypted media and creation of new encrypted groups remain unavailable.

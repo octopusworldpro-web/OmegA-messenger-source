@@ -128,6 +128,9 @@ open class MainActivity : Activity() {
     private var threadListScroll: ScrollView? = null
     private var threadRefreshIndicator: View? = null
     private var threadRefreshQueued = false
+    private val presenceRenderTask = Runnable {
+        if (currentScreen == "chats") renderThreadRows()
+    }
     private var messageListContainer: LinearLayout? = null
     private var messageScroll: ScrollView? = null
     private var searchQuery = ""
@@ -234,7 +237,10 @@ open class MainActivity : Activity() {
                                             "MQTT presence received: user=$userId status=$statusCode"
                                         )
                                         if (currentScreen == "conversation") updateConversationPresence()
-                                        if (currentScreen == "chats") renderThreadRows()
+                                        if (currentScreen == "chats") {
+                                            handler.removeCallbacks(presenceRenderTask)
+                                            handler.postDelayed(presenceRenderTask, 250L)
+                                        }
                                     }
                                     continue
                                 }
@@ -1968,8 +1974,10 @@ open class MainActivity : Activity() {
                     "INFO", "INBOX",
                     "Native Messenger local-sync E2EE threads=$nativeEncryptedCount; newly merged=$encryptedAdded"
                 )
-                val fetchedGroups = countGroupThreads(items)
-                val fetchedDirect = items.length() - fetchedGroups
+                val fetchedGroups = countGroupThreads(fetched)
+                val fetchedDirect = fetched.length() - fetchedGroups
+                val mergedGroups = countGroupThreads(items)
+                val mergedDirect = items.length() - mergedGroups
                 if (requestedFolder == "INBOX" && countDirectThreads(items) == 0) {
                     val cachedDirect = cachedSnapshot?.let { countDirectThreads(it) } ?: 0
                     if (cachedSnapshot != null && cachedDirect > 0) {
@@ -1987,7 +1995,8 @@ open class MainActivity : Activity() {
                 } else {
                     AppDebugLog.record(
                         "INFO", "INBOX",
-                        "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect)"
+                        "Facebook returned ${fetched.length()} threads (groups=$fetchedGroups, direct=$fetchedDirect); " +
+                            "merged inbox=${items.length()} (groups=$mergedGroups, direct=$mergedDirect)"
                     )
                 }
                 if (items.length() > 0 || requestedFolder != "INBOX") {
@@ -2038,6 +2047,28 @@ open class MainActivity : Activity() {
             threadType == 2 ||
             E2EEBridgeManager.isGroupThreadType(threadType) ||
             participants.length() > 2
+    }
+
+    private fun refreshE2EEInboxSnapshot() {
+        val userId = sessionUserId
+        if (userId.isBlank() || currentScreen != "chats" || currentFolder != "INBOX") return
+        io.execute {
+            val encrypted = E2EEBridgeManager.getE2EEThreads(userId)
+            handler.post {
+                if (sessionUserId != userId || currentScreen != "chats" || currentFolder != "INBOX") return@post
+                val merged = mergeE2EEThreads(threadItems, encrypted)
+                if (merged.toString() == threadItems.toString()) return@post
+                threadItems = merged
+                renderThreadRows()
+                val snapshot = JSONArray(merged.toString())
+                io.execute {
+                    try { ThreadCache.save(this, userId, "INBOX", snapshot) }
+                    catch (error: Exception) {
+                        AppDebugLog.record("WARN", "INBOX", "Encrypted inbox snapshot save failed: " + safeMessage(error).take(120))
+                    }
+                }
+            }
+        }
     }
 
     private fun countGroupThreads(items: JSONArray): Int {
@@ -7321,7 +7352,7 @@ open class MainActivity : Activity() {
             if (!ok) return@start
             handler.post {
                 if (sessionUserId == userId) {
-                    if (currentScreen == "chats") refreshThreads()
+                    if (currentScreen == "chats") refreshE2EEInboxSnapshot()
                     if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                         maybeLoadE2EEHistory(selectedThreadId)
                     }
@@ -7429,7 +7460,7 @@ open class MainActivity : Activity() {
                             }
                             AppDebugLog.record("INFO", "E2EE",
                                 "Decrypted message merged into the encrypted persistent conversation cache")
-                            if (currentScreen != "conversation") refreshThreads()
+                            if (currentScreen != "conversation") refreshE2EEInboxSnapshot()
                         }
                     }
                 }
@@ -7449,7 +7480,7 @@ open class MainActivity : Activity() {
                     AppDebugLog.record("INFO", "E2EE", "Encrypted transport ready")
                     handler.post {
                         if (sessionUserId.isNotBlank()) {
-                            if (currentScreen == "chats" && currentFolder == "INBOX") refreshThreads()
+                            if (currentScreen == "chats" && currentFolder == "INBOX") refreshE2EEInboxSnapshot()
                             if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
                                 maybeLoadE2EEHistory(selectedThreadId)
                             }
@@ -7471,7 +7502,7 @@ open class MainActivity : Activity() {
                     }
                     handler.post {
                         if (sessionUserId.isNotBlank() && currentScreen == "chats" && currentFolder == "INBOX") {
-                            refreshThreads()
+                            refreshE2EEInboxSnapshot()
                         }
                     }
                 }

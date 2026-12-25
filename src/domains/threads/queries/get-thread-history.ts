@@ -306,14 +306,41 @@ function formatEventData(event: Loose) {
   }
 }
 
-export function formatMessagesGraphQLResponse(data: Loose) {
+export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: string) {
   // Facebook's batch response can add multiple data/o0 wrappers. Walk the
   // response envelope instead of assuming a fixed nesting depth.
+  const connectionKeys = [
+    "messages", "messageConnection", "message_connection",
+    "messagesConnection", "messages_connection"
+  ];
+  const isMessageNode = (entry: Loose): boolean =>
+    Boolean(entry && typeof entry === "object" && (
+      (typeof entry.__typename === "string" && /Message/.test(entry.__typename)) ||
+      entry.message_id != null || entry.messageID != null ||
+      entry.message?.text != null || entry.message_sender?.id != null
+    ));
+  const normalizeMessageEntries = (entries: Loose): Loose[] | null => {
+    const arrays: Loose[] = [];
+    if (Array.isArray(entries)) arrays.push(entries);
+    else if (entries && typeof entries === "object") {
+      for (const candidate of [
+        entries.nodes, entries.edges, entries.data, entries.messages,
+        entries.edges?.nodes, entries.nodes?.edges,
+        entries.connection?.nodes, entries.connection?.edges
+      ]) if (Array.isArray(candidate)) arrays.push(candidate);
+    }
+    for (const array of arrays) {
+      const normalized = array.map((entry: Loose) => entry?.node || entry).filter(Boolean);
+      if (normalized.length === 0 || normalized.some(isMessageNode)) return normalized;
+    }
+    return null;
+  };
   const queue: Array<{ value: Loose; path: string; depth: number }> = [
     { value: data, path: "$", depth: 0 }
   ];
   const visited = new Set<Loose>();
   const candidates: Array<{ value: Loose; path: string }> = [];
+  const looseConnections: Array<{ value: Loose; rows: Loose[]; path: string }> = [];
   const diagnosticRoots: string[] = [];
   let visitedCount = 0;
 
@@ -321,7 +348,6 @@ export function formatMessagesGraphQLResponse(data: Loose) {
     const current = queue.shift()!;
     const value = current.value;
     if (current.depth > 24 || value == null) continue;
-    // Facebook may serialize a per-query batch payload as JSON text.
     if (typeof value === "string") {
       const trimmed = value.trim();
       if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
@@ -332,40 +358,36 @@ export function formatMessagesGraphQLResponse(data: Loose) {
     if (typeof value !== "object" || visited.has(value)) continue;
     visited.add(value);
     visitedCount++;
-
-    if (current.depth === 0) {
-      diagnosticRoots.push(...Object.keys(value).slice(0, 20));
-    }
+    if (current.depth === 0) diagnosticRoots.push(...Object.keys(value).slice(0, 20));
 
     const candidateKey = [
-      "message_thread",
-      "message_thread_v2",
-      "messageThread",
-      "messageThreadV2"
+      "message_thread", "message_thread_v2", "messageThread", "messageThreadV2"
     ].find((key) =>
-      (value as Loose)[key] && typeof (value as Loose)[key] === "object" && !Array.isArray((value as Loose)[key])
+      (value as Loose)[key] && typeof (value as Loose)[key] === "object" &&
+      !Array.isArray((value as Loose)[key])
     );
     const candidate = candidateKey ? (value as Loose)[candidateKey] : undefined;
     if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
       candidates.push({ value: candidate, path: current.path + "." + candidateKey });
-      // A complete candidate is preferred, but continue searching in case a
-      // shallow wrapper contains only a partial/null GraphQL field.
-      if ((candidate as Loose).thread_key && (candidate as Loose).messages != null) {
-        break;
-      }
+      if ((candidate as Loose).thread_key && (candidate as Loose).messages != null) break;
     }
 
-    // Facebook has changed the wrapper field name across GraphQL responses.
-    // Also recognize the thread object by its stable thread-key + messages
-    // shape, even when it is no longer named message_thread.
     const hasThreadKey = Boolean((value as Loose).thread_key || (value as Loose).threadKey);
-    const hasMessages = (value as Loose).messages != null ||
-      (value as Loose).messageConnection != null ||
-      (value as Loose).message_connection != null ||
-      (value as Loose).messagesConnection != null ||
-      (value as Loose).messages_connection != null;
+    const hasMessages = connectionKeys.some((key) => (value as Loose)[key] != null);
     if (hasThreadKey && hasMessages && !candidates.some(({ value: found }) => found === value)) {
       candidates.push({ value, path: current.path });
+    }
+
+    // Some current Messenger responses expose the message connection directly
+    // under o0.data without a message_thread wrapper. Accept only recognizable
+    // message rows; the request's thread ID supplies the missing identity.
+    for (const key of connectionKeys) {
+      const connection = (value as Loose)[key];
+      if (connection == null) continue;
+      const rows = normalizeMessageEntries(connection);
+      if (rows && (rows.length === 0 || rows.some(isMessageNode))) {
+        looseConnections.push({ value: connection, rows, path: current.path + "." + key });
+      }
     }
 
     const entries = Array.isArray(value)
@@ -378,27 +400,23 @@ export function formatMessagesGraphQLResponse(data: Loose) {
     }
   }
 
-  const messageThread = candidates.find(({ value }) =>
+  const completeThread = candidates.find(({ value }) =>
     ((value as Loose).thread_key || (value as Loose).threadKey) &&
-    ((value as Loose).messages != null || (value as Loose).messageConnection != null || (value as Loose).message_connection != null)
-  )?.value || candidates[0]?.value;
+    connectionKeys.some((key) => (value as Loose)[key] != null)
+  )?.value;
+  const looseConnection = looseConnections.find(({ rows }) => rows.length > 0) ||
+    (fallbackThreadID ? looseConnections[0] : undefined);
+  const messageThread = completeThread ||
+    (looseConnection && fallbackThreadID
+      ? { thread_key: { thread_fbid: fallbackThreadID }, messages: looseConnection.value }
+      : candidates[0]?.value);
   const messageConnection = messageThread?.messages ??
     messageThread?.messageConnection ??
     messageThread?.message_connection ??
     messageThread?.messagesConnection ??
-    messageThread?.messages_connection;
-  const normalizeMessageEntries = (entries: Loose) =>
-    Array.isArray(entries) ? entries.map((entry: Loose) => entry?.node || entry).filter(Boolean) : null;
-  const messageNodes =
-    normalizeMessageEntries(messageConnection) ||
-    normalizeMessageEntries(messageConnection?.nodes) ||
-    normalizeMessageEntries(messageConnection?.edges) ||
-    normalizeMessageEntries(messageConnection?.data) ||
-    normalizeMessageEntries(messageConnection?.messages) ||
-    normalizeMessageEntries(messageConnection?.edges?.nodes) ||
-    normalizeMessageEntries(messageConnection?.nodes?.edges) ||
-    normalizeMessageEntries(messageConnection?.connection?.nodes) ||
-    normalizeMessageEntries(messageConnection?.connection?.edges);
+    messageThread?.messages_connection ??
+    looseConnection?.value;
+  const messageNodes = normalizeMessageEntries(messageConnection);
   if (!messageThread || !Array.isArray(messageNodes)) {
     const rootKeys = [...new Set(diagnosticRoots)].slice(0, 20).join(",");
     const threadKeys = messageThread ? Object.keys(messageThread).slice(0, 16).join(",") : "missing";
@@ -730,7 +748,7 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
         if (!tail || Number(tail.error_results) > 0 || tail.error_results == null) {
           throw new Error("getThreadHistory: GraphQL batch reported an error");
         }
-        return formatMessagesGraphQLResponse(resData[0]);
+        return formatMessagesGraphQLResponse(resData[0], String(threadID));
       });
 
     requestHistory("1498317363570230", false)
