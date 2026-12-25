@@ -2,6 +2,14 @@
 
 Mandatory runbook for `octopusworldpro-web/OmegA-messenger-source`. Work only on `main`. Read this file and inspect the live workflow before every release-related edit, dispatch, tag, or publication.
 
+## What the in-app Check Update can see
+
+- The in-app updater does **not** read GitHub Actions artifacts. An APK shown under Actions is a temporary build artifact for testing/download; it does not make an update available to app users.
+- Check Update is driven by the public channel manifest in `nirzon-islam/OmegA-Messenger-Releases`: Beta clients use `latest-beta.json`; Stable clients use `latest-stable.json`.
+- A channel update is available only after its APK has been published as the correctly named asset in a public GitHub Release **and** that channel's manifest has been updated with the matching version, download URL, versionCode, and publication timestamp.
+- Therefore, never tell users that a build-only run has delivered an in-app update. Report it as an Actions artifact only. After publication, verify both the release asset and matching manifest before saying Check Update can see it.
+- Required order for the current release line: publish and verify Stable `v0.1.9` first; only then may a separately authorized Beta dispatch use `publish=true` and publish `latest-beta.json`. A Stable release does not itself publish a Beta update.
+
 ## Publication gate
 
 - A normal push to `main` builds Beta and uploads a 14-day GitHub Actions artifact. It does **not** publish a public APK, create a Beta release tag, or update `latest-beta.json`.
