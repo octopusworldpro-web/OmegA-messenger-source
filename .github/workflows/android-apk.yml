@@ -1,7 +1,7 @@
 name: OmegA Messenger Android APK
 
 on:
-  # Pushes build a Beta artifact only. Public publication requires an explicit Beta input or Stable marker.
+  # Pushes build a Beta artifact unless the HEAD commit has an explicit [beta-release] or [stable-release] marker; manual Beta publication requires publish=true.
   workflow_dispatch:
     inputs:
       publish:
@@ -310,6 +310,12 @@ jobs:
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
+            [FIX] Inbox refresh continuity: preserve older loaded pages and cursor state across first-page refreshes; merge participant identity metadata without replacing known names/photos and deduplicate hybrid E2EE/server thread IDs.
+            [FIX] Friend-list E2EE lookup: resolve a profile ID through Messenger's native encrypted direct-thread cache and server/JID mapping; adopt native classification if local-sync discovers it after the chat opens. Never force E2EE when Messenger has not classified the chat as encrypted.
+            [FIX] Conversation history boundary: show Load older only when cached messages remain outside the render window or the history source confirms an older page; empty/new conversations no longer show a false history indicator.
+            [FIX] E2EE empty history: show a proper empty-chat state and a retry action when archive messages cannot be decrypted.
+            [FIX] Timestamp consistency: use precise millisecond fields and normalize seconds, milliseconds and ISO timestamps for message ordering, date dividers, bubble times, paging and read watermarks; never invent the current time for missing server timestamps.
+            [FIX] History request recovery: retry one bounded transient/transport failure, remove the older-page spinner host correctly and release callbacks after failed requests.
             [IMPROVEMENT] Conversation cache hot path: reuse the existing in-memory snapshot when reopening a chat and skip redundant deep copies of the same array, avoiding full-history JSON serialization on the navigation path.
             [IMPROVEMENT] Adaptive inbox paging: calculate page size from app-window height plus a prefetch buffer; load the next page near the bottom.
             [IMPROVEMENT] Cache-first inbox paging: paint only the first adaptive page from the encrypted cache and reveal older pages on scroll.

@@ -139,6 +139,7 @@ open class MainActivity : Activity() {
     }
     private var messageListContainer: LinearLayout? = null
     private var messageScroll: ScrollView? = null
+    private var oldestMessagesButton: Button? = null
     private var searchQuery = ""
     private var remoteSearchResults: JSONArray? = null
     private var searchRequestId = 0
@@ -2119,29 +2120,44 @@ open class MainActivity : Activity() {
                             "merged inbox=${items.length()} (groups=$mergedGroups, direct=$mergedDirect)"
                     )
                 }
-                if (items.length() > 0 || requestedFolder != "INBOX") {
-                    ThreadCache.save(this, requestedUser, requestedFolder, items)
-                }
                 handler.post {
                     if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
-                        threadItems = items
+                        // Keep older pages already appended by scrolling when refreshing page one.
+                        val previouslyLoaded = JSONArray(threadItems.toString())
+                        val previousCursor = threadNextCursor
+                        val previousHasMore = threadHasMore
+                        val preserveOlderCursor = previousHasMore && previousCursor != null &&
+                            previouslyLoaded.length() > fetched.length()
+                        val refreshedItems = mergeThreadPages(items, previouslyLoaded)
+                        threadItems = refreshedItems
                         val serverCursor = result.optLong("nextCursor").takeIf { it > 0L }
                         val fallbackCursor = threadCursorFromRows(fetched)
                         val serverHasMore = result.optBoolean("hasMore", false) || fetched.length() >= pageLimit
-                        // The bridge can finish a capped batch with hasMore=true even when
-                        // nextCursor is absent/null in a partial response. Derive the cursor
-                        // from the final returned row before deciding pagination is finished.
-                        threadNextCursor = serverCursor ?: if (serverHasMore) fallbackCursor else null
-                        threadHasMore = serverHasMore && threadNextCursor != null
+                        if (preserveOlderCursor) {
+                            threadNextCursor = previousCursor
+                            threadHasMore = true
+                        } else {
+                            threadNextCursor = serverCursor ?: if (serverHasMore) fallbackCursor else null
+                            threadHasMore = serverHasMore && threadNextCursor != null
+                        }
                         AppDebugLog.record(
                             "INFO", "INBOX",
-                            "Pagination ready: rows=${fetched.length()}, pages=${result.optInt("pages", 0)}, " +
-                                "hasMore=$threadHasMore, cursor=${threadNextCursor != null}"
+                            "Pagination ready: rows=${fetched.length()}, retained=${threadItems.length()}, " +
+                                "pages=${result.optInt("pages", 0)}, hasMore=$threadHasMore, cursor=${threadNextCursor != null}"
                         )
                         threadLoadError = null
                         renderThreadRows()
+                        val cacheSnapshot = JSONArray(refreshedItems.toString())
+                        threadIo.execute {
+                            try { ThreadCache.save(this, requestedUser, requestedFolder, cacheSnapshot) }
+                            catch (error: Exception) {
+                                AppDebugLog.record("WARN", "INBOX", "Merged inbox cache save failed: " + safeMessage(error).take(120))
+                            }
+                        }
+                        if (requestedFolder == "INBOX") enrichInboxThreadProfiles(requestedUser, requestedFolder, refreshedItems)
+                    } else if (requestedFolder == "INBOX") {
+                        enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
                     }
-                    if (requestedFolder == "INBOX") enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
                     finishThreadRefresh(onComplete)
                 }
             } catch (error: Exception) {
@@ -2338,9 +2354,7 @@ open class MainActivity : Activity() {
                 .put("folder", "INBOX")
             byId[id] = row
         }
-        val ordered = byId.values.sortedByDescending {
-            maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L))
-        }
+        val ordered = byId.values.sortedByDescending { threadTimestampMillis(it) }
         val merged = JSONArray()
         ordered.forEach { merged.put(it) }
         return merged
@@ -2511,11 +2525,19 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (!changed || sessionUserId != userId) return@execute
-                ThreadCache.save(this, userId, folder, source)
                 AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${lookupIds.size})")
                 handler.post {
                     if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
-                        threadItems = source; renderThreadRows()
+                        val merged = mergeThreadPages(source, threadItems)
+                        threadItems = merged
+                        renderThreadRows()
+                        val snapshot = JSONArray(merged.toString())
+                        threadIo.execute {
+                            try { ThreadCache.save(this, userId, folder, snapshot) }
+                            catch (error: Exception) {
+                                AppDebugLog.record("WARN", "INBOX", "Enriched inbox cache save failed: " + safeMessage(error).take(120))
+                            }
+                        }
                     }
                 }
             } catch (error: Exception) {
@@ -2543,17 +2565,84 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun mergeThreadPages(existing: JSONArray, incoming: JSONArray): JSONArray {
+    private fun mergeThreadPages(primary: JSONArray, secondary: JSONArray): JSONArray {
         val byId = linkedMapOf<String, JSONObject>()
-        for (source in listOf(existing, incoming)) {
+        fun threadId(row: JSONObject): String =
+            row.optString("threadID").ifBlank { row.optString("threadId") }.ifBlank { row.optString("id") }
+        fun identity(row: JSONObject): String {
+            val serverKey = row.optString("serverThreadKey").ifBlank { row.optString("server_thread_key") }
+            return serverKey.takeUnless { it.isBlank() || it == "null" || it == "0" } ?: threadId(row)
+        }
+        for (source in listOf(primary, secondary)) {
             for (index in 0 until source.length()) {
                 val item = source.optJSONObject(index) ?: continue
-                val id = item.optString("threadID").ifBlank { item.optString("threadId") }.ifBlank { item.optString("id") }
-                if (id.isNotBlank() && id != "null") byId[id] = JSONObject(item.toString())
+                val id = threadId(item)
+                val key = identity(item)
+                if (id.isBlank() || id == "null" || key.isBlank() || key == "null") continue
+                val current = byId[key]
+                if (current == null) byId[key] = JSONObject(item.toString())
+                else byId[key] = mergeThreadRowMetadata(current, item)
             }
         }
         return JSONArray().apply { byId.values.forEach { put(it) } }
     }
+
+    private fun mergeThreadRowMetadata(primary: JSONObject, fallback: JSONObject): JSONObject {
+        val merged = JSONObject(primary.toString())
+        val primaryTimestamp = threadTimestampMillis(primary)
+        val fallbackTimestamp = threadTimestampMillis(fallback)
+        if (fallbackTimestamp > primaryTimestamp) {
+            val snippet = fallback.optString("snippet").trim()
+            if (snippet.isNotBlank() && snippet != "null" &&
+                !snippet.equals("End-to-end encrypted conversation", true) &&
+                !snippet.equals("Encrypted", true)) merged.put("snippet", snippet)
+            fallback.optJSONObject("lastMessage")?.let { merged.put("lastMessage", JSONObject(it.toString())) }
+            merged.put("timestamp", fallbackTimestamp)
+            merged.put("lastMessageTimestamp", fallbackTimestamp)
+        }
+        val keys = fallback.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == "participants" || key == "participantIDs" || key == "lastMessage") continue
+            val incoming = fallback.opt(key) ?: continue
+            if (incoming == JSONObject.NULL) continue
+            val incomingText = incoming.toString().trim()
+            if (incomingText.isBlank() || incomingText == "null") continue
+            val current = merged.opt(key)
+            val currentText = current?.toString()?.trim().orEmpty()
+            val placeholderName = key == "name" &&
+                (currentText.isBlank() || isEncryptedPlaceholderName(currentText) || currentText.equals("Facebook user", true))
+            val placeholderSnippet = key == "snippet" &&
+                (currentText.isBlank() || currentText.equals("End-to-end encrypted conversation", true))
+            val photoField = key in setOf("imageSrc", "profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "photoUrl")
+            val shouldFill = current == null || current == JSONObject.NULL || currentText.isBlank() ||
+                (placeholderName && !isEncryptedPlaceholderName(incomingText) && !incomingText.equals("Facebook user", true)) ||
+                (placeholderSnippet && !incomingText.equals("End-to-end encrypted conversation", true)) ||
+                (photoField && !currentText.startsWith("http", true) && incomingText.startsWith("http", true)) ||
+                (key == "threadType" && merged.optInt("threadType", 0) == 0 && incomingText.toIntOrNull() != null)
+            if (shouldFill) merged.put(key, incoming)
+        }
+        val p1 = primary.optJSONArray("participants") ?: JSONArray()
+        val p2 = fallback.optJSONArray("participants") ?: JSONArray()
+        if (p2.length() > 0) merged.put("participants", mergeParticipantRecords(p1, p2))
+        if (merged.optBoolean("isE2EE", false) || fallback.optBoolean("isE2EE", false)) {
+            merged.put("isE2EE", true)
+            val nativeType = fallback.optInt("threadType", fallback.optInt("type", 0))
+            if (E2EEBridgeManager.isE2EEThreadType(nativeType)) merged.put("threadType", nativeType)
+        }
+        if (merged.optBoolean("isEncrypted", false) || fallback.optBoolean("isEncrypted", false)) merged.put("isEncrypted", true)
+        if (merged.optBoolean("isGroup", false) || fallback.optBoolean("isGroup", false)) merged.put("isGroup", true)
+        if (merged.optString("serverThreadKey").let { it.isBlank() || it == "null" || it == "0" }) {
+            fallback.optString("serverThreadKey").takeIf { it.isNotBlank() && it != "null" }?.let { merged.put("serverThreadKey", it) }
+        }
+        return merged
+    }
+
+    private fun threadTimestampMillis(thread: JSONObject): Long =
+        listOf("lastMessageTimestamp", "lastMessageTime", "updatedTime", "timestamp",
+            "snippetTimestamp", "lastActivityTimestampMs")
+            .mapNotNull { parseTimestampMillis(thread.optString(it)) }
+            .maxOrNull() ?: 0L
 
     private fun threadCursorFromRows(rows: JSONArray): Long? {
         val timestampFields = listOf(
@@ -2827,7 +2916,29 @@ open class MainActivity : Activity() {
             .edit().putInt("scroll_$selectedThreadId", position).apply()
     }
 
-    private fun openConversation(threadId: String, title: String, newConversation: Boolean = false) {
+    private fun openConversation(requestedThreadId: String, title: String, newConversation: Boolean = false) {
+        var threadId = requestedThreadId
+        var displayTitle = title
+        val nativeEncryptedThread = resolveCachedE2EEThreadForPeer(requestedThreadId)
+        if (nativeEncryptedThread != null) {
+            val canonicalId = nativeEncryptedThread.optString("threadID").ifBlank { nativeEncryptedThread.optString("id") }
+            if (canonicalId.isNotBlank() && canonicalId != "null") threadId = canonicalId
+            threadItems = mergeE2EEThreads(threadItems, JSONArray().put(nativeEncryptedThread).toString())
+            val nativeRow = findThread(threadId) ?: nativeEncryptedThread
+            val resolvedName = threadDisplayTitle(nativeRow, nativeRow.optJSONArray("participants") ?: JSONArray())
+            if (resolvedName.isNotBlank() && resolvedName != "Messenger conversation") displayTitle = resolvedName
+            val snapshot = JSONArray(threadItems.toString())
+            val accountId = sessionUserId
+            threadIo.execute {
+                try { ThreadCache.save(this, accountId, "INBOX", snapshot) }
+                catch (error: Exception) {
+                    AppDebugLog.record("WARN", "E2EE", "Resolved friend conversation cache save failed: " + safeMessage(error).take(120))
+                }
+            }
+            AppDebugLog.record("INFO", "E2EE", "Friend-list conversation resolved to Messenger's native encrypted thread")
+        } else if (newConversation && E2EEBridgeManager.isConnected(sessionUserId)) {
+            AppDebugLog.record("INFO", "E2EE", "New friend conversation has no native encrypted thread metadata yet; preserving Messenger's thread classification")
+        }
         if (currentScreen == "chats" && cachedChatsScreenChildren == null) {
             cachedChatsScreenChildren = (0 until root.childCount).map { root.getChildAt(it) }
         }
@@ -2843,14 +2954,15 @@ open class MainActivity : Activity() {
         conversationPresenceDot = null
         if (isChatHeadWindow) {
             intent.putExtra(ChatHeadActivity.EXTRA_THREAD_ID, threadId)
-            intent.putExtra(ChatHeadActivity.EXTRA_THREAD_NAME, title)
+            intent.putExtra(ChatHeadActivity.EXTRA_THREAD_NAME, displayTitle)
         }
         lastConversationRefreshAt = System.currentTimeMillis()
-        selectedThreadName = title
+        selectedThreadName = displayTitle
         // Reuse the in-memory snapshot immediately; disk and network refreshes stay in the background.
         currentMessages = inMemorySnapshot ?: JSONArray()
         loadingOlderMessages = false
-        hasMoreMessages = true
+        hasMoreMessages = false
+        oldestMessagesButton = null
         messageRefreshRequestId++
         selectionMode = false
         selectedMessageIds.clear()
@@ -2878,7 +2990,7 @@ open class MainActivity : Activity() {
         val photo = thread?.optString("imageSrc").orEmpty().ifBlank { participantAvatar(participants) }
             .ifBlank { if (isChatHeadWindow) intent.getStringExtra(ChatHeadActivity.EXTRA_AVATAR_URL).orEmpty() else "" }
         val avatarSlot = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
-        avatarSlot.addView(avatarView(photo, title, 42), FrameLayout.LayoutParams(-1, -1))
+        avatarSlot.addView(avatarView(photo, displayTitle, 42), FrameLayout.LayoutParams(-1, -1))
         val presenceDot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -2893,7 +3005,7 @@ open class MainActivity : Activity() {
             setMargins(dp(8), 0, dp(10), 0)
         })
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleColumn.addView(label(title, 17, ink, true).apply { maxLines = 1 })
+        titleColumn.addView(label(displayTitle, 17, ink, true).apply { maxLines = 1 })
         val statusLabel = label(conversationPresenceText(threadId, thread), 11, muted, false)
         conversationStatusLabel = statusLabel
         titleColumn.addView(statusLabel)
@@ -3003,12 +3115,6 @@ open class MainActivity : Activity() {
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
         scroll.addView(messageListContainer)
-        val loadOlder = label("↑  Load older messages", 12, blue, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener { loadOlderMessages(threadId) }
-        }
-        messageListContainer?.addView(loadOlder)
         // Bind the new ScrollView before rendering so the previous conversation's view
         // can never receive a restore or scroll command.
         messageScroll = scroll
@@ -3027,8 +3133,11 @@ open class MainActivity : Activity() {
         conversationFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         val oldestButton = actionButton("↑").apply {
             contentDescription = "Go to oldest loaded messages"
+            visibility = if (currentMessages.length() > 0 &&
+                ((messageRenderStartIndices[threadId] ?: 0) > 0 || hasMoreMessages)) View.VISIBLE else View.GONE
             setOnClickListener { jumpToOldestLoadedMessages(scroll) }
         }
+        oldestMessagesButton = oldestButton
         val latestButton = actionButton("↓").apply {
             contentDescription = "Go to latest message"
             visibility = View.GONE
@@ -3259,9 +3368,15 @@ open class MainActivity : Activity() {
                         break
                     } catch (error: Exception) {
                         historyError = error
-                        val retryableShapeError = error.message.orEmpty().contains("invalid message_thread response", ignoreCase = true) ||
-                            error.message.orEmpty().contains("unsupported Facebook response envelope", ignoreCase = true)
-                        if (attempt == 0 && retryableShapeError) {
+                        val errorText = error.message.orEmpty()
+                        val retryableShapeError = errorText.contains("invalid message_thread response", ignoreCase = true) ||
+                            errorText.contains("unsupported Facebook response envelope", ignoreCase = true)
+                        val retryableTransportError = listOf(
+                            "timeout", "timed out", "socket", "connection reset", "econnreset",
+                            "etimedout", "eai_again", "temporarily unavailable", "http 5", "429",
+                            "GraphQL and Mercury history queries failed"
+                        ).any { errorText.contains(it, ignoreCase = true) }
+                        if (attempt == 0 && (retryableShapeError || retryableTransportError)) {
                             try { Thread.sleep(900L) } catch (_: InterruptedException) {
                                 Thread.currentThread().interrupt()
                                 throw IOException("Message history retry was interrupted")
@@ -3292,14 +3407,23 @@ open class MainActivity : Activity() {
                     if (stillCurrent && !(messages.length() == 0 && currentMessages.length() > 0)) {
                         val mergedMessages = mergeMessages(currentMessages, messages)
                         val messagesChanged = mergedMessages.toString() != currentMessages.toString()
+                        val previousHasMoreMessages = hasMoreMessages
                         currentMessages = mergedMessages
-                        hasMoreMessages = messages.length() >= 30 || currentMessages.length() > messages.length()
+                        if (messages.length() > 0) {
+                            hasMoreMessages = result.optBoolean("hasMore", false) || messages.length() >= 30
+                        } else if (currentMessages.length() == 0) {
+                            hasMoreMessages = false
+                            oldestMessagesButton?.visibility = View.GONE
+                        }
                         if (messages.length() > 0) {
                             try { MessageCache.save(this, sessionUserId, threadId, currentMessages) }
                             catch (error: Exception) { android.util.Log.w("OmegAMessages", "Message cache save failed", error) }
                         }
                         if (!messagesChanged && currentMessages.length() > 0) {
                             messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
+                            if (previousHasMoreMessages != hasMoreMessages) {
+                                renderMessages(currentMessages, scrollToBottom = wasAtBottom)
+                            }
                         } else if (currentMessages.length() == 0) {
                             messageListContainer?.removeAllViews()
                             messageListContainer?.addView(label("No messages yet", 13, muted, false).apply {
@@ -3390,8 +3514,13 @@ open class MainActivity : Activity() {
             return
         }
         val oldest = currentMessages.optJSONObject(0) ?: run { onComplete?.invoke(); return }
-        val before = oldest.optLong("timestamp", 0L)
-        if (before <= 0L) { hasMoreMessages = false; onComplete?.invoke(); return }
+        val before = messageTimestampMillis(oldest) ?: 0L
+        if (before <= 0L) {
+            hasMoreMessages = false
+            renderMessages(currentMessages, scrollToBottom = false)
+            onComplete?.invoke()
+            return
+        }
         loadingOlderMessages = true
         val container = messageListContainer ?: run { loadingOlderMessages = false; onComplete?.invoke(); return }
         // Keep a compact spinner in the visible conversation viewport while the
@@ -3436,12 +3565,12 @@ open class MainActivity : Activity() {
                 handler.post {
                     if (threadId != selectedThreadId) {
                         loadingOlderMessages = false
-                        container.removeView(indicator)
+                        container.removeView(indicatorHost)
                         onComplete?.invoke()
                         return@post
                     }
                     loadingOlderMessages = false
-                    container.removeView(indicator)
+                    container.removeView(indicatorHost)
                     if (error != null) {
                         AppDebugLog.record("WARN", "E2EE", "Older encrypted history page failed: " + error.take(160))
                         toast("Older encrypted messages failed: " + error.take(160))
@@ -3450,9 +3579,10 @@ open class MainActivity : Activity() {
                     }
                     try {
                         val (older, hasMoreBefore) = parseE2EEHistoryPage(raw.orEmpty(), threadId)
-                        hasMoreMessages = hasMoreBefore
+                        hasMoreMessages = hasMoreBefore && older.length() > 0
                         if (older.length() == 0) {
                             hasMoreMessages = false
+                            renderMessages(currentMessages, scrollToBottom = false)
                             onComplete?.invoke()
                             return@post
                         }
@@ -3485,10 +3615,16 @@ open class MainActivity : Activity() {
                 handler.post {
                     if (threadId != selectedThreadId) return@post
                     loadingOlderMessages = false
-                    container.removeView(indicator)
-                    if (older.length() == 0) { hasMoreMessages = false; onComplete?.invoke(); return@post }
+                    container.removeView(indicatorHost)
+                    if (older.length() == 0) {
+                        hasMoreMessages = false
+                        renderMessages(currentMessages, scrollToBottom = false)
+                        onComplete?.invoke()
+                        return@post
+                    }
                     val merged = mergeMessages(older, currentMessages)
-                    hasMoreMessages = older.length() >= 30 && merged.length() > currentMessages.length()
+                    hasMoreMessages = (result.optBoolean("hasMore", false) || older.length() >= 30) &&
+                        merged.length() > currentMessages.length()
                     currentMessages = merged
                     try { MessageCache.save(this, sessionUserId, threadId, merged) }
                     catch (error: Exception) { android.util.Log.w("OmegAMessages", "Message cache save failed", error) }
@@ -3502,8 +3638,9 @@ open class MainActivity : Activity() {
             } catch (error: Exception) {
                 handler.post {
                     loadingOlderMessages = false
-                    container.removeView(indicator)
+                    container.removeView(indicatorHost)
                     if (threadId == selectedThreadId) toast("Older messages failed: ${safeMessage(error)}")
+                    onComplete?.invoke()
                 }
             }
         }
@@ -3512,7 +3649,7 @@ open class MainActivity : Activity() {
     private fun normalizeMessageOrder(input: JSONArray): JSONArray {
         val out = JSONArray()
         (0 until input.length()).mapNotNull { input.optJSONObject(it) }
-            .sortedBy { it.optLong("timestamp", 0L) }
+            .sortedBy { messageTimestampMillis(it) ?: 0L }
             .forEach { out.put(it) }
         return out
     }
@@ -3523,7 +3660,8 @@ open class MainActivity : Activity() {
             for (i in 0 until source.length()) {
                 val item = source.optJSONObject(i) ?: continue
                 val senderKey = item.optString("senderID").ifBlank { item.optString("senderId") }
-                val timestampKey = item.optString("timestamp").ifBlank { item.optString("timestampMs") }
+                val timestampKey = messageTimestampMillis(item)?.toString()
+                    ?: item.optString("timestamp").ifBlank { item.optString("timestampMs") }
                 val id = item.optString("messageID").ifBlank {
                     if (senderKey.isNotBlank() && timestampKey.isNotBlank()) "$senderKey:$timestampKey"
                     else item.optString("messageId").ifBlank { item.optString("id") }
@@ -3564,7 +3702,7 @@ open class MainActivity : Activity() {
             }
         }
         val out = JSONArray()
-        byId.values.sortedBy { it.optLong("timestamp", 0L) }.forEach { out.put(it) }
+        byId.values.sortedBy { messageTimestampMillis(it) ?: 0L }.forEach { out.put(it) }
         return out
     }
 
@@ -3694,10 +3832,12 @@ open class MainActivity : Activity() {
             val senderPhoto = value("senderPhoto", "authorPhoto", "profilePicture")
             if (senderPhoto.isNotBlank()) message.put("senderPhoto", senderPhoto)
         }
-        if (!message.has("timestamp") || message.optString("timestamp").isBlank()) {
+        if (!message.has("timestamp") || message.optString("timestamp").isBlank() || message.optString("timestamp") == "0") {
             val timestamp = value("timestamp", "timestampMs")
                 .ifBlank { metadata?.optString("timestamp").orEmpty().ifBlank { metadata?.optString("timestamp_ms").orEmpty() } }
-            message.put("timestamp", timestamp.ifBlank { System.currentTimeMillis().toString() })
+            val timestampMillis = parseTimestampMillis(timestamp)
+            if (timestampMillis != null && timestampMillis > 0L) message.put("timestamp", timestampMillis)
+            else message.remove("timestamp")
         }
         if (!message.has("body") || message.isNull("body")) {
             val body = value("snippet", "text")
@@ -3732,8 +3872,7 @@ open class MainActivity : Activity() {
         val preview = body.replace(Regex("\\s+"), " ").take(120).ifBlank {
             if (attachments.length() > 0) "Attachment" else ""
         }
-        val rawTimestamp = message.optString("timestamp").toLongOrNull() ?: System.currentTimeMillis()
-        val timestampMs = if (rawTimestamp < 1_000_000_000_000L) rawTimestamp * 1000L else rawTimestamp
+        val timestampMs = messageTimestampMillis(message) ?: 0L
         var previewChanged = false
         if (preview.isNotBlank()) {
             val updatedRows = mutableListOf<JSONObject>()
@@ -3754,16 +3893,18 @@ open class MainActivity : Activity() {
                     val existingTimestamp = if (existingTimestampRaw in 1 until 1_000_000_000_000L) {
                         existingTimestampRaw * 1000L
                     } else existingTimestampRaw
-                    if (timestampMs >= existingTimestamp) {
+                    if (timestampMs <= 0L || timestampMs >= existingTimestamp) {
                         val existingLastMessageId = copy.optJSONObject("lastMessage")?.optString("messageID").orEmpty()
                         val rowNeedsUpdate = copy.optString("snippet") != preview ||
-                            copy.optLong("timestamp", 0L) != timestampMs ||
-                            copy.optLong("lastMessageTimestamp", 0L) != timestampMs ||
+                            (timestampMs > 0L && (copy.optLong("timestamp", 0L) != timestampMs ||
+                                copy.optLong("lastMessageTimestamp", 0L) != timestampMs)) ||
                             existingLastMessageId != messageId
                         if (rowNeedsUpdate) {
                             copy.put("snippet", preview)
-                            copy.put("timestamp", timestampMs)
-                            copy.put("lastMessageTimestamp", timestampMs)
+                            if (timestampMs > 0L) {
+                                copy.put("timestamp", timestampMs)
+                                copy.put("lastMessageTimestamp", timestampMs)
+                            }
                             copy.put("lastMessage", JSONObject(message.toString()))
                             previewChanged = true
                         }
@@ -3772,9 +3913,7 @@ open class MainActivity : Activity() {
                 updatedRows.add(copy)
             }
             if (previewChanged) {
-                updatedRows.sortByDescending {
-                    maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L))
-                }
+                updatedRows.sortByDescending { threadTimestampMillis(it) }
                 threadItems = JSONArray().apply { updatedRows.forEach { put(it) } }
                 if (currentScreen == "chats") renderThreadRows()
                 val threadSnapshot = JSONArray(threadItems.toString())
@@ -4005,16 +4144,20 @@ open class MainActivity : Activity() {
             }
         }
         container.removeAllViews()
-        val olderMessagesLabel = if (renderStartIndex > 0) "↑  Load older messages (" + renderStartIndex + ")" else "↑  Load older messages"
-        container.addView(label(olderMessagesLabel, 12, blue, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener { loadOlderMessages(selectedThreadId) }
-        })
+        val canRevealOlder = renderStartIndex > 0 || hasMoreMessages
+        oldestMessagesButton?.visibility = if (canRevealOlder) View.VISIBLE else View.GONE
+        if (canRevealOlder) {
+            val olderMessagesLabel = if (renderStartIndex > 0) "↑  Load older messages (" + renderStartIndex + ")" else "↑  Load older messages"
+            container.addView(label(olderMessagesLabel, 12, blue, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setOnClickListener { loadOlderMessages(selectedThreadId) }
+            })
+        }
         var previousMessageDay: String? = null
         for (index in renderStartIndex until renderEndIndex) {
             val message = messages.optJSONObject(index) ?: continue
-            val messageTimestamp = parseTimestampMillis(message.optString("timestamp"))
+            val messageTimestamp = messageTimestampMillis(message)
             if (messageTimestamp != null) {
                 val messageDay = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
                     .format(java.util.Date(messageTimestamp))
@@ -4317,7 +4460,7 @@ open class MainActivity : Activity() {
             val seenLabel = if (mine && readBy.length() > 0) {
                 if (findThread(selectedThreadId)?.let { isGroupThread(it) } == true) "Seen by ${readBy.length()}" else "Seen"
             } else ""
-            val metaText = (if (deleted) "Deleted" else formatTimestamp(message.optString("timestamp")) + "  ·  #" + message.optString("messageID").takeLast(7)) +
+            val metaText = (if (deleted) "Deleted" else formatTimestamp(message) + "  ·  #" + message.optString("messageID").takeLast(7)) +
                 if (seenLabel.isNotBlank()) "  ·  $seenLabel" else ""
             val meta = label(metaText, 9, if (deleted) muted else if (mine) Color.rgb(225, 240, 255) else muted, false)
             bubble.addView(meta.apply { gravity = Gravity.END; setPadding(0, dp(5), 0, 0) })
@@ -5763,7 +5906,7 @@ open class MainActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setPadding(0, dp(5), 0, dp(5))
             })
-            row.addView(label("${attachments.length()} attachment(s) · ${formatTimestamp(item.optString("timestamp"))}", 10, muted, false))
+            row.addView(label("${attachments.length()} attachment(s) · ${formatTimestamp(item)}", 10, muted, false))
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) })
         }
         scroll.addView(list)
@@ -5776,7 +5919,7 @@ open class MainActivity : Activity() {
             toast("Evidence saved securely on this device")
             dialogBuilder()
                 .setTitle("Evidence saved")
-                .setMessage("Sender: ${record.optString("senderName")}\nDate: ${formatTimestamp(record.optString("timestamp"))}\nMessage ID: ${record.optString("messageID")}\nAttachment details: ${record.optJSONArray("attachments")?.length() ?: 0}")
+                .setMessage("Sender: ${record.optString("senderName")}\nDate: ${formatTimestamp(record)}\nMessage ID: ${record.optString("messageID")}\nAttachment details: ${record.optJSONArray("attachments")?.length() ?: 0}")
                 .setPositiveButton("OK", null)
                 .show()
         } catch (error: Exception) {
@@ -6017,7 +6160,7 @@ open class MainActivity : Activity() {
     private fun showMessageDetails(message: JSONObject) {
         val details = "Message ID: ${message.optString("messageID")}\\n" +
             "Sender: ${message.optString("senderName")} (${message.optString("senderID")})\\n" +
-            "Sent: ${formatTimestamp(message.optString("timestamp"))}\\n" +
+            "Sent: ${formatTimestamp(message)}\\n" +
             "Thread: ${message.optString("threadID")}"
         dialogBuilder().setTitle("Message details")
             .setMessage(details).setPositiveButton("Close", null).show()
@@ -6027,10 +6170,7 @@ open class MainActivity : Activity() {
         var watermark = 0L
         for (index in 0 until currentMessages.length()) {
             val message = currentMessages.optJSONObject(index) ?: continue
-            val raw = message.optString("timestamp").ifBlank { message.optString("timestampMs") }
-            val parsed = raw.toLongOrNull() ?: message.optLong("timestamp", 0L)
-            if (parsed <= 0L) continue
-            val millis = if (parsed < 100_000_000_000L) parsed * 1_000L else parsed
+            val millis = messageTimestampMillis(message) ?: continue
             if (millis > watermark) watermark = millis
         }
         return watermark
@@ -6860,14 +7000,73 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun resolveCachedE2EEThreadForPeer(peerId: String): JSONObject? {
+        if (peerId.isBlank() || peerId == "null" || sessionUserId.isBlank()) return null
+        val encrypted = try { JSONArray(E2EEBridgeManager.getE2EEThreads(sessionUserId)) }
+            catch (_: Exception) { JSONArray() }
+        for (index in 0 until encrypted.length()) {
+            val source = encrypted.optJSONObject(index) ?: continue
+            val id = source.optString("id").ifBlank { source.optString("threadID") }.trim()
+            val serverKey = source.optString("serverThreadKey").trim()
+            val type = source.optInt("type", source.optInt("threadType", source.optInt("thread_type", 0)))
+            if (id.isBlank() || !E2EEBridgeManager.isE2EEThreadType(type) ||
+                E2EEBridgeManager.isGroupThreadType(type)) continue
+            val participants = source.optJSONArray("participants") ?: JSONArray()
+            val peerMatches = id == peerId || serverKey == peerId ||
+                (0 until participants.length()).any { participantIndex ->
+                    participantId(participants.optJSONObject(participantIndex) ?: JSONObject()) == peerId
+                }
+            if (!peerMatches) continue
+            return JSONObject(source.toString()).apply {
+                put("threadID", id)
+                if (serverKey.isNotBlank()) put("serverThreadKey", serverKey)
+                put("threadType", type)
+                put("isE2EE", true)
+                put("isGroup", false)
+            }
+        }
+        return null
+    }
+
     private fun findThread(id: String): JSONObject? {
         for (source in listOf(threadItems, remoteSearchResults ?: JSONArray())) {
             for (i in 0 until source.length()) {
                 val item = source.optJSONObject(i) ?: continue
-                if (item.optString("threadID") == id || item.optString("threadId") == id || item.optString("id") == id) return item
+                if (item.optString("threadID") == id || item.optString("threadId") == id ||
+                    item.optString("id") == id || item.optString("serverThreadKey") == id ||
+                    item.optString("server_thread_key") == id) return item
             }
         }
         return null
+    }
+
+    private fun adoptCachedE2EEThreadForActiveConversation() {
+        if (currentScreen != "conversation" || selectedThreadId.isBlank()) return
+        val requestedId = selectedThreadId
+        val native = resolveCachedE2EEThreadForPeer(requestedId) ?: return
+        val canonicalId = native.optString("threadID").ifBlank { native.optString("id") }
+        if (canonicalId.isBlank() || canonicalId == "null") return
+        threadItems = mergeE2EEThreads(threadItems, JSONArray().put(native).toString())
+        if (canonicalId != requestedId) {
+            messageMemoryCache.remove(requestedId)?.let { messageMemoryCache[canonicalId] = it }
+            conversationScrollPositions.remove(requestedId)?.let { conversationScrollPositions[canonicalId] = it }
+            selectedThreadId = canonicalId
+            if (isChatHeadWindow) intent.putExtra(ChatHeadActivity.EXTRA_THREAD_ID, canonicalId)
+        }
+        selectedThreadIsNewConversation = false
+        val row = findThread(canonicalId) ?: native
+        val resolvedName = threadDisplayTitle(row, row.optJSONArray("participants") ?: JSONArray())
+        if (resolvedName.isNotBlank() && resolvedName != "Messenger conversation") selectedThreadName = resolvedName
+        AppDebugLog.record("INFO", "E2EE", "Active friend conversation matched Messenger's native encrypted thread cache")
+        val snapshot = JSONArray(threadItems.toString())
+        val accountId = sessionUserId
+        threadIo.execute {
+            try { ThreadCache.save(this, accountId, "INBOX", snapshot) }
+            catch (error: Exception) {
+                AppDebugLog.record("WARN", "E2EE", "Active encrypted thread cache save failed: " + safeMessage(error).take(120))
+            }
+        }
+        maybeLoadE2EEHistory(canonicalId)
     }
 
     private fun parsePresenceStatus(value: Any?): Int? {
@@ -7895,7 +8094,7 @@ open class MainActivity : Activity() {
                         .put("senderJid", data.optString("senderJid"))
                         .put("chatJid", data.optString("chatJid"))
                         .put("body", data.optString("text"))
-                        .put("timestamp", data.optLong("timestampMs", System.currentTimeMillis()))
+                        .put("timestamp", data.optLong("timestampMs", 0L))
                         .put("type", "message")
                         .put("isE2EE", true)
                     if (attachments.length() > 0) message.put("attachments", attachments)
@@ -7921,6 +8120,8 @@ open class MainActivity : Activity() {
                         if (currentScreen == "chats" && currentFolder == "INBOX") {
                             // Also allow newly discovered encrypted-only threads into the visible inbox.
                             refreshE2EEInboxSnapshot()
+                        } else if (currentScreen == "conversation") {
+                            adoptCachedE2EEThreadForActiveConversation()
                         }
                     }
                 }
@@ -7942,6 +8143,7 @@ open class MainActivity : Activity() {
                         if (sessionUserId.isNotBlank()) {
                             if (currentScreen == "chats" && currentFolder == "INBOX") refreshE2EEInboxSnapshot()
                             if (currentScreen == "conversation" && selectedThreadId.isNotBlank()) {
+                                adoptCachedE2EEThreadForActiveConversation()
                                 maybeLoadE2EEHistory(selectedThreadId)
                             }
                         }
@@ -7961,8 +8163,9 @@ open class MainActivity : Activity() {
                         )
                     }
                     handler.post {
-                        if (sessionUserId.isNotBlank() && currentScreen == "chats" && currentFolder == "INBOX") {
-                            refreshE2EEInboxSnapshot()
+                        if (sessionUserId.isNotBlank()) {
+                            if (currentScreen == "chats" && currentFolder == "INBOX") refreshE2EEInboxSnapshot()
+                            if (currentScreen == "conversation") adoptCachedE2EEThreadForActiveConversation()
                         }
                     }
                 }
@@ -8320,7 +8523,7 @@ open class MainActivity : Activity() {
                 .put("senderJid", source.optString("senderJid"))
                 .put("chatJid", source.optString("chatJid"))
                 .put("body", body)
-                .put("timestamp", source.optLong("timestampMs", 0L))
+                .put("timestamp", messageTimestampMillis(source) ?: 0L)
                 .put("type", "message")
                 .put("isE2EE", true)
             if (attachments.length() > 0) item.put("attachments", attachments)
@@ -8358,6 +8561,14 @@ open class MainActivity : Activity() {
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
                     AppDebugLog.record("WARN", "E2EE", "Encrypted history page could not be loaded: " + error.take(160))
+                    if (currentMessages.length() == 0) {
+                        messageListContainer?.removeAllViews()
+                        messageListContainer?.addView(label("Encrypted history couldn't be loaded. Tap to retry.", 13, muted, false).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(dp(18), dp(24), dp(18), dp(24))
+                            setOnClickListener { maybeLoadE2EEHistory(threadId, force = true) }
+                        })
+                    }
                     return@post
                 }
                 try {
@@ -8384,10 +8595,28 @@ open class MainActivity : Activity() {
                         if (!encryptedPlaceholder) cleanCurrent.put(cached)
                     }
                     if (renderedCount == 0) {
+                        hasMoreMessages = false
                         if (cleanCurrent.length() != currentMessages.length()) {
                             currentMessages = cleanCurrent
                             messageMemoryCache[threadId] = JSONArray(cleanCurrent.toString())
+                        }
+                        if (cleanCurrent.length() > 0) {
                             renderMessages(cleanCurrent, scrollToBottom = false)
+                        } else {
+                            messageListContainer?.removeAllViews()
+                            val emptyText = if (archiveCount > 0 && decodeErrors > 0) {
+                                "Couldn't decrypt this history page. Tap to retry."
+                            } else {
+                                "No messages yet"
+                            }
+                            messageListContainer?.addView(label(emptyText, 13, muted, false).apply {
+                                gravity = Gravity.CENTER
+                                setPadding(dp(8), dp(24), dp(8), dp(24))
+                                if (archiveCount > 0 && decodeErrors > 0) {
+                                    setOnClickListener { maybeLoadE2EEHistory(threadId, force = true) }
+                                }
+                            })
+                            oldestMessagesButton?.visibility = View.GONE
                         }
                         return@post
                     }
@@ -8400,8 +8629,16 @@ open class MainActivity : Activity() {
                         try { MessageCache.save(this, accountId, threadId, snapshot) }
                         catch (_: Exception) { AppDebugLog.record("WARN", "E2EE", "Encrypted history cache save failed") }
                     }
-                } catch (_: Exception) {
-                    AppDebugLog.record("WARN", "E2EE", "Encrypted history response could not be parsed")
+                } catch (parseError: Exception) {
+                    AppDebugLog.recordException("WARN", "E2EE", "Encrypted history response could not be parsed", parseError)
+                    if (currentMessages.length() == 0) {
+                        messageListContainer?.removeAllViews()
+                        messageListContainer?.addView(label("Encrypted history couldn't be read. Tap to retry.", 13, muted, false).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(dp(18), dp(24), dp(18), dp(24))
+                            setOnClickListener { maybeLoadE2EEHistory(threadId, force = true) }
+                        })
+                    }
                 }
             }
         }
@@ -9360,10 +9597,36 @@ open class MainActivity : Activity() {
         catch (_: Exception) { toast("Cannot open this attachment.") }
     }
 
+    private fun messageTimestampMillis(message: JSONObject): Long? {
+        // Prefer explicit millisecond/precise fields when both a coarse timestamp
+        // and a precise timestamp are present in the same Messenger payload.
+        val keys = listOf(
+            "timestampMs", "timestamp_ms", "timestampInMs", "timestamp_in_ms",
+            "timestampPrecise", "timestamp_precise", "timestamp", "sentAt", "sent_at",
+            "createdAt", "created_at", "created_time", "messageTimestamp"
+        )
+        for (key in keys) {
+            val parsed = parseTimestampMillis(message.optString(key))
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        val metadata = message.optJSONObject("messageMetadata") ?: message.optJSONObject("message_metadata")
+        if (metadata != null) {
+            for (key in keys) {
+                val parsed = parseTimestampMillis(metadata.optString(key))
+                if (parsed != null && parsed > 0L) return parsed
+            }
+        }
+        return null
+    }
+
+    private fun formatTimestamp(message: JSONObject): String =
+        messageTimestampMillis(message)?.let { formatTimestampMillis(it) }.orEmpty()
+
     private fun parseTimestampMillis(raw: String): Long? {
         val value = raw.trim()
         if (value.isBlank() || value == "null") return null
-        value.toLongOrNull()?.let { numeric ->
+        (value.toLongOrNull() ?: value.toDoubleOrNull()?.toLong())?.let { numeric ->
+            if (numeric <= 0L) return null
             return if (numeric < 1_000_000_000_000L) numeric * 1000L else numeric
         }
         return try {
@@ -9380,11 +9643,13 @@ open class MainActivity : Activity() {
 
     private fun formatTimestamp(raw: String): String {
         val millis = parseTimestampMillis(raw) ?: return ""
-        return try {
-            java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
-                .format(java.util.Date(millis))
-        } catch (_: Exception) { "" }
+        return formatTimestampMillis(millis)
     }
+
+    private fun formatTimestampMillis(millis: Long): String = try {
+        java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+            .format(java.util.Date(millis))
+    } catch (_: Exception) { "" }
 
     private fun formatMessageDayDivider(timestampMillis: Long): String {
         val zone = java.time.ZoneId.systemDefault()

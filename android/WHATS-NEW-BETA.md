@@ -1,3 +1,9 @@
+- **[FIX] Inbox refresh continuity:** preserve already-loaded older conversation pages across first-page refreshes, keep the valid pagination cursor, merge participant names/photos without replacing known identities, and deduplicate hybrid E2EE/server thread IDs.
+- **[FIX] Friend-list E2EE conversation lookup:** resolve a person's profile ID against Messenger's native encrypted direct-thread cache and its server/JID mapping before opening history; adopt the native thread if local-sync discovers it after the conversation opens. Do not force encryption when Messenger has not classified the conversation as E2EE.
+- **[FIX] Conversation history boundary:** show the older-messages control only when cached messages remain outside the render window or the history source confirms an older page; empty/new conversations no longer display a false older-history indicator.
+- **[FIX] E2EE empty-history handling:** show a proper empty-conversation state when an encrypted chat has no messages, and expose a retry state when an archive page contains messages that could not be decrypted.
+- **[FIX] Message timestamp consistency:** prefer precise millisecond timestamp fields, normalize seconds/milliseconds and ISO timestamps through one accessor for ordering, date dividers, bubble times, paging and read watermarks, and never substitute the current time for a missing server timestamp.
+- **[FIX] History request recovery:** retry one bounded transient/transport history failure, clean up the older-page spinner container correctly, and release completion callbacks after failed page requests.
 - **[IMPROVEMENT] Cache-first inbox paging:** render only the first adaptive page from the encrypted inbox snapshot; reveal older pages through cursor-based scrolling instead of inflating the entire cached list at startup.
 - **[IMPROVEMENT] Adaptive inbox paging:** calculate each conversation page from the available app-window height with an additional prefetch buffer; load subsequent pages near the bottom without a fixed 10/12/24-row assumption.
 - **[UI] Background battery guide:** add a styled English setup dialog in Menu explaining how to set App battery usage to Unrestricted and opening Android App info.
@@ -47,9 +53,9 @@ This file is the running record of user-visible changes made after the latest ve
 - Stable tag: [`v0.1.8`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.8)
 - Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.8/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.222`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.222)
+- Latest published Beta: [`0.1.9-beta.260`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.9-beta.260)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
-- Next Beta sequence: **0.1.9-beta.N**, where N is this repository's Android workflow run number. Normal pushes build an Actions artifact only; public Beta publication requires a manual dispatch with `publish=true`.
+- Next Beta sequence: **0.1.9-beta.N**, where N is this repository's Android workflow run number. Public Beta publication is triggered by a main-branch commit containing `[beta-release]` or a manual dispatch with `publish=true`; ordinary pushes build an Actions artifact only.
 
 ## Next Beta release notes
 

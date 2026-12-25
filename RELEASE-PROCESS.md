@@ -7,7 +7,7 @@ This is the step-by-step procedure for preparing, building, publishing, and veri
 | Goal | Workflow | Result |
 |---|---|---|
 | Test a build without updating users | Push a watched source path to `main` | Beta APK in Actions artifacts only |
-| Publish a Beta update | Manually run `android-apk.yml` with `publish=true` | Beta GitHub Release + `latest-beta.json` |
+| Publish a Beta update | Manually run `android-apk.yml` with `publish=true`, or push a watched-path commit containing `[beta-release]` | Beta GitHub Release + `latest-beta.json` |
 | Publish a Stable update | Push a watched-path commit whose HEAD message contains `[stable-release]` | Stable GitHub Release + `latest-stable.json` |
 | Stable fallback | Run `android-release.yml` manually with the requested semantic version, or push its supported `vX.Y.Z` tag | Stable GitHub Release + `latest-stable.json` |
 
@@ -87,7 +87,7 @@ Only after those checks report that the app's Check Update can see the new versi
 - Current configured Stable target: `0.1.9` (verify the live workflow before each release).
 - Beta line: increment the patch component of the latest published Stable version, then append `-beta.N`; N is the GitHub Actions run number. Example: Stable `0.1.8` → Beta `0.1.9-beta.N`; after Stable `0.1.9`, Beta becomes `0.1.10-beta.N`.
 - Last previously published Stable recorded here: `0.1.8`.
-- Last previously published Beta recorded here: `0.1.7-beta.222`. Re-check the release repository for newer publications before relying on this historical value.
+- Last previously published Beta verified on 2026-12-26: `0.1.9-beta.260`. Re-check the release repository for newer publications before relying on this historical value.
 - Beta and Stable manifests are separate; never write one channel's data into the other manifest.
 - Android releases do not require `NPM_TOKEN`.
 - Do not bump versions just to create an Actions run. Do not overwrite an existing Stable tag.
