@@ -56,7 +56,7 @@ class BackgroundMessagingService : Service() {
     @Volatile private var sessionReady = false
     @Volatile private var latestEventId = 0L
     @Volatile private var userId = ""
-    private val notifiedEvents = LinkedHashSet<Long>()
+    private val notifiedEvents = LinkedHashSet<String>()
     private val pendingReplies = ConcurrentLinkedQueue<JSONObject>()
     private val threadMetadata = HashMap<String, JSONObject>()
     private var threadMetadataLoadedAt = 0L
@@ -290,16 +290,18 @@ class BackgroundMessagingService : Service() {
                 .put("body", data.optString("text")).put("timestamp", data.optLong("timestampMs", System.currentTimeMillis()))
                 .put("type", "message").put("isE2EE", true)
             if (attachments.length() > 0) cachedMessage.put("attachments", attachments)
+            data.optJSONArray("mentions")?.let { cachedMessage.put("mentions", it) }
             data.optJSONObject("replyTo")?.let { cachedMessage.put("replyTo", it) }
             try { MessageCache.upsert(this, activeUser, threadId, cachedMessage) }
             catch (error: Exception) { AppDebugLog.recordException("WARN", "E2EE", "Background encrypted message cache upsert failed", error) }
             if (appVisible || senderId == activeUser) return@execute
-            if (!notifiedE2EEEvents.add(messageId)) return@execute
-            while (notifiedE2EEEvents.size > 300) notifiedE2EEEvents.remove(notifiedE2EEEvents.first())
-            if (isThreadMuted(threadId, cachedThread)) {
-                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed notification for muted encrypted conversation")
+            val mentioned = NotificationPolicy.isMentioned(data, activeUser)
+            if (!NotificationPolicy.shouldNotify(isThreadMuted(threadId, cachedThread), mentioned)) {
+                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed muted encrypted message without a matching mention")
                 return@execute
             }
+            if (!notifiedE2EEEvents.add(messageId)) return@execute
+            while (notifiedE2EEEvents.size > 300) notifiedE2EEEvents.remove(notifiedE2EEEvents.first())
             val canPost = Build.VERSION.SDK_INT < 33 ||
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (!canPost) return@execute
@@ -309,7 +311,7 @@ class BackgroundMessagingService : Service() {
             val body = data.optString("text").takeIf { it.isNotBlank() }
                 ?: if (notificationAttachments != null && notificationAttachments.length() > 0) "Encrypted attachment" else "New encrypted message"
             val openIntent = PendingIntent.getActivity(
-                this, threadId.hashCode(), Intent(this, MainActivity::class.java)
+                this, notificationId, Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -325,7 +327,7 @@ class BackgroundMessagingService : Service() {
                 .setAutoCancel(true)
                 .build()
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(threadId.hashCode(), notification)
+                .notify(messageId.hashCode(), notification)
         }
     }
 
@@ -451,14 +453,14 @@ class BackgroundMessagingService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         for (index in 0 until items.length()) {
             val item = items.optJSONObject(index) ?: continue
-            val eventId = item.optLong("id", -1L)
-            if (eventId >= 0 && !notifiedEvents.add(eventId)) continue
-            while (notifiedEvents.size > 300) notifiedEvents.remove(notifiedEvents.first())
             val event = item.optJSONObject("event") ?: continue
             val eventType = event.optString("type").lowercase()
             if (eventType != "message" && eventType != "message_reply") continue
             val senderId = event.optString("senderID").ifBlank { event.optString("senderId") }
             if (senderId.isNotBlank() && senderId == userId) continue
+            val notificationKey = NotificationPolicy.eventKey(event, item)
+            if (!notifiedEvents.add(notificationKey)) continue
+            while (notifiedEvents.size > 300) notifiedEvents.remove(notifiedEvents.first())
             val threadId = eventThreadId(event, item)
             if (threadId.isBlank()) {
                 AppDebugLog.record("WARN", "NOTIFICATIONS",
@@ -466,10 +468,13 @@ class BackgroundMessagingService : Service() {
                 continue
             }
             val cachedThread = findCachedThread(threadId)
-            if (isThreadMuted(threadId, cachedThread)) {
-                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed notification for muted conversation")
+            val mentioned = NotificationPolicy.isMentioned(event, userId) ||
+                NotificationPolicy.isMentioned(item, userId)
+            if (!NotificationPolicy.shouldNotify(isThreadMuted(threadId, cachedThread), mentioned)) {
+                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed muted message without a matching mention")
                 continue
             }
+            val notificationId = notificationKey.hashCode()
             val participants = cachedThread?.optJSONArray("participants") ?: JSONArray()
             var cachedSenderName: String? = null
             val participantNames = mutableListOf<String>()
@@ -508,15 +513,15 @@ class BackgroundMessagingService : Service() {
 
             if (!canPostNotifications) continue
             val openIntent = PendingIntent.getActivity(
-                this, threadId.hashCode(), Intent(this, MainActivity::class.java)
+                this, notificationId, Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val replyIntent = Intent(this, NotificationReplyReceiver::class.java)
                 .putExtra(NotificationReplyReceiver.EXTRA_THREAD_ID, threadId)
-                .putExtra(NotificationReplyReceiver.EXTRA_NOTIFICATION_ID, threadId.hashCode())
+                .putExtra(NotificationReplyReceiver.EXTRA_NOTIFICATION_ID, notificationId)
             val replyPending = PendingIntent.getBroadcast(
-                this, threadId.hashCode(), replyIntent,
+                this, notificationId, replyIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             val remoteInput = RemoteInput.Builder(REPLY_KEY).setLabel("Write a reply").build()
@@ -534,7 +539,7 @@ class BackgroundMessagingService : Service() {
                 .setContentIntent(openIntent)
                 .setAutoCancel(true)
                 .addAction(replyAction)
-            manager.notify(threadId.hashCode(), builder.build())
+            manager.notify(notificationId, builder.build())
         }
     }
 

@@ -124,6 +124,7 @@ open class MainActivity : Activity() {
     private var threadItems = JSONArray()
     private var threadLoadError: String? = null
     private val notificationEvents = mutableListOf<JSONObject>()
+    private val foregroundNotifiedEvents = LinkedHashSet<String>()
     private var threadListContainer: LinearLayout? = null
     private var threadListScroll: ScrollView? = null
     private var threadRefreshIndicator: View? = null
@@ -305,10 +306,8 @@ open class MainActivity : Activity() {
                                 val eventType = event.optString("type")
                                 val isMessageEvent = eventType.equals("message", true) ||
                                     eventType.equals("message_reply", true) || nestedMessage != null
-                                if (isMessageEvent && isConversationMuted(eventThread)) {
-                                    AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed in-app activity for muted conversation")
-                                    continue
-                                }
+                                // Keep muted conversation activity in the in-app feed. OS
+                                // notification suppression is evaluated separately, so mentions pass.
                                 notificationEvents.add(0, JSONObject(item.toString()))
                                 if (UnsendMessageCache.isUnsendEvent(event) && eventThread.isNotBlank()) {
                                     if (currentScreen == "conversation" && eventThread == selectedThreadId) {
@@ -359,6 +358,7 @@ open class MainActivity : Activity() {
                                 }
                             }
                             while (notificationEvents.size > 200) notificationEvents.removeAt(notificationEvents.lastIndex)
+                            showIncomingNotifications(incoming)
                             // Fetch canonical message history after MQTT events. Raw event payloads are
                             // not always renderable messages and can otherwise create phantom rows.
                             if (activeConversationNeedsRefresh && selectedThreadId.isNotBlank()) {
@@ -1301,6 +1301,7 @@ open class MainActivity : Activity() {
                 resumeE2EE(response.optString("cookie").ifBlank { stored.cookie }, userId)
                 latestEventId = 0L
                 notificationEvents.clear()
+                foregroundNotifiedEvents.clear()
                 if (isChatHeadWindow) routeToChatHeadConversation(intent) else showChats()
                 startPolling()
             }
@@ -1489,6 +1490,7 @@ open class MainActivity : Activity() {
                         resumeE2EE(cookie, userId)
                         latestEventId = 0L
                         notificationEvents.clear()
+                foregroundNotifiedEvents.clear()
                         showChats()
                         startPolling()
                     }
@@ -1661,6 +1663,7 @@ open class MainActivity : Activity() {
                         resumeE2EE(savedCookie, userId)
                         latestEventId = 0L
                         notificationEvents.clear()
+                foregroundNotifiedEvents.clear()
                         showChats()
                         startPolling()
                     }
@@ -5948,24 +5951,43 @@ open class MainActivity : Activity() {
     }
 
     private fun showIncomingNotifications(items: JSONArray) {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         for (index in 0 until items.length()) {
             val item = items.optJSONObject(index) ?: continue
             val event = item.optJSONObject("event") ?: continue
-            if (event.optString("type") != "message") continue
+            val eventType = event.optString("type").lowercase()
+            if (eventType != "message" && eventType != "message_reply") continue
 
-            val threadId = event.optString("threadID").ifBlank { event.optString("threadId") }
+            val nestedMessage = event.optJSONObject("message")
+            val threadId = event.optString("threadID").ifBlank {
+                event.optString("threadId").ifBlank {
+                    nestedMessage?.optString("threadID").orEmpty().ifBlank { nestedMessage?.optString("threadId").orEmpty() }
+                }
+            }
+            if (threadId.isBlank()) continue
             val senderId = event.optString("senderID").ifBlank { event.optString("senderId") }
             if (senderId.isNotBlank() && senderId == sessionUserId) continue
 
+            val notificationKey = NotificationPolicy.eventKey(event, item)
+            if (!foregroundNotifiedEvents.add(notificationKey)) continue
+            while (foregroundNotifiedEvents.size > 300) foregroundNotifiedEvents.remove(foregroundNotifiedEvents.first())
+
             val thread = findThread(threadId)
+            val mentioned = NotificationPolicy.isMentioned(event, sessionUserId) ||
+                NotificationPolicy.isMentioned(item, sessionUserId)
+            if (!NotificationPolicy.shouldNotify(isConversationMuted(threadId), mentioned)) {
+                AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed muted foreground message without a matching mention")
+                continue
+            }
             val participants = thread?.optJSONArray("participants") ?: JSONArray()
             val conversationName = thread?.optString("name")
                 ?.takeIf { it.isNotBlank() && it != "null" }
                 ?: participantTitle(participants).takeIf { it.isNotBlank() }
                 ?: "Messenger"
             var senderName = event.optString("senderName").takeIf { it.isNotBlank() && it != "null" }
+                ?: nestedMessage?.optString("senderName")?.takeIf { it.isNotBlank() && it != "null" }
             if (senderName == null && senderId.isNotBlank()) {
                 for (memberIndex in 0 until participants.length()) {
                     val member = participants.optJSONObject(memberIndex) ?: continue
@@ -5977,7 +5999,6 @@ open class MainActivity : Activity() {
                 }
             }
 
-            val nestedMessage = event.optJSONObject("message")
             val body = event.optString("body").takeIf { it.isNotBlank() && it != "null" }
                 ?: event.optString("text").takeIf { it.isNotBlank() && it != "null" }
                 ?: nestedMessage?.optString("body")?.takeIf { it.isNotBlank() && it != "null" }
@@ -5998,25 +6019,28 @@ open class MainActivity : Activity() {
                 "$senderName: $preview"
             } else preview
 
+            val notificationId = notificationKey.hashCode()
+            val pending = PendingIntent.getActivity(
+                this, notificationId, Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val notification = if (Build.VERSION.SDK_INT >= 26) {
                 android.app.Notification.Builder(this, NOTIFICATION_CHANNEL)
             } else {
                 @Suppress("DEPRECATION")
                 android.app.Notification.Builder(this)
             }
-            val pending = PendingIntent.getActivity(
-                this, threadId.hashCode(), Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
             notification
                 .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setCategory(android.app.Notification.CATEGORY_MESSAGE)
+                .setPriority(android.app.Notification.PRIORITY_DEFAULT)
                 .setContentTitle(conversationName)
                 .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
                 .setContentText(content)
                 .setStyle(android.app.Notification.BigTextStyle().bigText(content))
                 .setContentIntent(pending)
                 .setAutoCancel(true)
-            val notificationId = if (threadId.isNotBlank()) threadId.hashCode() else item.optLong("id").hashCode()
             try { manager.notify(notificationId, notification.build()) }
             catch (_: SecurityException) { return }
         }
@@ -6230,6 +6254,7 @@ open class MainActivity : Activity() {
         selectedThreadId = ""
         latestEventId = 0L
         notificationEvents.clear()
+                foregroundNotifiedEvents.clear()
         currentMessages = JSONArray()
         messageMemoryCache.clear()
         io.execute {
@@ -6265,6 +6290,7 @@ open class MainActivity : Activity() {
         selectedThreadId = ""
         latestEventId = 0L
         notificationEvents.clear()
+                foregroundNotifiedEvents.clear()
         io.execute {
             try { FcaBridgeClient.call("logout") } catch (_: Exception) { }
             try { ThreadCache.clear(this, oldUserId) } catch (_: Exception) { }
@@ -7502,6 +7528,50 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun showE2EEMessageNotification(data: JSONObject, threadId: String, messageId: String, senderId: String) {
+        if (senderId == sessionUserId || threadId.isBlank() || messageId.isBlank()) return
+        if (!foregroundNotifiedEvents.add("e2ee:$messageId")) return
+        while (foregroundNotifiedEvents.size > 300) foregroundNotifiedEvents.remove(foregroundNotifiedEvents.first())
+        val mentioned = NotificationPolicy.isMentioned(data, sessionUserId)
+        if (!NotificationPolicy.shouldNotify(isConversationMuted(threadId), mentioned)) {
+            AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed muted foreground encrypted message without a matching mention")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val thread = findThread(threadId)
+        val title = thread?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+            ?: "Encrypted conversation"
+        val attachments = data.optJSONArray("attachments")
+        val body = data.optString("text").takeIf { it.isNotBlank() }
+            ?: if (attachments != null && attachments.length() > 0) "Encrypted attachment" else "New encrypted message"
+        val notificationId = messageId.hashCode()
+        val pending = PendingIntent.getActivity(
+            this, notificationId, Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            android.app.Notification.Builder(this, NOTIFICATION_CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            android.app.Notification.Builder(this)
+        }
+        val notification = builder
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setCategory(android.app.Notification.CATEGORY_MESSAGE)
+            .setPriority(android.app.Notification.PRIORITY_DEFAULT)
+            .setContentTitle(title)
+            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+            .setContentText(body)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(body))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(notificationId, notification) }
+        catch (_: SecurityException) { }
+    }
+
     private fun handleE2EEEvent(raw: String?) {
         if (raw.isNullOrBlank()) return
         try {
@@ -7540,11 +7610,13 @@ open class MainActivity : Activity() {
                         .put("type", "message")
                         .put("isE2EE", true)
                     if (attachments.length() > 0) message.put("attachments", attachments)
+                    data.optJSONArray("mentions")?.let { message.put("mentions", it) }
                     if (replyTo != null) message.put("replyTo", replyTo)
                     AppDebugLog.record("INFO", "E2EE",
                         "Decrypted message received (attachments=" + attachments.length() +
                             ", reply=" + (replyTo != null) + ", textLength=" + data.optString("text").length + ")")
                     handler.post {
+                        showE2EEMessageNotification(data, threadId, messageId, senderId)
                         if (currentScreen == "conversation" && selectedThreadId == threadId) {
                             applyIncomingMessageEvent(message)
                         } else {
