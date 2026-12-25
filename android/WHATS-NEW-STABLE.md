@@ -1,8 +1,9 @@
-# OmegA Messenger 0.1.7 — What's New
+# OmegA Messenger 0.1.8 — What's New
 
-- **More reliable inbox:** Faster conversation loading, clearer retry feedback, and fewer unnecessary network requests.
-- **Better real-time sync:** Incoming messages appear sooner, with coordinated refreshes across the inbox and open conversation.
-- **Improved Chat Heads:** More reliable bubble positioning, dragging, avatars, and floating conversation controls.
-- **Reliable downloads:** Reopen hidden downloads, retry stalled transfers, and cancel only when requested.
-- **Smoother background operation:** Reduced unnecessary thread polling and improved private download diagnostics.
-- **Safer Messenger behavior:** Android remains user-controlled; bot scheduling, humanizer behavior, auto-login, and remote control are disabled. Facebook security checkpoints stop the login flow.
+- **Reliable Messenger mute controls:** Server-verified Mute/Unmute works for standard and E2EE conversations.
+- **Instant mute sync:** MQTT changes update the inbox immediately without waiting for another message.
+- **Mute-aware notifications:** Notifications follow Messenger mute settings while eligible mentions can still notify.
+- **More reliable conversations:** Improved inbox pagination, message history, reply context, and reconnect recovery.
+- **Stronger E2EE stability:** Improved encrypted inbox discovery, session restoration, local history, and secure storage.
+- **Smoother app experience:** Stabilized Chat Heads, attachments, and APK download recovery.
+- **User-controlled operation:** Bot scheduling, humanizer behavior, auto-login, and remote control remain disabled; Facebook security checkpoints stop the login flow.

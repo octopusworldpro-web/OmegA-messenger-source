@@ -4,6 +4,17 @@ on:
   # Build and publish the APK automatically when Messenger app/runtime sources change.
   workflow_dispatch:
 
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/**"
+      - ".github/workflows/android-apk.yml"
+      - ".github/workflows/android-release.yml"
+
 permissions:
   contents: write
 
