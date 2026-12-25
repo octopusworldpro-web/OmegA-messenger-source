@@ -54,6 +54,10 @@ object NotificationMuteSync {
      */
     fun refresh(context: Context, userId: String, threadIds: Collection<String>) {
         if (userId.isBlank()) return
+        val requested = threadIds.map { it.trim() }
+            .filter { it.isNotBlank() && it != "null" }
+            .distinct()
+        if (requested.isEmpty()) return
         synchronized(lock) {
             val now = System.currentTimeMillis()
             if (now - (lastSnapshotAt[userId] ?: 0L) >= SNAPSHOT_INTERVAL_MS) {
@@ -74,9 +78,6 @@ object NotificationMuteSync {
                 }
             }
 
-            val requested = threadIds.map { it.trim() }
-                .filter { it.isNotBlank() && it != "null" }
-                .distinct()
             val targetRefresh = requested.filter { id ->
                 val cached = serverThreads["$userId:$id"]
                 val fromFreshSnapshot = cached?.optLong("_muteSnapshotAt", 0L) ?: 0L
@@ -93,9 +94,9 @@ object NotificationMuteSync {
                     )
                     val rows = response.optJSONObject("threads") ?: JSONObject()
                     for (id in targetRefresh) {
+                        lastTargetAt["$userId:$id"] = now
                         val info = rows.optJSONObject(id) ?: continue
                         updateServerThread(context, userId, id, info.opt("muteUntil"), now)
-                        lastTargetAt["$userId:$id"] = now
                     }
                 } catch (error: Exception) {
                     AppDebugLog.recordException("WARN", "NOTIFICATIONS",
