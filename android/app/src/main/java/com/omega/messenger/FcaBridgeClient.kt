@@ -28,6 +28,13 @@ object FcaBridgeClient {
         bridgeToken = token
     }
 
+    /** Clear stale loopback credentials after the embedded Node bridge exits. */
+    fun reset() {
+        bridgePort = 0
+        bridgeToken = ""
+        eventPollInFlight.set(false)
+    }
+
     fun call(
         method: String,
         payload: JSONObject = JSONObject(),
