@@ -153,7 +153,7 @@ jobs:
           # workflow_dispatch without that commit marker remains Beta-only.
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
             CHANNEL="stable"
-            VERSION_NAME="0.1.7"
+            VERSION_NAME="0.1.8"
             BUILD_TASK="assembleRelease"
             APK_DIR="android/app/build/outputs/apk/release"
             if ! [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
