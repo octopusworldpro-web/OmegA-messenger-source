@@ -1,0 +1,178 @@
+package com.omega.messenger
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Keeps Messenger's server-owned mute_until metadata current for notification decisions.
+ * The encrypted ThreadCache remains a fallback; it is never treated as the live source.
+ */
+object NotificationMuteSync {
+    private const val SNAPSHOT_INTERVAL_MS = 90_000L
+    private const val TARGET_INTERVAL_MS = 90_000L
+    private val lock = Any()
+    private val lastSnapshotAt = ConcurrentHashMap<String, Long>()
+    private val lastTargetAt = ConcurrentHashMap<String, Long>()
+    private val serverThreads = ConcurrentHashMap<String, JSONObject>()
+
+    fun threadIds(items: JSONArray): List<String> {
+        val ids = LinkedHashSet<String>()
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val event = item.optJSONObject("event") ?: continue
+            val nested = event.optJSONObject("message")
+            val logData = event.optJSONObject("logMessageData")
+            val metadata = nested?.optJSONObject("messageMetadata")
+                ?: nested?.optJSONObject("message_metadata")
+                ?: event.optJSONObject("messageMetadata")
+                ?: event.optJSONObject("message_metadata")
+            val threadKey = logData?.optJSONObject("threadKey")
+                ?: event.optJSONObject("threadKey")
+                ?: nested?.optJSONObject("threadKey")
+                ?: metadata?.optJSONObject("threadKey")
+                ?: metadata?.optJSONObject("thread_key")
+            val id = sequenceOf(
+                event.optString("threadID"), event.optString("threadId"),
+                nested?.optString("threadID").orEmpty(), nested?.optString("threadId").orEmpty(),
+                logData?.optString("threadID").orEmpty(), logData?.optString("threadId").orEmpty(),
+                threadKey?.optString("threadFbId").orEmpty(),
+                threadKey?.optString("thread_fbid").orEmpty(),
+                threadKey?.optString("otherUserFbId").orEmpty(),
+                threadKey?.optString("other_user_id").orEmpty(),
+                item.optString("threadID"), item.optString("threadId")
+            ).firstOrNull { it.isNotBlank() && it != "null" }?.trim().orEmpty()
+            if (id.isNotBlank()) ids.add(id)
+        }
+        return ids.toList()
+    }
+
+    /**
+     * Fetches a fresh Messenger inbox snapshot periodically, then resolves event threads
+     * outside the first page through FCA's thread-info query. Call from a worker thread.
+     */
+    fun refresh(context: Context, userId: String, threadIds: Collection<String>) {
+        if (userId.isBlank()) return
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (now - (lastSnapshotAt[userId] ?: 0L) >= SNAPSHOT_INTERVAL_MS) {
+                try {
+                    val response = FcaBridgeClient.call(
+                        "threadMuteSnapshot",
+                        JSONObject(),
+                        20_000
+                    )
+                    val rows = response.optJSONArray("threads") ?: JSONArray()
+                    mergeSnapshot(context, userId, rows)
+                    lastSnapshotAt[userId] = now
+                    AppDebugLog.record("INFO", "NOTIFICATIONS",
+                        "Refreshed Messenger mute metadata for ${rows.length()} inbox conversations")
+                } catch (error: Exception) {
+                    AppDebugLog.recordException("WARN", "NOTIFICATIONS",
+                        "Messenger mute metadata refresh failed; using last verified cache", error)
+                }
+            }
+
+            val requested = threadIds.map { it.trim() }
+                .filter { it.isNotBlank() && it != "null" }
+                .distinct()
+            val targetRefresh = requested.filter { id ->
+                val cached = serverThreads["$userId:$id"]
+                val fromFreshSnapshot = cached?.optLong("_muteSnapshotAt", 0L) ?: 0L
+                val last = lastTargetAt["$userId:$id"] ?: 0L
+                fromFreshSnapshot < now - SNAPSHOT_INTERVAL_MS &&
+                    now - last >= TARGET_INTERVAL_MS
+            }
+            if (targetRefresh.isNotEmpty()) {
+                try {
+                    val response = FcaBridgeClient.call(
+                        "threadMuteStatus",
+                        JSONObject().put("threadIds", JSONArray(targetRefresh)),
+                        20_000
+                    )
+                    val rows = response.optJSONObject("threads") ?: JSONObject()
+                    for (id in targetRefresh) {
+                        val info = rows.optJSONObject(id) ?: continue
+                        updateServerThread(context, userId, id, info.opt("muteUntil"), now)
+                        lastTargetAt["$userId:$id"] = now
+                    }
+                } catch (error: Exception) {
+                    AppDebugLog.recordException("WARN", "NOTIFICATIONS",
+                        "Targeted Messenger mute lookup failed; using last verified cache", error)
+                }
+            }
+        }
+    }
+
+    private fun mergeSnapshot(context: Context, userId: String, rows: JSONArray) {
+        val cached = ThreadCache.load(context, userId, "INBOX") ?: JSONArray()
+        val byId = LinkedHashMap<String, JSONObject>()
+        for (index in 0 until cached.length()) {
+            val row = cached.optJSONObject(index) ?: continue
+            val id = row.optString("threadID").ifBlank { row.optString("threadId") }
+            if (id.isNotBlank()) byId[id] = JSONObject(row.toString())
+        }
+        val now = System.currentTimeMillis()
+        for (index in 0 until rows.length()) {
+            val fresh = rows.optJSONObject(index) ?: continue
+            val id = fresh.optString("threadID").ifBlank { fresh.optString("threadId") }
+            if (id.isBlank()) continue
+            val muteUntil = if (fresh.has("muteUntil")) fresh.opt("muteUntil") else JSONObject.NULL
+            updateServerThread(context, userId, id, muteUntil, now)
+            val old = byId[id]
+            if (old != null) old.put("muteUntil", muteUntil)
+        }
+        if (byId.isNotEmpty()) ThreadCache.save(context, userId, "INBOX", JSONArray(byId.values))
+    }
+
+    private fun updateServerThread(
+        context: Context,
+        userId: String,
+        threadId: String,
+        muteUntil: Any?,
+        refreshedAt: Long
+    ) {
+        val key = "$userId:$threadId"
+        val value = serverThreads[key] ?: JSONObject().put("threadID", threadId)
+        value.put("muteUntil", muteUntil ?: JSONObject.NULL)
+        value.put("_muteSnapshotAt", refreshedAt)
+        serverThreads[key] = value
+
+        // Update only mute metadata in the existing encrypted snapshot. Preserve all
+        // other conversation fields and never create a partial/ghost inbox row.
+        val cached = ThreadCache.load(context, userId, "INBOX") ?: return
+        var changed = false
+        for (index in 0 until cached.length()) {
+            val row = cached.optJSONObject(index) ?: continue
+            val id = row.optString("threadID").ifBlank { row.optString("threadId") }
+            if (id == threadId) {
+                row.put("muteUntil", muteUntil ?: JSONObject.NULL)
+                changed = true
+                break
+            }
+        }
+        if (changed) ThreadCache.save(context, userId, "INBOX", cached)
+    }
+
+    fun isMuted(context: Context, userId: String, threadId: String, fallback: JSONObject?): Boolean {
+        if (threadId.isBlank()) return false
+        val now = System.currentTimeMillis()
+        val prefs = ExternalPreferences.get(context, "omega_thread_mutes")
+        val localUntil = prefs.getLong("${userId}_${threadId}", 0L)
+        if (localUntil > now) return true
+        if (localUntil > 0L) prefs.edit().remove("${userId}_${threadId}").apply()
+
+        val server = serverThreads["$userId:$threadId"]
+        val raw = if (server != null && server.has("muteUntil")) server.opt("muteUntil")
+            else fallback?.opt("muteUntil")
+        val parsed = when (raw) {
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull() ?: 0L
+            else -> 0L
+        }
+        if (parsed <= 0L) return false
+        val untilMillis = if (parsed < 1_000_000_000_000L) parsed * 1000L else parsed
+        return untilMillis > now
+    }
+}
