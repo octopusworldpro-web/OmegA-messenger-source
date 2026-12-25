@@ -80,6 +80,8 @@ open class MainActivity : Activity() {
     private var separator = Color.rgb(39, 49, 68)
     private var themeMode = "DARK"
     private val io = Executors.newSingleThreadExecutor()
+    // Keep slow inbox/thread requests away from the queue used by active message work.
+    private val threadIo = Executors.newSingleThreadExecutor()
     private val eventIo = Executors.newSingleThreadExecutor()
     private val progressIo = Executors.newSingleThreadExecutor()
     // Profile lookups must not block inbox/network work or local message-cache reads.
@@ -595,6 +597,7 @@ open class MainActivity : Activity() {
         inAppWebView?.destroy()
         inAppWebView = null
         io.shutdown()
+        threadIo.shutdown()
         eventIo.shutdown()
         imageIo.shutdown()
         progressIo.shutdown()
@@ -1981,7 +1984,7 @@ open class MainActivity : Activity() {
         }
         val requestedFolder = currentFolder
         val requestedUser = sessionUserId
-        io.execute {
+        threadIo.execute {
             try {
                 // Navigation can happen after this request was queued. Do not let
                 // an off-screen inbox request occupy the shared message I/O executor.
@@ -2120,7 +2123,7 @@ open class MainActivity : Activity() {
     private fun refreshE2EEInboxSnapshot() {
         val userId = sessionUserId
         if (userId.isBlank() || currentScreen != "chats" || currentFolder != "INBOX") return
-        io.execute {
+        threadIo.execute {
             val encrypted = E2EEBridgeManager.getE2EEThreads(userId)
             handler.post {
                 if (sessionUserId != userId || currentScreen != "chats" || currentFolder != "INBOX") return@post
@@ -2129,7 +2132,7 @@ open class MainActivity : Activity() {
                 threadItems = merged
                 renderThreadRows()
                 val snapshot = JSONArray(merged.toString())
-                io.execute {
+                threadIo.execute {
                     try { ThreadCache.save(this, userId, "INBOX", snapshot) }
                     catch (error: Exception) {
                         AppDebugLog.record("WARN", "INBOX", "Encrypted inbox snapshot save failed: " + safeMessage(error).take(120))
@@ -2504,7 +2507,7 @@ open class MainActivity : Activity() {
         val existing = JSONArray(threadItems.toString())
         threadLoadMoreInFlight = true
         renderThreadRows()
-        io.execute {
+        threadIo.execute {
             try {
                 val result = FcaBridgeClient.call(
                     "threads", JSONObject().put("limit", 24).put("folder", requestedFolder).put("before", cursor), 75_000
@@ -3647,7 +3650,7 @@ open class MainActivity : Activity() {
             val threadSnapshot = JSONArray(threadItems.toString())
             val threadUser = sessionUserId
             val folder = currentFolder
-            io.execute {
+            threadIo.execute {
                 try { ThreadCache.save(this, threadUser, folder, threadSnapshot) }
                 catch (error: Exception) { android.util.Log.w("OmegAMessages", "Realtime inbox preview save failed", error) }
             }
@@ -3692,8 +3695,8 @@ open class MainActivity : Activity() {
         var changed = false
         for (i in 0 until currentMessages.length()) {
             val item = currentMessages.optJSONObject(i) ?: continue
-            val copy = JSONObject(item.toString())
-            if (copy.optString("messageID") == targetId) {
+            if (item.optString("messageID") == targetId) {
+                val copy = JSONObject(item.toString())
                 val reactions = copy.optJSONArray("reactions") ?: JSONArray()
                 val kept = JSONArray()
                 for (j in 0 until reactions.length()) {
@@ -3703,14 +3706,21 @@ open class MainActivity : Activity() {
                 }
                 if (!remove) kept.put(JSONObject().put("emoji", emoji).put("actorID", actorId))
                 copy.put("reactions", kept)
+                updated.put(copy)
                 changed = true
+            } else {
+                updated.put(item)
             }
-            updated.put(copy)
         }
         if (!changed) return false
         currentMessages = updated
-        try { MessageCache.save(this, sessionUserId, selectedThreadId, currentMessages) }
-        catch (error: Exception) { android.util.Log.w("OmegAMessages", "Reaction cache save failed", error) }
+        val reactionSnapshot = JSONArray(updated.toString())
+        val reactionUserId = sessionUserId
+        val reactionThreadId = selectedThreadId
+        io.execute {
+            try { MessageCache.save(this, reactionUserId, reactionThreadId, reactionSnapshot) }
+            catch (error: Exception) { android.util.Log.w("OmegAMessages", "Reaction cache save failed", error) }
+        }
         renderMessages(currentMessages, scrollToBottom = false)
         return true
     }
@@ -3719,8 +3729,13 @@ open class MainActivity : Activity() {
         val updated = UnsendMessageCache.applyTo(currentMessages, event, selectedThreadId) ?: return
         currentMessages = updated
         messageMemoryCache[selectedThreadId] = JSONArray(updated.toString())
-        try { MessageCache.save(this, sessionUserId, selectedThreadId, updated) }
-        catch (error: Exception) { android.util.Log.w("OmegAMessages", "Deleted message cache save failed", error) }
+        val unsendSnapshot = JSONArray(updated.toString())
+        val unsendUserId = sessionUserId
+        val unsendThreadId = selectedThreadId
+        io.execute {
+            try { MessageCache.save(this, unsendUserId, unsendThreadId, unsendSnapshot) }
+            catch (error: Exception) { android.util.Log.w("OmegAMessages", "Deleted message cache save failed", error) }
+        }
         renderMessages(updated, scrollToBottom = false)
     }
 

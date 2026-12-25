@@ -45,6 +45,8 @@ This file is the running record of user-visible changes made after the latest ve
 - **[IMPROVEMENT] Conversation responsiveness:** skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
 - **[IMPROVEMENT] Reaction responsiveness:** apply verified MQTT reactions locally and avoid fetching the full message history again when the target message is already loaded.
 - **[IMPROVEMENT] Profile lookup efficiency:** deduplicate participant profile lookups and add a retry cooldown so missing profiles are not requested repeatedly on every inbox refresh.
+- **[IMPROVEMENT] Isolated inbox I/O:** move inbox refresh, paging, E2EE snapshot and preview-cache work to a dedicated executor so slow thread requests cannot queue ahead of message sends/history.
+- **[IMPROVEMENT] Non-blocking message persistence:** save reaction/unsend cache snapshots off the UI thread and avoid cloning unchanged messages when applying a reaction.
 - **[IMPROVEMENT] Beta version line:** align the next Beta builds with the next Stable target using `0.1.9-beta.N`.
 
 ## Pending changes for the next Stable release

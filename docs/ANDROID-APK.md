@@ -7,7 +7,7 @@
 - Next configured Stable target: `0.1.9`; next Beta line: `0.1.9-beta.N`, where N is the Android workflow run number.
 - Normal pushes to `main` build and verify a Beta APK, then upload a 14-day GitHub Actions artifact only. Public Beta publication requires a manual `android-apk.yml` dispatch with `publish=true`. Stable publication requires the explicitly authorized `[stable-release]` HEAD-commit marker.
 - Reference Messenger APK inspected from the repository's decompiled source: version `591.1.0.72.94`, ARM64. Its decompiled tree includes an ART Baseline Profile and Facebook's Drawee image-view components.
-- Performance audit found avoidable inbox fetches while a conversation is open, duplicate full-history fetches after locally applied reactions, and repeated participant profile lookups. These are being addressed in the current Beta performance pass.
+- Performance audit and current fixes: avoid inbox fetches while a conversation is open; skip redundant full-history fetches after locally applied reactions; throttle repeated participant profile lookups; isolate inbox/paging/E2EE cache I/O from active message work; and persist reaction/unsend snapshots off the UI thread. The inbox UI still uses a non-virtualized ScrollView and remains a candidate for a separate measured UI-list refactor.
 - No Android unit/instrumentation test suite is currently configured. GitHub Actions verifies compilation and packaging, not live Facebook login, E2EE interoperability, notification delivery, or UI smoothness on a physical device.
 - `MediaCache` remains an app-private image cache. `MANAGE_EXTERNAL_STORAGE` is actively referenced by the All Files Access settings flow; do not remove it without auditing that feature.
 

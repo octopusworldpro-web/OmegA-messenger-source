@@ -283,6 +283,8 @@ jobs:
             [IMPROVEMENT] Conversation responsiveness: skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
             [IMPROVEMENT] Reaction responsiveness: apply verified MQTT reactions locally and avoid fetching full message history again when the target is already loaded.
             [IMPROVEMENT] Profile lookup efficiency: deduplicate participant profile lookups and add a retry cooldown for missing profiles.
+            [IMPROVEMENT] Isolated inbox I/O: move inbox refresh, paging, E2EE snapshot and preview-cache work to a dedicated executor so slow thread requests cannot queue ahead of message sends/history.
+            [IMPROVEMENT] Non-blocking message persistence: save reaction/unsend cache snapshots off the UI thread and avoid cloning unchanged messages when applying a reaction.
             [FIX] Messenger mute-aware notifications: refresh server-owned mute_until metadata from Messenger before foreground/background notification decisions, resolve conversations outside the first inbox page, keep encrypted thread-cache fields synchronized, and allow structured self-mentions to notify through mute.
             [FIX] Inbox identity and pagination: resolve direct-thread names across numeric/string participant IDs and load older conversation pages as the inbox is scrolled, merging new pages with existing encrypted/local rows.
             [FIX] Group reply context: recover reply target IDs from nested reply/replied/quoted metadata when the original message is not in loaded history, then fetch the quoted original for its reply bubble.
