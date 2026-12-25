@@ -108,7 +108,8 @@ object NotificationMuteSync {
 
     /**
      * Reconcile mute metadata immediately for MQTT-delivered thread changes.
-     * This deliberately bypasses the periodic snapshot/target throttles.
+     * This deliberately bypasses the periodic snapshot/target throttles so an MQTT
+     * notification can reconcile mute state immediately, without waiting for a message.
      */
     fun refreshFromRealtime(context: Context, userId: String, threadIds: Collection<String>): Boolean {
         if (userId.isBlank()) return false
