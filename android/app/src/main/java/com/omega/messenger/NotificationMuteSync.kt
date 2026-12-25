@@ -106,7 +106,60 @@ object NotificationMuteSync {
         }
     }
 
-    fun refreshThreadNow(context: Context, userId: String, threadId: String): Boolean {
+    /**
+     * Reconcile mute metadata immediately for MQTT-delivered thread changes.
+     * This deliberately bypasses the periodic snapshot/target throttles.
+     */
+    fun refreshFromRealtime(context: Context, userId: String, threadIds: Collection<String>): Boolean {
+        if (userId.isBlank()) return false
+        val requested = threadIds.map { it.trim() }
+            .filter { it.matches(Regex("\\d{1,30}")) }
+            .distinct()
+            .take(40)
+        if (requested.isEmpty()) return false
+        return try {
+            val response = FcaBridgeClient.call(
+                "threadMuteStatus",
+                JSONObject().put("threadIds", JSONArray(requested)),
+                15_000
+            )
+            val rows = response.optJSONObject("threads") ?: JSONObject()
+            val cached = ThreadCache.load(context, userId, "INBOX") ?: JSONArray()
+            val now = System.currentTimeMillis()
+            var updated = false
+            for (serverId in requested) {
+                val info = rows.optJSONObject(serverId) ?: continue
+                if (!info.has("muteUntil")) continue
+                val aliases = LinkedHashSet<String>()
+                aliases.add(serverId)
+                for (index in 0 until cached.length()) {
+                    val row = cached.optJSONObject(index) ?: continue
+                    val rowId = row.optString("threadID").ifBlank { row.optString("threadId") }
+                    if (rowId == serverId || row.optString("serverThreadKey") == serverId) {
+                        if (rowId.isNotBlank() && rowId != "null") aliases.add(rowId)
+                    }
+                }
+                updateServerThread(context, userId, serverId, info.opt("muteUntil"), now, aliases)
+                updated = true
+            }
+            if (updated) {
+                AppDebugLog.record("INFO", "NOTIFICATIONS",
+                    "Applied immediate MQTT mute-state reconciliation for ${requested.size} thread(s)")
+            }
+            updated
+        } catch (error: Exception) {
+            AppDebugLog.recordException("WARN", "NOTIFICATIONS",
+                "Immediate MQTT mute-state reconciliation failed; retaining last verified state", error)
+            false
+        }
+    }
+
+    fun refreshThreadNow(
+        context: Context,
+        userId: String,
+        threadId: String,
+        displayThreadId: String = threadId
+    ): Boolean {
         if (userId.isBlank() || threadId.isBlank()) return false
         return try {
             val response = FcaBridgeClient.call(
@@ -116,7 +169,10 @@ object NotificationMuteSync {
             )
             val info = response.optJSONObject("threads")?.optJSONObject(threadId) ?: return false
             if (!info.has("muteUntil")) return false
-            updateServerThread(context, userId, threadId, info.opt("muteUntil"), System.currentTimeMillis())
+            updateServerThread(
+                context, userId, threadId, info.opt("muteUntil"), System.currentTimeMillis(),
+                setOf(threadId, displayThreadId)
+            )
             true
         } catch (error: Exception) {
             AppDebugLog.recordException("WARN", "NOTIFICATIONS",
@@ -152,14 +208,21 @@ object NotificationMuteSync {
         userId: String,
         threadId: String,
         muteUntil: Any?,
-        refreshedAt: Long
+        refreshedAt: Long,
+        displayThreadIds: Collection<String> = listOf(threadId)
     ) {
-        val key = "$userId:$threadId"
-        val value = serverThreads[key]?.let { JSONObject(it.toString()) }
+        val value = serverThreads["$userId:$threadId"]?.let { JSONObject(it.toString()) }
             ?: JSONObject().put("threadID", threadId)
         value.put("muteUntil", muteUntil ?: JSONObject.NULL)
         value.put("_muteSnapshotAt", refreshedAt)
-        serverThreads[key] = value
+        serverThreads["$userId:$threadId"] = JSONObject(value.toString())
+
+        // E2EE hybrid IDs can differ from the numeric Facebook inbox key.
+        // Publish the same verified server state under both identities for UI lookups.
+        displayThreadIds.filter { it.isNotBlank() && it != "null" }.forEach { displayId ->
+            val alias = JSONObject(value.toString()).put("threadID", displayId)
+            serverThreads["$userId:$displayId"] = alias
+        }
 
         // Update only mute metadata in the existing encrypted snapshot. Preserve all
         // other conversation fields and never create a partial/ghost inbox row.
@@ -168,10 +231,10 @@ object NotificationMuteSync {
         for (index in 0 until cached.length()) {
             val row = cached.optJSONObject(index) ?: continue
             val id = row.optString("threadID").ifBlank { row.optString("threadId") }
-            if (id == threadId) {
+            if (id == threadId || row.optString("serverThreadKey") == threadId ||
+                displayThreadIds.contains(id)) {
                 row.put("muteUntil", muteUntil ?: JSONObject.NULL)
                 changed = true
-                break
             }
         }
         if (changed) ThreadCache.save(context, userId, "INBOX", cached)
