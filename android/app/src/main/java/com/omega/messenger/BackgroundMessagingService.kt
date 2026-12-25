@@ -209,6 +209,11 @@ class BackgroundMessagingService : Service() {
                     latestEventId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
                     val items = response.optJSONArray("events") ?: JSONArray()
                     if (items.length() > 0) {
+                        NotificationMuteSync.refresh(
+                            this@BackgroundMessagingService,
+                            userId,
+                            NotificationMuteSync.threadIds(items)
+                        )
                         for (index in 0 until items.length()) {
                             val event = items.optJSONObject(index)?.optJSONObject("event") ?: continue
                             if (event.optString("type") == "session_invalid") {
@@ -295,6 +300,7 @@ class BackgroundMessagingService : Service() {
             try { MessageCache.upsert(this, activeUser, threadId, cachedMessage) }
             catch (error: Exception) { AppDebugLog.recordException("WARN", "E2EE", "Background encrypted message cache upsert failed", error) }
             if (appVisible || senderId == activeUser) return@execute
+            NotificationMuteSync.refresh(this, activeUser, listOf(threadId))
             val mentioned = NotificationPolicy.isMentioned(data, activeUser)
             if (!NotificationPolicy.shouldNotify(isThreadMuted(threadId, cachedThread), mentioned)) {
                 AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed muted encrypted message without a matching mention")
@@ -372,20 +378,8 @@ class BackgroundMessagingService : Service() {
         return threadMetadata[threadId]
     }
 
-    private fun isThreadMuted(threadId: String, thread: JSONObject?): Boolean {
-        if (threadId.isBlank()) return false
-        val prefs = ExternalPreferences.get(this, "omega_thread_mutes")
-        val localUntil = prefs.getLong("${userId}_${threadId}", 0L)
-        val now = System.currentTimeMillis()
-        if (localUntil > now) return true
-        if (localUntil > 0L) prefs.edit().remove("${userId}_${threadId}").apply()
-
-        val rawUntil = thread?.optString("muteUntil").orEmpty()
-        val parsed = rawUntil.toLongOrNull() ?: return false
-        if (parsed <= 0L) return false
-        val untilMillis = if (parsed < 1_000_000_000_000L) parsed * 1000L else parsed
-        return untilMillis > now
-    }
+    private fun isThreadMuted(threadId: String, thread: JSONObject?): Boolean =
+        NotificationMuteSync.isMuted(this, userId, threadId, thread)
 
     private fun eventThreadId(event: JSONObject, item: JSONObject): String {
         val nested = event.optJSONObject("message")
