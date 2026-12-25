@@ -288,6 +288,14 @@ open class MainActivity : Activity() {
                                     if (currentScreen == "conversation" && eventThread == selectedThreadId) {
                                         applyUnsendEvent(event)
                                     } else {
+                                        // Keep the in-memory conversation snapshot in sync with
+                                        // the encrypted disk cache. Otherwise reopening a recently
+                                        // viewed chat can resurrect a message already marked unsent.
+                                        messageMemoryCache[eventThread]?.let { cached ->
+                                            UnsendMessageCache.applyTo(cached, event, eventThread)?.let { updated ->
+                                                messageMemoryCache[eventThread] = updated
+                                            }
+                                        }
                                         val accountId = sessionUserId
                                         io.execute {
                                             try { UnsendMessageCache.persist(this@MainActivity, accountId, eventThread, event) }
@@ -2457,6 +2465,60 @@ open class MainActivity : Activity() {
         return (prefix + previewBody) to latestTimestamp
     }
 
+    private fun threadDisplayTitle(thread: JSONObject, participants: JSONArray): String {
+        // Messenger stores per-person nicknames separately from the conversation title.
+        // Apply them only to one-to-one chats; group titles must remain the group name.
+        if (!isGroupThread(thread)) {
+            val peer = (0 until participants.length()).asSequence()
+                .mapNotNull { participants.optJSONObject(it) }
+                .firstOrNull { participantId(it).isNotBlank() && participantId(it) != sessionUserId }
+            val peerId = peer?.let(::participantId).orEmpty().ifBlank {
+                thread.optString("threadID").ifBlank { thread.optString("threadId") }
+            }.takeIf { it.isNotBlank() && it != sessionUserId }.orEmpty()
+
+            fun usableNickname(value: String): String =
+                value.trim().takeIf {
+                    it.isNotBlank() && it != "null" &&
+                        !it.equals("Facebook user", true) &&
+                        !isEncryptedPlaceholderName(it)
+                }.orEmpty()
+
+            peer?.let { person ->
+                for (key in arrayOf("nickname", "customNickname", "userNickname", "custom_nickname")) {
+                    usableNickname(person.optString(key)).takeIf { it.isNotBlank() }?.let { return it }
+                }
+            }
+            if (peerId.isNotBlank()) {
+                for (key in arrayOf("nicknames", "nicknameMap", "customNicknames", "participantNicknames")) {
+                    val mapping = thread.optJSONObject(key)
+                    val mapped = mapping?.opt(peerId)
+                    val nickname = when (mapped) {
+                        is String -> mapped
+                        is JSONObject -> mapped.optString("nickname")
+                            .ifBlank { mapped.optString("name") }
+                            .ifBlank { mapped.optString("value") }
+                        else -> ""
+                    }
+                    usableNickname(nickname).takeIf { it.isNotBlank() }?.let { return it }
+
+                    val records = thread.optJSONArray(key)
+                    for (index in 0 until (records?.length() ?: 0)) {
+                        val record = records?.optJSONObject(index) ?: continue
+                        val id = record.optString("userID").ifBlank { record.optString("userId") }
+                            .ifBlank { record.optString("id") }.ifBlank { record.optString("participantId") }
+                        if (id != peerId) continue
+                        val value = record.optString("nickname").ifBlank { record.optString("name") }
+                            .ifBlank { record.optString("value") }
+                        usableNickname(value).takeIf { it.isNotBlank() }?.let { return it }
+                    }
+                }
+            }
+        }
+        return thread.optString("name").takeIf {
+            it.isNotBlank() && it != "null" && !isEncryptedPlaceholderName(it)
+        } ?: participantTitle(participants)
+    }
+
     private fun renderThreadRows() {
         val container = threadListContainer ?: return
         val previousScrollY = threadListScroll?.scrollY ?: 0
@@ -2469,9 +2531,7 @@ open class MainActivity : Activity() {
             val id = thread.optString("threadID")
             if (id.isBlank() || id == "null") continue
             val participants = thread.optJSONArray("participants") ?: JSONArray()
-            val title = thread.optString("name").takeIf {
-                it.isNotBlank() && it != "null" && !isEncryptedPlaceholderName(it)
-            } ?: participantTitle(participants)
+            val title = threadDisplayTitle(thread, participants)
             val snippet = thread.optString("snippet").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             val cachedPreview = cachedThreadPreview(id)
             val threadTimestamp = listOf(thread.optString("lastMessageTimestamp"), thread.optString("lastMessageTime"),
@@ -4059,6 +4119,9 @@ open class MainActivity : Activity() {
                     if (nestedText.isNotBlank()) quoted.put("body", nestedText)
                 }
                 handler.post {
+                    // Always release the request key, even if the user navigated away.
+                    // A later visit can retry instead of being stuck on a permanent placeholder.
+                    replyFetchAttempts.remove(requestKey)
                     if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                     currentMessages = mergeMessages(JSONArray().put(quoted), currentMessages)
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
@@ -4073,6 +4136,7 @@ open class MainActivity : Activity() {
                     }
                 }
             } catch (error: Exception) {
+                handler.post { replyFetchAttempts.remove(requestKey) }
                 AppDebugLog.record("WARN", "REPLY", "Quoted original message could not be fetched: ${safeMessage(error).take(140)}")
             }
         }
