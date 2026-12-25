@@ -1944,7 +1944,7 @@ open class MainActivity : Activity() {
 
                 val result = FcaBridgeClient.call(
                     "threads",
-                    JSONObject().put("limit", 200).put("folder", requestedFolder),
+                    JSONObject().put("limit", 24).put("folder", requestedFolder),
                     75_000
                 )
                 val fetched = result.optJSONArray("threads") ?: JSONArray()
@@ -1998,7 +1998,7 @@ open class MainActivity : Activity() {
                         threadItems = items
                         val serverCursor = result.optLong("nextCursor").takeIf { it > 0L }
                         val fallbackCursor = threadCursorFromRows(fetched)
-                        val serverHasMore = result.optBoolean("hasMore", false) || fetched.length() >= 200
+                        val serverHasMore = result.optBoolean("hasMore", false) || fetched.length() >= 24
                         // The bridge can finish a capped batch with hasMore=true even when
                         // nextCursor is absent/null in a partial response. Derive the cursor
                         // from the final returned row before deciding pagination is finished.
@@ -2389,7 +2389,7 @@ open class MainActivity : Activity() {
         io.execute {
             try {
                 val result = FcaBridgeClient.call(
-                    "threads", JSONObject().put("limit", 200).put("folder", requestedFolder).put("before", cursor), 75_000
+                    "threads", JSONObject().put("limit", 24).put("folder", requestedFolder).put("before", cursor), 75_000
                 )
                 val older = result.optJSONArray("threads") ?: JSONArray()
                 val seenIds = mutableSetOf<String>()
@@ -2412,7 +2412,7 @@ open class MainActivity : Activity() {
                     ?: threadCursorFromRows(older)
                 // Keep paging when the bridge returned its full page cap. The cursor must
                 // advance, so duplicate-only pages cannot create an endless request loop.
-                val canContinue = (result.optBoolean("hasMore", false) || older.length() >= 200) &&
+                val canContinue = (result.optBoolean("hasMore", false) || older.length() >= 24) &&
                     nextCursor != null && nextCursor != cursor && older.length() > 0
                 AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
                     "Older inbox page: received=${older.length()}, added=$added, hasMore=${canContinue}")
@@ -6494,15 +6494,25 @@ open class MainActivity : Activity() {
     }
 
     private fun presenceLastActiveLabel(timestampValue: Long): String {
-        if (timestampValue <= 0L) return "Last active time unavailable"
+        if (timestampValue <= 0L) return "Last seen time unavailable"
         val timestamp = if (timestampValue < 1_000_000_000_000L) timestampValue * 1000L else timestampValue
-        val elapsed = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
-        return when {
-            elapsed < 60_000L -> "Last active just now"
-            elapsed < 3_600_000L -> "Last active ${elapsed / 60_000L}m ago"
-            elapsed < 86_400_000L -> "Last active ${elapsed / 3_600_000L}h ago"
-            else -> "Last active ${elapsed / 86_400_000L}d ago"
+        val date = java.util.Date(timestamp)
+        val timeText = android.text.format.DateFormat.getTimeFormat(this).format(date)
+        val now = java.util.Calendar.getInstance()
+        val lastSeen = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
+        val sameDay = now.get(java.util.Calendar.ERA) == lastSeen.get(java.util.Calendar.ERA) &&
+            now.get(java.util.Calendar.YEAR) == lastSeen.get(java.util.Calendar.YEAR) &&
+            now.get(java.util.Calendar.DAY_OF_YEAR) == lastSeen.get(java.util.Calendar.DAY_OF_YEAR)
+        if (sameDay) return "Last seen today at $timeText"
+        val yesterday = (now.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, -1)
         }
+        val isYesterday = yesterday.get(java.util.Calendar.ERA) == lastSeen.get(java.util.Calendar.ERA) &&
+            yesterday.get(java.util.Calendar.YEAR) == lastSeen.get(java.util.Calendar.YEAR) &&
+            yesterday.get(java.util.Calendar.DAY_OF_YEAR) == lastSeen.get(java.util.Calendar.DAY_OF_YEAR)
+        if (isYesterday) return "Last seen yesterday at $timeText"
+        val dateText = android.text.format.DateFormat.getMediumDateFormat(this).format(date)
+        return "Last seen $dateText at $timeText"
     }
 
     private fun conversationPresenceText(threadId: String, thread: JSONObject?): String {

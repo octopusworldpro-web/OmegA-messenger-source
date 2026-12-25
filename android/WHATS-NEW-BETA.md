@@ -38,6 +38,8 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Messenger-style inbox paging:** initially load 24 conversations, then append the next 24 near the bottom with the loading spinner; preserve existing rows and continue until the server reports no more pages.
+- **[UI] WhatsApp-style offline last seen:** show the exact local time as today, yesterday, or a date with the time when a contact is offline; keep Active now for online contacts.
 - **[FIX] Conversation history and reply persistence:** reconcile in-memory and encrypted disk snapshots on every conversation reopen, persist fetched reply targets and all E2EE reply metadata variants, and keep older loaded pages available after app restart.
 - **[FIX] Unsend recovery:** resolve nested Messenger thread keys in background unsend events and prevent cache merges from replacing the retained original message with an unsend tombstone.
 - **[FIX] Stable conversation avatars:** reuse the best known sender profile photo across all of that sender's loaded bubbles and persist the resolved avatar metadata to the encrypted cache.
