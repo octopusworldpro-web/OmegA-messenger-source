@@ -134,6 +134,75 @@ object MessageCache {
         return result
     }
 
+    /**
+     * Merge a fetched history page into the encrypted snapshot without dropping
+     * locally cached messages or replacing an unsent message's original body.
+     * One encrypted write is performed for the whole page.
+     */
+    @Synchronized
+    fun mergeAndSave(context: Context, userId: String, threadId: String, incoming: JSONArray): JSONArray {
+        if (userId.isBlank() || threadId.isBlank()) return JSONArray()
+        val byId = linkedMapOf<String, JSONObject>()
+        fun key(item: JSONObject): String {
+            val id = item.optString("messageID").ifBlank {
+                item.optString("messageId").ifBlank { item.optString("id") }
+            }
+            if (id.isNotBlank()) return id
+            val sender = item.optString("senderID").ifBlank { item.optString("senderId") }
+            val timestamp = item.optString("timestamp")
+            val body = item.optString("body").ifBlank { item.optString("text") }
+            return if (sender.isBlank() || timestamp.isBlank()) "" else "$sender:$timestamp:$body"
+        }
+        fun hasOriginalContent(candidate: JSONObject): Boolean {
+            val body = candidate.optString("body").ifBlank { candidate.optString("text") }.trim()
+            val placeholder = body.equals("This message was unsent", true) ||
+                body.equals("This message was deleted", true) ||
+                body.equals("Message unsent", true)
+            val attachments = candidate.optJSONArray("attachments") ?: JSONArray()
+            val hasReply = candidate.has("replyTo") || candidate.has("messageReply") ||
+                candidate.has("replyMetadata") || candidate.has("replied_to_message")
+            return (!placeholder && body.isNotBlank()) || attachments.length() > 0 || hasReply
+        }
+        fun merge(item: JSONObject) {
+            val id = key(item)
+            if (id.isBlank()) return
+            val old = byId[id]
+            if (old == null) {
+                byId[id] = JSONObject(item.toString())
+                return
+            }
+            val oldBody = old.optString("body").trim()
+            val newBody = item.optString("body").trim()
+            val oldUnsent = old.optBoolean("isUnsent", false) || old.optBoolean("isDeleted", false) ||
+                oldBody.equals("This message was unsent", true)
+            val newUnsent = item.optBoolean("isUnsent", false) || item.optBoolean("isDeleted", false) ||
+                newBody.equals("This message was unsent", true)
+            if (oldUnsent || newUnsent) {
+                val original = listOf(old, item).firstOrNull(::hasOriginalContent) ?: old
+                byId[id] = JSONObject(original.toString())
+                    .put("isDeleted", true)
+                    .put("isUnsent", true)
+            } else {
+                val updated = JSONObject(old.toString())
+                val fields = item.keys()
+                while (fields.hasNext()) {
+                    val field = fields.next()
+                    val value = item.opt(field)
+                    if (value != null && value != JSONObject.NULL) updated.put(field, value)
+                }
+                byId[id] = updated
+            }
+        }
+        val existing = load(context, userId, threadId) ?: JSONArray()
+        for (index in 0 until existing.length()) existing.optJSONObject(index)?.let(::merge)
+        for (index in 0 until incoming.length()) incoming.optJSONObject(index)?.let(::merge)
+        val result = JSONArray().apply {
+            byId.values.sortedBy { it.optString("timestamp").toLongOrNull() ?: 0L }.forEach { put(it) }
+        }
+        save(context, userId, threadId, result)
+        return result
+    }
+
     @Synchronized
     fun load(context: Context, userId: String, threadId: String): JSONArray? {
         if (userId.isBlank() || threadId.isBlank()) return null
