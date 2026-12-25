@@ -8,7 +8,7 @@ on:
         description: "Stable version (for example 1.0.0; no beta/prerelease suffix)"
         required: true
         type: string
-        default: "0.1.8"
+        default: "0.1.9"
   # Also allow publishing by pushing a vX.Y.Z tag.
   push:
     tags:
