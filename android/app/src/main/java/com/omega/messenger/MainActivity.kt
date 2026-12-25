@@ -306,7 +306,7 @@ open class MainActivity : Activity() {
                                     // A complete MQTT event is rendered immediately and does not
                                     // trigger a second full-history request; incomplete events get
                                     // one background reconciliation request instead.
-                                    val applied = applyIncomingMessageEvent(event)
+                                    val applied = applyIncomingMessageEvent(event, eventThread)
                                     if (!applied) {
                                         if (currentScreen == "conversation" && eventThread == selectedThreadId) {
                                             activeConversationNeedsRefresh = true
@@ -3312,7 +3312,7 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun applyIncomingMessageEvent(event: JSONObject): Boolean {
+    private fun applyIncomingMessageEvent(event: JSONObject, resolvedThreadId: String = ""): Boolean {
         val nested = event.optJSONObject("message")
         val message = JSONObject(event.toString())
         if (nested != null) {
@@ -3333,10 +3333,13 @@ open class MainActivity : Activity() {
         }
         val metadata = message.optJSONObject("messageMetadata") ?: message.optJSONObject("message_metadata")
         val threadKey = metadata?.optJSONObject("threadKey") ?: metadata?.optJSONObject("thread_key")
+        val logData = event.optJSONObject("logMessageData")
         val messageId = value("messageID", "messageId", "message_id", "mid")
             .ifBlank { metadata?.optString("messageId").orEmpty().ifBlank { metadata?.optString("message_id").orEmpty() } }
+            .ifBlank { logData?.optString("messageId").orEmpty().ifBlank { logData?.optString("message_id").orEmpty() } }
         val senderId = value("senderID", "senderId", "author")
             .ifBlank { metadata?.optString("actorFbId").orEmpty().ifBlank { metadata?.optString("actor_fbid").orEmpty() } }
+            .ifBlank { logData?.optString("actorFbId").orEmpty().ifBlank { logData?.optString("actor_fbid").orEmpty() } }
         val threadId = value("threadID", "threadId")
             .ifBlank {
                 threadKey?.optString("threadFbId").orEmpty().ifBlank {
@@ -3345,6 +3348,7 @@ open class MainActivity : Activity() {
                     }
                 }
             }
+            .ifBlank { resolvedThreadId }
         if (messageId.isBlank() || senderId.isBlank() || threadId.isBlank()) return false
         if (!message.has("messageReply")) {
             val reply = event.optJSONObject("messageReply") ?: event.optJSONObject("message_reply")
