@@ -2482,15 +2482,31 @@ open class MainActivity : Activity() {
             ).apply { setPadding(dp(8), dp(24), dp(8), dp(24)) })
         }
         if (threadHasMore || threadLoadMoreInFlight) {
-            container.addView(label(
+            val paginationFooter = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+            }
+            if (threadLoadMoreInFlight) {
+                paginationFooter.addView(ProgressBar(
+                    this, null, android.R.attr.progressBarStyleSmall
+                ).apply {
+                    isIndeterminate = true
+                    indeterminateDrawable?.setTint(blue)
+                    contentDescription = "Loading older conversations"
+                }, LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+                    marginEnd = dp(9)
+                })
+            }
+            paginationFooter.addView(label(
                 if (threadLoadMoreInFlight) "Loading older conversations…" else "Load older conversations",
                 13, blue, true
             ).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(14), dp(12), dp(14))
                 isClickable = !threadLoadMoreInFlight
                 setOnClickListener { loadMoreThreads() }
-            }, LinearLayout.LayoutParams(-1, dp(48)))
+            })
+            container.addView(paginationFooter, LinearLayout.LayoutParams(-1, dp(48)))
         }
         threadListScroll?.post {
             val view = threadListScroll
