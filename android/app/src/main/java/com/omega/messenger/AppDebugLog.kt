@@ -110,21 +110,28 @@ object AppDebugLog {
     }
 
     /** Internal app storage is independent of Android/data app-specific storage. */
-    private fun writeInternalCrash(context: Context, fileName: String, bytes: ByteArray): Boolean = try {
-        val directory = File(context.filesDir, CRASH_DIRECTORY)
-        if (!directory.exists() && !directory.mkdirs()) return false
-        val atomic = AtomicFile(File(directory, fileName))
-        val stream = atomic.startWrite()
-        try {
-            stream.write(bytes)
-            stream.fd.sync()
-            atomic.finishWrite(stream)
-        } catch (error: Exception) {
-            atomic.failWrite(stream)
-            throw error
+    private fun writeInternalCrash(context: Context, fileName: String, bytes: ByteArray): Boolean {
+        return try {
+            val directory = File(context.filesDir, CRASH_DIRECTORY)
+            if (!directory.exists() && !directory.mkdirs()) {
+                false
+            } else {
+                val atomic = AtomicFile(File(directory, fileName))
+                val stream = atomic.startWrite()
+                try {
+                    stream.write(bytes)
+                    stream.fd.sync()
+                    atomic.finishWrite(stream)
+                } catch (error: Exception) {
+                    atomic.failWrite(stream)
+                    throw error
+                }
+                true
+            }
+        } catch (_: Exception) {
+            false
         }
-        true
-    } catch (_: Exception) { false }
+    }
 
     private fun writeEmergencyText(context: Context, fileName: String, bytes: ByteArray) {
         try {
