@@ -403,8 +403,9 @@ class BackgroundMessagingService : Service() {
     /** Persist normalized FCA messages while the conversation UI is not running. */
     private fun persistIncomingMessage(event: JSONObject, item: JSONObject) {
         val eventType = event.optString("type").lowercase()
-        if (eventType != "message" && eventType != "message_reply") return
         val nested = event.optJSONObject("message")
+        if (eventType != "message" && eventType != "message_reply" &&
+            !(eventType == "event" && (event.has("messageID") || nested != null))) return
         val logData = event.optJSONObject("logMessageData")
         val metadata = nested?.optJSONObject("messageMetadata") ?: nested?.optJSONObject("message_metadata")
             ?: event.optJSONObject("messageMetadata") ?: event.optJSONObject("message_metadata")
