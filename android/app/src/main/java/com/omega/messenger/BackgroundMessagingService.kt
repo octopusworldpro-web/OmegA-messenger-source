@@ -216,6 +216,7 @@ class BackgroundMessagingService : Service() {
         if (appVisible || !sessionReady) return
         val generation = pollGeneration.incrementAndGet()
         pollExecutor.execute {
+            var consecutiveFailures = 0
             while (pollGeneration.get() == generation && !appVisible) {
                 try {
                     val response = FcaBridgeClient.call(
@@ -227,6 +228,7 @@ class BackgroundMessagingService : Service() {
                         Thread.sleep(1_000)
                         continue
                     }
+                    consecutiveFailures = 0
                     val responseLatestId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
                     val items = response.optJSONArray("events") ?: JSONArray()
                     if (items.length() > 0) {
@@ -263,7 +265,12 @@ class BackgroundMessagingService : Service() {
                     if (pollGeneration.get() == generation && !appVisible) {
                         AppDebugLog.recordException("WARN", "BACKGROUND", "Message event poll failed", error)
                         android.util.Log.w("OmegaBackground", "Message event poll failed", error)
-                        try { Thread.sleep(1_500) } catch (_: InterruptedException) { }
+                        consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(6)
+                        val retryDelay = (1_500L * (1L shl (consecutiveFailures - 1))).coerceAtMost(60_000L)
+                        try { Thread.sleep(retryDelay) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return@execute
+                        }
                     }
                 }
             }
