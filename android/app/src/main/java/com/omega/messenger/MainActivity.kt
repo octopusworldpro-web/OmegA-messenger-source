@@ -2603,9 +2603,8 @@ open class MainActivity : Activity() {
             val id = thread.optString("threadID")
             if (id.isBlank() || id == "null") continue
             val participants = thread.optJSONArray("participants") ?: JSONArray()
-            val baseTitle = threadDisplayTitle(thread, participants)
+            val title = threadDisplayTitle(thread, participants)
             val isServerMuted = NotificationMuteSync.isMuted(this, sessionUserId, id, thread)
-            val title = if (isServerMuted) "$baseTitle 🔕" else baseTitle
             val snippet = thread.optString("snippet").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             val cachedPreview = cachedThreadPreview(id)
             val threadTimestamp = listOf(thread.optString("lastMessageTimestamp"), thread.optString("lastMessageTime"),
@@ -2640,7 +2639,8 @@ open class MainActivity : Activity() {
                 title, preview, unreadCount, timeLabel, avatarUrl, isGroup,
                 onClick = { openConversation(id, title) },
                 onLongClick = { showConversationListMenu(thread) },
-                isActive = isActive
+                isActive = isActive,
+                isMuted = isServerMuted
             ))
             if (currentFolder == "PENDING" || currentFolder == "OTHER") {
                 val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, 0, 0, dp(8)) }
@@ -6346,6 +6346,44 @@ open class MainActivity : Activity() {
             setPadding(dp(18), dp(8), dp(18), dp(8))
         }
 
+    private inner class MutedBellDrawable(private val tint: Int) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = tint
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2.0f
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            val side = minOf(b.width(), b.height()).toFloat()
+            if (side <= 0f) return
+            val save = canvas.save()
+            canvas.translate(b.left.toFloat(), b.top.toFloat())
+            canvas.scale(side / 24f, side / 24f)
+            val bell = android.graphics.Path().apply {
+                moveTo(6f, 17f)
+                lineTo(7.2f, 15.5f)
+                lineTo(7.2f, 10.5f)
+                cubicTo(7.2f, 7.1f, 9.1f, 5f, 12f, 5f)
+                cubicTo(14.9f, 5f, 16.8f, 7.1f, 16.8f, 10.5f)
+                lineTo(16.8f, 15.5f)
+                lineTo(18f, 17f)
+                close()
+                moveTo(10f, 19f)
+                cubicTo(10.8f, 20.2f, 13.2f, 20.2f, 14f, 19f)
+            }
+            canvas.drawPath(bell, paint)
+            canvas.drawLine(4f, 4f, 20f, 20f, paint)
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     private fun chatRow(
         name: String,
         preview: String,
@@ -6355,7 +6393,8 @@ open class MainActivity : Activity() {
         isGroup: Boolean,
         onClick: () -> Unit,
         onLongClick: (() -> Unit)? = null,
-        isActive: Boolean = false
+        isActive: Boolean = false,
+        isMuted: Boolean = false
     ): View {
         val unread = unreadCount > 0
         val row = LinearLayout(this).apply {
@@ -6399,6 +6438,16 @@ open class MainActivity : Activity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (isMuted) {
+            titleLine.addView(ImageView(this).apply {
+                setImageDrawable(MutedBellDrawable(muted))
+                contentDescription = "Muted conversation"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                leftMargin = dp(4)
+                rightMargin = dp(3)
+            })
+        }
         if (timestamp.isNotBlank()) titleLine.addView(label(timestamp, 10, if (unread) blue else muted, unread).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(5), 0, 0, 0)
@@ -6855,7 +6904,11 @@ open class MainActivity : Activity() {
                 startChatHead(threadId, title, avatar)
             }),
             Triple("ⓘ", "Conversation details", { showConversationInfo(thread) }),
-            Triple("◷", "Mute notifications", { showThreadMuteDialog(threadId) }),
+            Triple("◷", if (NotificationMuteSync.isMuted(this, sessionUserId, threadId, thread)) "Unmute notifications" else "Mute notifications", {
+                if (NotificationMuteSync.isMuted(this, sessionUserId, threadId, thread)) {
+                    runThreadActionFor(threadId, "mute", JSONObject().put("seconds", 0))
+                } else showThreadMuteDialog(threadId)
+            }),
             Triple("▣", if (archived) "Unarchive conversation" else "Archive conversation", {
                 runThreadActionFor(threadId, "archive", JSONObject().put("enabled", !archived))
             }),
@@ -6872,7 +6925,7 @@ open class MainActivity : Activity() {
 
     private fun showThreadMuteDialog(threadId: String) {
         val labels = arrayOf("1 hour", "8 hours", "24 hours", "Until I turn it back on")
-        val seconds = intArrayOf(3600, 28800, 86400, 31536000)
+        val seconds = intArrayOf(3600, 28800, 86400, -1)
         dialogBuilder().setTitle("Mute notifications")
             .setItems(labels) { _, index ->
                 runThreadActionFor(threadId, "mute", JSONObject().put("seconds", seconds[index]))
@@ -6886,7 +6939,11 @@ open class MainActivity : Activity() {
             Triple("✎", "Rename group", { inputDialog("Rename group", thread.optString("name"), "Save") { value -> runThreadAction("rename", JSONObject().put("title", value)) } }),
             Triple("☺", "Change chat emoji", { inputDialog("Chat emoji", "❤️", "Apply") { value -> runThreadAction("emoji", JSONObject().put("emoji", value)) } }),
             Triple("◉", "Change chat color", { showThreadColorDialog() }),
-            Triple("◷", "Mute notifications", { showMuteDialog() }),
+            Triple("◷", if (NotificationMuteSync.isMuted(this, sessionUserId, selectedThreadId, thread)) "Unmute notifications" else "Mute notifications", {
+                if (NotificationMuteSync.isMuted(this, sessionUserId, selectedThreadId, thread)) {
+                    runThreadAction("mute", JSONObject().put("seconds", 0))
+                } else showMuteDialog()
+            }),
             Triple("▣", if (currentFolder == "ARCHIVED") "Unarchive conversation" else "Archive conversation", { runThreadAction("archive", JSONObject().put("enabled", currentFolder != "ARCHIVED")) }),
             Triple("☷", "Create poll", { showPollDialog() }),
             Triple("＋", "Add members", { inputDialog("Member Facebook IDs (comma separated)", "", "Add") { value ->
@@ -6965,7 +7022,7 @@ open class MainActivity : Activity() {
 
     private fun showMuteDialog() {
         val labels = arrayOf("1 hour", "8 hours", "24 hours", "Until I turn it back on")
-        val seconds = intArrayOf(3600, 28800, 86400, 31536000)
+        val seconds = intArrayOf(3600, 28800, 86400, -1)
         dialogBuilder().setTitle("Mute notifications")
             .setItems(labels) { _, index ->
                 runThreadAction("mute", JSONObject().put("seconds", seconds[index]))
@@ -7073,12 +7130,18 @@ open class MainActivity : Activity() {
             try {
                 FcaBridgeClient.call("threadAction", payload, 60000)
                 if (action == "mute") {
-                    val seconds = extra.optLong("seconds", 0L).coerceAtLeast(0L)
-                    val until = System.currentTimeMillis() + seconds * 1000L
+                    val seconds = extra.optLong("seconds", 0L)
+                    val refreshed = NotificationMuteSync.refreshThreadNow(this, sessionUserId, threadId)
+                    if (!refreshed) throw IllegalStateException("Messenger did not confirm the mute update")
+                    val verifiedMuted = NotificationMuteSync.isMuted(this, sessionUserId, threadId, findThread(threadId))
+                    if ((seconds == 0L && verifiedMuted) || (seconds != 0L && !verifiedMuted)) {
+                        throw IllegalStateException("Messenger mute state did not match the requested change")
+                    }
                     ExternalPreferences.get(this, "omega_thread_mutes").edit()
-                        .putLong("${sessionUserId}_${threadId}", until)
+                        .remove("${sessionUserId}_${threadId}")
                         .apply()
-                    AppDebugLog.record("INFO", "NOTIFICATIONS", "Saved mute state for conversation")
+                    AppDebugLog.record("INFO", "NOTIFICATIONS",
+                        if (seconds == 0L) "Messenger confirmed conversation unmuted" else "Messenger confirmed conversation muted")
                 }
                 handler.post {
                     toast("Conversation updated")
