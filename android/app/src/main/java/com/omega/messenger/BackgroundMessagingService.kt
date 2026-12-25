@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class BackgroundMessagingService : Service() {
     companion object {
@@ -57,6 +58,7 @@ class BackgroundMessagingService : Service() {
     }
     private val pollGeneration = AtomicLong(0)
     private val sessionRestoreInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val runtimeRestartAttempts = AtomicInteger(0)
     @Volatile private var appVisible = false
     @Volatile private var sessionReady = false
     @Volatile private var latestEventId = 0L
@@ -153,8 +155,21 @@ class BackgroundMessagingService : Service() {
                     status.contains("did not report ready", true) ||
                     status.contains("storage", true)
                 if (terminalFailure) sessionRestoreInFlight.set(false)
+                if (status.contains("Node.js runtime exited", true) ||
+                    status.contains("Node.js startup failed", true)) {
+                    sessionReady = false
+                    userId = ""
+                    pollGeneration.incrementAndGet()
+                    prefetchGeneration.incrementAndGet()
+                    val attempt = runtimeRestartAttempts.incrementAndGet().coerceAtMost(5)
+                    val retryDelay = (5_000L * (1L shl (attempt - 1))).coerceAtMost(60_000L)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (!sessionReady && !isDestroyed) ensureRuntimeAndSession()
+                    }, retryDelay)
+                }
                 return@start
             }
+            runtimeRestartAttempts.set(0)
             worker.execute {
                 try {
                     val stored = SessionVault.load(this) ?: throw IOException("No saved FCA session")
