@@ -310,6 +310,7 @@ class BackgroundMessagingService : Service() {
             val notificationAttachments = data.optJSONArray("attachments")
             val body = data.optString("text").takeIf { it.isNotBlank() }
                 ?: if (notificationAttachments != null && notificationAttachments.length() > 0) "Encrypted attachment" else "New encrypted message"
+            val notificationId = messageId.hashCode()
             val openIntent = PendingIntent.getActivity(
                 this, notificationId, Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -327,7 +328,7 @@ class BackgroundMessagingService : Service() {
                 .setAutoCancel(true)
                 .build()
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(messageId.hashCode(), notification)
+                .notify(notificationId, notification)
         }
     }
 
