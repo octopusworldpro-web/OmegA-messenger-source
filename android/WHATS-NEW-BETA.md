@@ -80,3 +80,6 @@ This file is the running record of user-visible changes made after the latest ve
 - **[FIX] Inbox loading:** Avoid optional profile lookups that delay the conversation list, allow slower thread requests to complete, and show a retry state instead of a false empty inbox when loading fails.
 - **[FIX] Real-time message sync:** Render wrapped incoming message events immediately and coalesce overlapping refreshes so newer messages are fetched after an active refresh completes.
 - **[SAFETY] User-controlled Android runtime:** Disable bot-only scheduling, humanizer behavior, saved-credential auto-login and remote control; stop login when Facebook presents a security checkpoint.
+
+- [UX] Faster return from Menu, People and Notifications: preserve and restore the existing inbox view tree and scroll position instead of rebuilding the conversation list.
+- [UI] Messenger-style message date separators: show Today, Yesterday, weekday names for recent days, and full dates for older messages; parse numeric and ISO timestamps consistently.

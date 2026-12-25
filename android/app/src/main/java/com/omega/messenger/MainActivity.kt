@@ -1696,6 +1696,12 @@ open class MainActivity : Activity() {
         root.addView(footer, LinearLayout.LayoutParams(-1, -2))
     }
 
+    private fun cacheChatsScreenIfVisible() {
+        if (currentScreen == "chats" && cachedChatsScreenChildren == null) {
+            cachedChatsScreenChildren = (0 until root.childCount).map { root.getChildAt(it) }
+        }
+    }
+
     private fun showChats(folder: String = "INBOX", onThreadsLoaded: (() -> Unit)? = null) {
         val previousScreen = currentScreen
         val previousFolder = currentFolder
@@ -1712,7 +1718,7 @@ open class MainActivity : Activity() {
         conversationStatusLabel = null
         conversationPresenceDot = null
         root.animate().cancel()
-        val cachedChildren = if (previousScreen == "conversation" && folder == previousFolder) cachedChatsScreenChildren else null
+        val cachedChildren = if (folder == previousFolder && previousScreen != "loading") cachedChatsScreenChildren else null
         if (cachedChildren != null) {
             root.removeAllViews()
             cachedChildren.forEach { child ->
@@ -3983,8 +3989,28 @@ open class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener { loadOlderMessages(selectedThreadId) }
         })
+        var previousMessageDay: String? = null
         for (index in renderStartIndex until renderEndIndex) {
             val message = messages.optJSONObject(index) ?: continue
+            val messageTimestamp = parseTimestampMillis(message.optString("timestamp"))
+            if (messageTimestamp != null) {
+                val messageDay = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT)
+                    .format(java.util.Date(messageTimestamp))
+                if (messageDay != previousMessageDay) {
+                    val dayLabel = formatMessageDayDivider(messageTimestamp)
+                    if (dayLabel.isNotBlank()) {
+                        container.addView(label(dayLabel, 11, muted, true).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(dp(14), dp(8), dp(14), dp(8))
+                            background = rounded(surface, 16)
+                        }, LinearLayout.LayoutParams(-2, -2).apply {
+                            gravity = Gravity.CENTER
+                            setMargins(0, dp(10), 0, dp(10))
+                        })
+                    }
+                    previousMessageDay = messageDay
+                }
+            }
             val sender = message.optString("senderID")
             val mine = sender.isNotBlank() && sender == sessionUserId
             val deleted = message.optBoolean("isDeleted", false) || message.optBoolean("isUnsent", false)
@@ -6758,6 +6784,7 @@ open class MainActivity : Activity() {
     }
 
     private fun showPeople() {
+        cacheChatsScreenIfVisible()
         currentScreen = "people"
         root.animate().cancel()
         root.removeAllViews()
@@ -7333,6 +7360,7 @@ open class MainActivity : Activity() {
     }
 
     private fun showNotifications() {
+        cacheChatsScreenIfVisible()
         currentScreen = "notifications"
         root.animate().cancel()
         root.removeAllViews()
@@ -8358,6 +8386,7 @@ open class MainActivity : Activity() {
     }
 
     private fun showSettings() {
+        cacheChatsScreenIfVisible()
         currentScreen = "settings"
         root.animate().cancel()
         root.removeAllViews()
@@ -9213,11 +9242,47 @@ open class MainActivity : Activity() {
         catch (_: Exception) { toast("Cannot open this attachment.") }
     }
 
-    private fun formatTimestamp(raw: String): String = try {
-        val value = raw.toLong()
-        val millis = if (value < 1000000000000L) value * 1000 else value
-        java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(millis))
-    } catch (_: Exception) { "" }
+    private fun parseTimestampMillis(raw: String): Long? {
+        val value = raw.trim()
+        if (value.isBlank() || value == "null") return null
+        value.toLongOrNull()?.let { numeric ->
+            return if (numeric < 1_000_000_000_000L) numeric * 1000L else numeric
+        }
+        return try {
+            java.time.Instant.parse(value).toEpochMilli()
+        } catch (_: Exception) {
+            try { java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() }
+            catch (_: Exception) {
+                try { java.time.LocalDateTime.parse(value)
+                    .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+                catch (_: Exception) { null }
+            }
+        }
+    }
+
+    private fun formatTimestamp(raw: String): String {
+        val millis = parseTimestampMillis(raw) ?: return ""
+        return try {
+            java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+                .format(java.util.Date(millis))
+        } catch (_: Exception) { "" }
+    }
+
+    private fun formatMessageDayDivider(timestampMillis: Long): String {
+        val zone = java.time.ZoneId.systemDefault()
+        val messageDate = java.time.Instant.ofEpochMilli(timestampMillis).atZone(zone).toLocalDate()
+        val today = java.time.LocalDate.now(zone)
+        val daysAgo = java.time.temporal.ChronoUnit.DAYS.between(messageDate, today)
+        return when (daysAgo) {
+            0L -> "Today"
+            1L -> "Yesterday"
+            in 2L..6L -> messageDate.dayOfWeek.getDisplayName(
+                java.time.format.TextStyle.FULL, java.util.Locale.getDefault()
+            )
+            else -> java.text.SimpleDateFormat("MMMM d, yyyy", java.util.Locale.getDefault())
+                .format(java.util.Date(timestampMillis))
+        }
+    }
 
     private fun formatConversationTimestamp(raw: String): String {
         if (raw.isBlank() || raw == "null") return ""

@@ -311,6 +311,8 @@ jobs:
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
             [IMPROVEMENT] Conversation cache hot path: reuse the existing in-memory snapshot when reopening a chat and skip redundant deep copies of the same array, avoiding full-history JSON serialization on the navigation path.
+            [UX] Faster return from Menu, People and Notifications: preserve and restore the existing inbox view tree and scroll position instead of rebuilding the conversation list.
+            [UI] Messenger-style message date separators: show Today, Yesterday, weekday names for recent days, and full dates for older messages; parse numeric and ISO timestamps consistently.
             [IMPROVEMENT] Instant conversation navigation: retain the inbox view tree while a chat is open and restore it on Back without rebuilding the inbox; render cached histories in 40-message windows and reveal older cached messages before requesting another network page.
             [FIX] E2EE inbox preview freshness: update stale list snippets from newer decrypted messages even when the message itself is already cached; normalize timestamp units and reject older snapshot previews.
             [FIX] E2EE realtime inbox previews: route decrypted Messenger events through the shared incoming-message pipeline so inbox rows, timestamps, and encrypted history update together; resolve hybrid IDs against server thread keys and ignore delayed preview regressions.
