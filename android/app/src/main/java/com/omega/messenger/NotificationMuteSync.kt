@@ -106,6 +106,24 @@ object NotificationMuteSync {
         }
     }
 
+    fun refreshThreadNow(context: Context, userId: String, threadId: String): Boolean {
+        if (userId.isBlank() || threadId.isBlank()) return false
+        return try {
+            val response = FcaBridgeClient.call(
+                "threadMuteStatus",
+                JSONObject().put("threadIds", JSONArray().put(threadId)),
+                15_000
+            )
+            val info = response.optJSONObject("threads")?.optJSONObject(threadId) ?: return false
+            updateServerThread(context, userId, threadId, info.opt("muteUntil"), System.currentTimeMillis())
+            true
+        } catch (error: Exception) {
+            AppDebugLog.recordException("WARN", "NOTIFICATIONS",
+                "Could not verify Messenger mute state after update", error)
+            false
+        }
+    }
+
     private fun mergeSnapshot(context: Context, userId: String, rows: JSONArray) {
         val cached = ThreadCache.load(context, userId, "INBOX") ?: JSONArray()
         val byId = LinkedHashMap<String, JSONObject>()
@@ -174,6 +192,7 @@ object NotificationMuteSync {
             is String -> raw.trim().toLongOrNull() ?: 0L
             else -> 0L
         }
+        if (parsed == -1L) return true
         if (parsed <= 0L) return false
         val untilMillis = if (parsed < 1_000_000_000_000L) parsed * 1000L else parsed
         return untilMillis > now
