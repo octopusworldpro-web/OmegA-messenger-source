@@ -26,7 +26,7 @@ class BackgroundSyncRecoveryWorker(
 ) : Worker(appContext, params) {
 
     override fun doWork(): Result {
-        if (!SessionVault.hasSession(applicationContext)) return Result.success()
+        if (SessionVault.load(applicationContext) == null) return Result.success()
         if (isMessagingServiceRunning()) return Result.success()
 
         return try {
