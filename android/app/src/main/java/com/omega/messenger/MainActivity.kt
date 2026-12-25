@@ -1990,8 +1990,7 @@ open class MainActivity : Activity() {
                         threadItems = items
                         val serverCursor = result.optLong("nextCursor").takeIf { it > 0L }
                         val fallbackCursor = threadCursorFromRows(fetched)
-                        val serverHasMore = result.optBoolean("hasMore", false) ||
-                            result.optInt("pages", 0) >= 5 || fetched.length() >= 200
+                        val serverHasMore = result.optBoolean("hasMore", false) || fetched.length() >= 200
                         // The bridge can finish a capped batch with hasMore=true even when
                         // nextCursor is absent/null in a partial response. Derive the cursor
                         // from the final returned row before deciding pagination is finished.
@@ -2527,30 +2526,18 @@ open class MainActivity : Activity() {
                 14, muted, false
             ).apply { setPadding(dp(8), dp(24), dp(8), dp(24)) })
         }
-        if (threadHasMore || threadLoadMoreInFlight) {
+        if (threadLoadMoreInFlight) {
             val paginationFooter = FrameLayout(this).apply {
-                setPadding(dp(12), dp(8), dp(12), dp(8))
                 minimumHeight = dp(56)
-                contentDescription = if (threadLoadMoreInFlight) {
-                    "Loading more conversations"
-                } else {
-                    "More conversations available"
-                }
-                isClickable = !threadLoadMoreInFlight
-                setOnClickListener { loadMoreThreads() }
+                contentDescription = "Loading more conversations"
             }
-            if (threadLoadMoreInFlight) {
-                paginationFooter.addView(ProgressBar(
-                    this, null, android.R.attr.progressBarStyle
-                ).apply {
-                    isIndeterminate = true
-                    indeterminateDrawable?.setTint(blue)
-                    contentDescription = "Loading more conversations"
-                }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
-            } else {
-                paginationFooter.addView(label(" ", 1, muted, false),
-                    FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
-            }
+            paginationFooter.addView(ProgressBar(
+                this, null, android.R.attr.progressBarStyle
+            ).apply {
+                isIndeterminate = true
+                indeterminateDrawable?.setTint(blue)
+                contentDescription = "Loading more conversations"
+            }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
             container.addView(paginationFooter, LinearLayout.LayoutParams(-1, dp(56)))
         }
         threadListScroll?.post {
