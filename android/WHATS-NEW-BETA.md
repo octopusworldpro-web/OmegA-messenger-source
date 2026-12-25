@@ -38,6 +38,9 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Foreground/background event polling:** enforce one shared MQTT event long-poll across the Activity and background service, suppress overlapping requests during app lifecycle transitions, and add a short retry delay for skipped/failed polls.
+- **[IMPROVEMENT] Session request stability:** stop the background poll generation when the foreground start action arrives, avoiding a stale background poll competing with the active screen.
+
 - **[FIX] Facebook history response compatibility:** recognize additional message-list/edge/page envelope variants, safely identify message arrays under renamed Facebook response keys, and include sanitized response-shape diagnostics when the server returns an unknown envelope.
 - **[FIX] E2EE reply previews:** resolve quoted encrypted messages by paging the decrypted local E2EE history instead of sending encrypted message IDs to the ordinary FCA history endpoint; bound retries and cache failures briefly.
 - **[IMPROVEMENT] Inbox request pacing:** coalesce event-driven inbox reconciliation and enforce a 15-second cooldown so incomplete event bursts do not trigger repeated full thread-list requests.

@@ -121,6 +121,7 @@ class BackgroundMessagingService : Service() {
             }
             ACTION_START -> {
                 appVisible = true
+                pollGeneration.incrementAndGet()
                 ensureRuntimeAndSession()
             }
             null -> {
@@ -201,6 +202,10 @@ class BackgroundMessagingService : Service() {
                         JSONObject().put("after", latestEventId),
                         25_000
                     )
+                    if (response.optBoolean("_pollSkipped")) {
+                        Thread.sleep(1_000)
+                        continue
+                    }
                     latestEventId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
                     val items = response.optJSONArray("events") ?: JSONArray()
                     if (items.length() > 0) {

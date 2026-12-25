@@ -9,10 +9,15 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
 import android.os.SystemClock
 
 object FcaBridgeClient {
     private val requestIds = AtomicLong(0)
+    // Activity and the background service can overlap briefly during lifecycle
+    // transitions. Only one long-poll may own the MQTT event stream at a time.
+    private val eventPollInFlight = AtomicBoolean(false)
     @Volatile private var bridgePort: Int = 0
     @Volatile private var bridgeToken: String = ""
 
@@ -32,6 +37,13 @@ object FcaBridgeClient {
         val port = bridgePort
         val token = bridgeToken
         if (port == 0 || token.isBlank()) throw IOException("FCA runtime bridge is not ready")
+        val ownsEventPoll = method == "events" && eventPollInFlight.compareAndSet(false, true)
+        if (method == "events" && !ownsEventPoll) {
+            return JSONObject()
+                .put("_pollSkipped", true)
+                .put("latestId", payload.optLong("after"))
+                .put("events", JSONArray())
+        }
         val startedAt = SystemClock.elapsedRealtime()
         AppDebugLog.record("INFO", "FCA", "Request started: $method")
         val socket = Socket()
@@ -74,6 +86,7 @@ object FcaBridgeClient {
             throw error
         } finally {
             try { socket.close() } catch (_: Exception) { }
+            if (ownsEventPoll) eventPollInFlight.set(false)
         }
     }
 }

@@ -215,10 +215,15 @@ open class MainActivity : Activity() {
         override fun run() {
             if (!polling || !pollInFlight.compareAndSet(false, true)) return
             eventIo.execute {
+                var pollSkipped = false
                 try {
                     // Node keeps this request open until MQTT delivers an event. This avoids
                     // repeatedly fetching message history just to discover new messages.
                     val response = FcaBridgeClient.call("events", JSONObject().put("after", latestEventId), 25_000)
+                    if (response.optBoolean("_pollSkipped")) {
+                        pollSkipped = true
+                        return@execute
+                    }
                     val incoming = response.optJSONArray("events") ?: JSONArray()
                     val latest = response.optLong("latestId", latestEventId)
                     handler.post {
@@ -366,10 +371,11 @@ open class MainActivity : Activity() {
                         }
                     }
                 } catch (_: Exception) {
-                    // Reconnect immediately; the next long-poll waits for the next MQTT event.
+                    // Back off briefly on bridge errors rather than spinning requests.
+                    pollSkipped = true
                 } finally {
                     pollInFlight.set(false)
-                    if (polling) handler.post(this)
+                    if (polling) handler.postDelayed(this, if (pollSkipped) 1_000L else 0L)
                 }
             }
         }
@@ -542,8 +548,8 @@ open class MainActivity : Activity() {
         if (sessionUserId.isNotBlank()) {
             polling = false
             handler.removeCallbacks(eventPoll)
-        handler.removeCallbacks(eventDrivenInboxRefreshTask)
-        eventDrivenInboxRefreshScheduled = false
+            handler.removeCallbacks(eventDrivenInboxRefreshTask)
+            eventDrivenInboxRefreshScheduled = false
             sendBackgroundServiceAction(BackgroundMessagingService.ACTION_BACKGROUND, latestEventId)
         }
         super.onStop()
@@ -567,6 +573,8 @@ open class MainActivity : Activity() {
         }
         polling = false
         handler.removeCallbacks(eventPoll)
+        handler.removeCallbacks(eventDrivenInboxRefreshTask)
+        eventDrivenInboxRefreshScheduled = false
         if (e2eeReceiverRegistered) {
             try { unregisterReceiver(e2eeEventReceiver) } catch (_: Exception) { }
             e2eeReceiverRegistered = false
