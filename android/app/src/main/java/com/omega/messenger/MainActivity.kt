@@ -3421,8 +3421,11 @@ open class MainActivity : Activity() {
         for (source in listOf(older, newer)) {
             for (i in 0 until source.length()) {
                 val item = source.optJSONObject(i) ?: continue
+                val senderKey = item.optString("senderID").ifBlank { item.optString("senderId") }
+                val timestampKey = item.optString("timestamp").ifBlank { item.optString("timestampMs") }
                 val id = item.optString("messageID").ifBlank {
-                    "${item.optString("senderID")}:${item.optString("timestamp")}:${item.optString("body")}"
+                    if (senderKey.isNotBlank() && timestampKey.isNotBlank()) "$senderKey:$timestampKey"
+                    else item.optString("messageId").ifBlank { item.optString("id") }
                 }
                 val existing = byId[id]
                 var incoming = JSONObject(item.toString())
