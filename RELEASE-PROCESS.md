@@ -44,9 +44,10 @@ This path does not create a public release or update `latest-beta.json`.
    - Stable `0.1.8` → Beta `0.1.9-beta.N`
    - Stable `0.1.9` → Beta `0.1.10-beta.N`
    The Stable release does **not** need to be advanced to the next target before publishing Beta.
-3. GitHub Actions → **OmegA Messenger Android APK** → Run workflow on `main`.
-4. Set `publish` to `true`, then run it. Leave it `false` for a build-only artifact.
-5. The workflow uses the Actions run number for `N`, publishes tag `beta-X.Y.(Z+1)-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
+3. Publish using either route:
+   - GitHub Actions → **OmegA Messenger Android APK** → Run workflow on `main`; set `publish` to `true`.
+   - Or push a watched-path commit to `main` whose HEAD commit message contains `[beta-release]` (example: `[beta-release] Publish OmegA Messenger Beta`). This is an explicit public-publish marker; an ordinary push remains build-only.
+4. The workflow uses the Actions run number for `N`, publishes tag `beta-X.Y.(Z+1)-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
 6. Verify the public Beta release and manifest as described in section 6.
 
 Required Beta secrets: `BETA_ACCESS_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, `RELEASES_REPO_TOKEN`.
