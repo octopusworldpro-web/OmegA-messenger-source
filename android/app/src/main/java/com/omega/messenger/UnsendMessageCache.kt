@@ -67,13 +67,25 @@ object UnsendMessageCache {
 
     fun applyTo(messages: JSONArray, event: JSONObject, threadId: String): JSONArray? {
         val id = targetId(event)
-        if (id.isBlank() || threadId.isBlank()) return null
+        if (threadId.isBlank()) return null
+        val values = sources(event)
+        val eventSenderId = values.asSequence().map { source ->
+            source.optString("senderID").ifBlank { source.optString("senderId") }
+        }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+        val eventTimestamp = values.asSequence().map { source ->
+            source.optString("timestamp").ifBlank { source.optString("timestampMs") }
+        }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
         val updated = JSONArray()
         var found = false
         for (index in 0 until messages.length()) {
             val original = messages.optJSONObject(index) ?: continue
             val copy = JSONObject(original.toString())
-            if (messageId(copy) == id) {
+            val cachedSender = copy.optString("senderID").ifBlank { copy.optString("senderId") }
+            val cachedTimestamp = copy.optString("timestamp").ifBlank { copy.optString("timestampMs") }
+            val idMatches = id.isNotBlank() && messageId(copy) == id
+            val stableFallbackMatches = eventSenderId.isNotBlank() && eventTimestamp.isNotBlank() &&
+                cachedSender == eventSenderId && cachedTimestamp == eventTimestamp
+            if (idMatches || stableFallbackMatches) {
                 // Keep the original body, emoji, attachments, reply context and reactions.
                 // Unsend is represented only by a Deleted marker in the renderer.
                 copy.put("isDeleted", true)
@@ -83,18 +95,21 @@ object UnsendMessageCache {
             updated.put(copy)
         }
         if (!found) {
-            val values = sources(event)
-            val timestamp = values.asSequence().map { source ->
-                source.optString("timestamp").toLongOrNull()
-                    ?: source.optString("timestampMs").toLongOrNull()?.div(1000)
-            }.firstOrNull { it != null } ?: (System.currentTimeMillis() / 1000)
-            val senderId = values.asSequence().map { source ->
-                source.optString("senderID").ifBlank { source.optString("senderId") }
-            }.firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+            val timestamp = eventTimestamp.toLongOrNull() ?: (System.currentTimeMillis() / 1000)
+            val senderId = eventSenderId
             val senderName = values.asSequence().map { source ->
                 source.optString("senderName").ifBlank { source.optString("authorName") }
             }.firstOrNull { it.isNotBlank() && it != "null" } ?: "Facebook user"
-            updated.put(JSONObject()
+            val eventBody = values.asSequence().map { source ->
+                source.optString("body").ifBlank { source.optString("text") }
+            }.firstOrNull {
+                it.isNotBlank() && it != "null" &&
+                    !it.equals("This message was unsent", true) &&
+                    !it.equals("This message was deleted", true)
+            }.orEmpty()
+            val eventAttachments = values.asSequence().mapNotNull { it.optJSONArray("attachments") }
+                .firstOrNull() ?: JSONArray()
+            val tombstone = JSONObject()
                 .put("messageID", id)
                 .put("threadID", threadId)
                 .put("timestamp", timestamp)
@@ -103,8 +118,9 @@ object UnsendMessageCache {
                 .put("type", "message")
                 .put("isDeleted", true)
                 .put("isUnsent", true)
-                .put("body", "This message was unsent")
-                .put("attachments", JSONArray()))
+                .put("body", eventBody.ifBlank { "This message was unsent" })
+                .put("attachments", eventAttachments)
+            updated.put(tombstone)
         }
         val sorted = JSONArray()
         (0 until updated.length()).mapNotNull { updated.optJSONObject(it) }
