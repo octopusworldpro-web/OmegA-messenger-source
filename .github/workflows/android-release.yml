@@ -8,7 +8,7 @@ on:
         description: "Stable version (for example 1.0.0; no beta/prerelease suffix)"
         required: true
         type: string
-        default: "0.1.7"
+        default: "0.1.8"
   # Also allow publishing by pushing a vX.Y.Z tag.
   push:
     tags:
@@ -89,6 +89,33 @@ jobs:
           cp -R "$(dirname "$HEADER")/." android/app/src/main/cpp/libnode/include/node/
           test -s android/app/src/main/cpp/libnode/include/node/node.h
           echo "Verified Node.js mobile runtime archive $VERSION"
+
+      - name: Set up Go for Messenger E2EE
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+          cache-dependency-path: android/e2ee/go.sum
+
+      - name: Build Messenger E2EE and Secure Storage Android AAR
+        shell: bash
+        working-directory: android/e2ee
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          test -d "$ANDROID_NDK_HOME"
+          go version
+          go mod tidy
+          go test ./...
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          gomobile init
+          mkdir -p ../app/libs
+          gomobile bind -target=android/arm64 -androidapi 30 -javapkg=com.omega.messenger.e2ee -ldflags="-s -w" -o ../app/libs/omega-e2ee.aar ./mobile
+          test -s ../app/libs/omega-e2ee.aar
+          echo "Built Messenger E2EE and Labyrinth Secure Storage AAR for Android ARM64"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
