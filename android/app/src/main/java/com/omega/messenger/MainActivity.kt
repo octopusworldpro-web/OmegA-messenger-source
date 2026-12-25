@@ -303,9 +303,6 @@ open class MainActivity : Activity() {
                                     threadKey?.optString("otherUserFbId").orEmpty(),
                                     threadKey?.optString("other_user_id").orEmpty()
                                 ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
-                                val eventType = event.optString("type")
-                                val isMessageEvent = eventType.equals("message", true) ||
-                                    eventType.equals("message_reply", true) || nestedMessage != null
                                 // Keep muted conversation activity in the in-app feed. OS
                                 // notification suppression is evaluated separately, so mentions pass.
                                 notificationEvents.add(0, JSONObject(item.toString()))

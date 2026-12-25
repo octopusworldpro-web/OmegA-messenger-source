@@ -267,6 +267,7 @@ jobs:
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
+            [FIX] Message notifications: keep the authenticated background event long-poll alive through the remote-messaging foreground service; notify for each unmuted incoming message, let structured mentions bypass conversation mute, and support foreground plus E2EE notifications with per-message notification IDs.
             [FIX] Inbox identity and pagination: resolve direct-thread names across numeric/string participant IDs and load older conversation pages as the inbox is scrolled, merging new pages with existing encrypted/local rows.
             [FIX] Group reply context: recover reply target IDs from nested reply/replied/quoted metadata when the original message is not in loaded history, then fetch the quoted original for its reply bubble.
             [FIX] E2EE inbox recovery: allow Messenger local-sync thread-range synchronization more time to recover from socket reconnects before reporting a timeout.

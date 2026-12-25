@@ -64,7 +64,7 @@ internal object NotificationPolicy {
         return when (value) {
             is JSONObject -> {
                 val idKeys = listOf("userId", "userID", "user_id", "id", "actorId", "actor_id", "targetId", "target_id")
-                if (idKeys.any { key -> value.optString(key).trim() == target }) true
+                if (value.has(target) || idKeys.any { key -> value.optString(key).trim() == target }) true
                 else {
                     val keys = value.keys()
                     var found = false
