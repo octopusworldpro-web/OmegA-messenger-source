@@ -1698,6 +1698,7 @@ open class MainActivity : Activity() {
 
     private fun showChats(folder: String = "INBOX", onThreadsLoaded: (() -> Unit)? = null) {
         val previousScreen = currentScreen
+        val previousFolder = currentFolder
         saveConversationPosition()
         currentScreen = "chats"
         currentFolder = folder
@@ -1711,7 +1712,7 @@ open class MainActivity : Activity() {
         conversationStatusLabel = null
         conversationPresenceDot = null
         root.animate().cancel()
-        val cachedChildren = if (previousScreen == "conversation" && folder == currentFolder) cachedChatsScreenChildren else null
+        val cachedChildren = if (previousScreen == "conversation" && folder == previousFolder) cachedChatsScreenChildren else null
         if (cachedChildren != null) {
             root.removeAllViews()
             cachedChildren.forEach { child ->
@@ -1726,6 +1727,7 @@ open class MainActivity : Activity() {
             refreshThreads(onThreadsLoaded)
             return
         }
+        cachedChatsScreenChildren = null
         root.removeAllViews()
         root.alpha = 1f
 
@@ -3002,7 +3004,7 @@ open class MainActivity : Activity() {
         val latestButton = actionButton("↓").apply {
             contentDescription = "Go to latest message"
             visibility = View.GONE
-            setOnClickListener { scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
+            setOnClickListener { renderMessages(currentMessages, scrollToBottom = true) }
         }
         conversationFrame.addView(oldestButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
             setMargins(0, dp(12), dp(12), 0)
@@ -3129,6 +3131,10 @@ open class MainActivity : Activity() {
                     if (threadId != selectedThreadId || currentScreen != "conversation" || cached.length() == 0) return@post
                     val merged = mergeMessages(cached, currentMessages)
                     if (merged.toString() != currentMessages.toString()) {
+                        val initialStart = (inMemorySnapshot.length() - messageRenderWindowSize).coerceAtLeast(0)
+                        if (messageRenderStartIndices[threadId] == initialStart) {
+                            messageRenderStartIndices[threadId] = (merged.length() - messageRenderWindowSize).coerceAtLeast(0)
+                        }
                         currentMessages = merged
                         messageMemoryCache[threadId] = JSONArray(merged.toString())
                         renderMessages(merged, scrollToBottom = false)
@@ -3317,13 +3323,16 @@ open class MainActivity : Activity() {
         // Jump only within the messages already in memory; do not fetch another page.
         // Suppress the near-top pagination listener for this immediate programmatic jump.
         jumpingToOldestLoadedMessages = true
-        scroll.scrollTo(0, 0)
-        // ScrollView may dispatch its scroll callback after scrollTo returns.
-        // Keep pagination suppressed through the next UI frames so this jump
-        // never starts an unnecessary older-message request.
-        scroll.postDelayed({
-            if (currentScreen == "conversation") jumpingToOldestLoadedMessages = false
-        }, 400L)
+        messageRenderStartIndices[selectedThreadId] = 0
+        renderMessages(currentMessages, scrollToBottom = false)
+        scroll.post {
+            scroll.scrollTo(0, 0)
+            // Keep pagination suppressed through the next UI frames so this jump
+            // never starts an unnecessary older-message request.
+            scroll.postDelayed({
+                if (currentScreen == "conversation") jumpingToOldestLoadedMessages = false
+            }, 400L)
+        }
     }
 
     private fun loadOlderMessages(threadId: String, onComplete: (() -> Unit)? = null) {
@@ -3923,6 +3932,7 @@ open class MainActivity : Activity() {
             (messageRenderStartIndices[selectedThreadId] ?: (messages.length() - messageRenderWindowSize).coerceAtLeast(0))
                 .coerceIn(0, messages.length())
         }
+        val renderEndIndex = minOf(messages.length(), renderStartIndex + messageRenderWindowSize)
         messageRenderStartIndices[selectedThreadId] = renderStartIndex
         val senderAvatarUrls = linkedMapOf<String, String>()
         fun firstAvatarUrl(source: JSONObject): String =
@@ -3931,7 +3941,7 @@ open class MainActivity : Activity() {
                 .map { source.optString(it).trim() }
                 .firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
                 .orEmpty()
-        for (index in renderStartIndex until messages.length()) {
+        for (index in renderStartIndex until renderEndIndex) {
             val item = messages.optJSONObject(index) ?: continue
             val senderId = item.optString("senderID").ifBlank { item.optString("senderId") }
             val photo = firstAvatarUrl(item)
@@ -3948,7 +3958,7 @@ open class MainActivity : Activity() {
             }
         }
         var avatarMetadataChanged = false
-        for (index in renderStartIndex until messages.length()) {
+        for (index in renderStartIndex until renderEndIndex) {
             val item = messages.optJSONObject(index) ?: continue
             val senderId = item.optString("senderID").ifBlank { item.optString("senderId") }
             val knownPhoto = senderAvatarUrls[senderId].orEmpty()
@@ -3973,7 +3983,7 @@ open class MainActivity : Activity() {
             setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener { loadOlderMessages(selectedThreadId) }
         })
-        for (index in renderStartIndex until messages.length()) {
+        for (index in renderStartIndex until renderEndIndex) {
             val message = messages.optJSONObject(index) ?: continue
             val sender = message.optString("senderID")
             val mine = sender.isNotBlank() && sender == sessionUserId
