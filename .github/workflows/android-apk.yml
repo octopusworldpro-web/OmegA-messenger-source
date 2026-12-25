@@ -153,7 +153,7 @@ jobs:
           set -euo pipefail
           STABLE_VERSION="0.1.9"
           CHANNEL="beta"
-          VERSION_NAME="0.1.9-beta.${GITHUB_RUN_NUMBER}"
+          VERSION_NAME=""
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
           PUBLISH="false"
@@ -177,30 +177,34 @@ jobs:
             fi
           fi
 
-          if [ "$CHANNEL" = "beta" ] && [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; then
-            # Beta publication is locked until the configured Stable version has
-            # completed publication, including its non-prerelease tag, APK asset,
-            # and matching latest-stable.json manifest.
-            STABLE_TAG="v$STABLE_VERSION"
+          if [ "$CHANNEL" = "beta" ]; then
+            # Beta always follows the latest actually published Stable version:
+            # Stable 0.1.8 -> Beta 0.1.9-beta.N; Stable 0.1.9 -> Beta 0.1.10-beta.N.
             STABLE_MANIFEST_B64="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/contents/latest-stable.json" --jq '.content')"
             STABLE_MANIFEST="$(printf '%s' "$STABLE_MANIFEST_B64" | base64 --decode)"
-            printf '%s' "$STABLE_MANIFEST" | jq -e --arg version "$STABLE_VERSION" --arg tag "$STABLE_TAG" '
-              .channel == "stable" and .versionName == $version and .tagName == $tag and
-              (.apkUrl | type == "string" and length > 0) and
-              (.publishedAtMillis | type == "number" and . > 0)
-            ' >/dev/null || {
-              echo "::error::Beta publication is locked. Publish and verify Stable $STABLE_TAG first; build-only Beta remains available."
+            STABLE_VERSION_PUBLISHED="$(printf '%s' "$STABLE_MANIFEST" | jq -er '
+              select(.channel == "stable") |
+              .versionName |
+              select(type == "string" and test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))
+            ')" || {
+              echo "::error::Cannot determine Beta version: latest-stable.json is missing or invalid."
               exit 1
             }
+            STABLE_TAG="v$STABLE_VERSION_PUBLISHED"
             STABLE_RELEASE="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$STABLE_TAG")"
             printf '%s' "$STABLE_RELEASE" | jq -e --arg tag "$STABLE_TAG" '
               .tag_name == $tag and .draft == false and .prerelease == false and
               any(.assets[]; .name == "omega-messenger-stable.apk")
             ' >/dev/null || {
-              echo "::error::Beta publication is locked because Stable $STABLE_TAG is not fully published with its stable APK asset."
+              echo "::error::The latest Stable manifest does not point to a published Stable release with its APK asset."
               exit 1
             }
-            PUBLISH="true"
+            IFS=. read -r STABLE_MAJOR STABLE_MINOR STABLE_PATCH <<< "$STABLE_VERSION_PUBLISHED"
+            BETA_BASE_VERSION="$STABLE_MAJOR.$STABLE_MINOR.$((10#$STABLE_PATCH + 1))"
+            VERSION_NAME="${BETA_BASE_VERSION}-beta.${GITHUB_RUN_NUMBER}"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; then
+              PUBLISH="true"
+            fi
           fi
 
           # Keep Android versionCode monotonic across both release channels.
