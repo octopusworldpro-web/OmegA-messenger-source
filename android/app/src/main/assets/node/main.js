@@ -291,7 +291,8 @@ async function handle(method, payload) {
       let hasMore = false;
       const rowsById = new Map();
       let pages = 0;
-      while (rowsById.size < limit && pages < 5) {
+      // A 200-row batch needs up to nine 24-row Messenger pages.
+      while (rowsById.size < limit && pages < 9) {
         // Messenger's thread-list endpoint currently caps a page at 24 rows.
         // Requesting 100 makes a short page look like the end of the inbox.
         const pageLimit = Math.min(24, limit - rowsById.size);
