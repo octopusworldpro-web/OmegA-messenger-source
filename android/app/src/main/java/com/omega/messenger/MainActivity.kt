@@ -1706,8 +1706,7 @@ open class MainActivity : Activity() {
         conversationPresenceDot = null
         root.animate().cancel()
         root.removeAllViews()
-        root.alpha = 0.94f
-        root.animate().alpha(1f).setDuration(170).start()
+        root.alpha = 1f
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2465,7 +2464,9 @@ open class MainActivity : Activity() {
         // after it completes instead of silently dropping the newer inbox state.
         if (threadRefreshQueued) {
             threadRefreshQueued = false
-            if (sessionUserId.isNotBlank() && currentScreen == "chats") refreshThreads()
+            if (sessionUserId.isNotBlank() && currentScreen == "chats") {
+                scheduleEventDrivenInboxRefresh(1_500L)
+            }
         }
     }
 
@@ -2778,8 +2779,7 @@ open class MainActivity : Activity() {
         selectedMessageIds.clear()
         root.animate().cancel()
         root.removeAllViews()
-        root.alpha = 0.94f
-        root.animate().alpha(1f).setDuration(170).start()
+        root.alpha = 1f
         val thread = findThread(threadId)
         val participants = thread?.optJSONArray("participants") ?: JSONArray()
         val currentThreadType = thread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
@@ -7203,28 +7203,18 @@ open class MainActivity : Activity() {
                 FcaBridgeClient.call("threadAction", payload, 60000)
                 if (action == "mute") {
                     val seconds = extra.optLong("seconds", 0L)
-                    val refreshed = NotificationMuteSync.refreshThreadNow(
-                        this, sessionUserId, serverThreadId, threadId
+                    NotificationMuteSync.applyActionState(
+                        this, sessionUserId, serverThreadId, threadId, seconds
                     )
-                    if (!refreshed) throw IllegalStateException("Messenger did not confirm the mute update")
-                    val verifiedMuted = NotificationMuteSync.isMuted(this, sessionUserId, threadId, findThread(threadId))
-                    if ((seconds == 0L && verifiedMuted) || (seconds != 0L && !verifiedMuted)) {
-                        throw IllegalStateException("Messenger mute state did not match the requested change")
-                    }
-                    ExternalPreferences.get(this, "omega_thread_mutes").edit()
-                        .remove("${sessionUserId}_${threadId}")
-                        .apply()
                     AppDebugLog.record("INFO", "NOTIFICATIONS",
-                        if (seconds == 0L) "Messenger confirmed conversation unmuted" else "Messenger confirmed conversation muted")
+                        if (seconds == 0L) "Applied successful Messenger unmute action locally" else "Applied successful Messenger mute action locally")
                 }
                 handler.post {
                     toast("Conversation updated")
                     if (returnToChats) showChats()
-                    else {
-                        refreshThreads()
-                        if (currentScreen == "conversation" && selectedThreadId == threadId) {
-                            openConversation(threadId, selectedThreadName)
-                        }
+                    else if (currentScreen == "chats") refreshThreads()
+                    else if (action != "mute" && currentScreen == "conversation" && selectedThreadId == threadId) {
+                        openConversation(threadId, selectedThreadName)
                     }
                 }
             } catch (error: Exception) {

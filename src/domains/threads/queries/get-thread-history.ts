@@ -362,8 +362,14 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
     if (current.depth > 24 || value == null) continue;
     if (typeof value === "string") {
       const trimmed = value.trim();
-      if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
-        try { queue.push({ value: JSON.parse(trimmed), path: current.path + ".<json>", depth: current.depth + 1 }); } catch { /* Ignore ordinary string fields. */ }
+      // Some Facebook batch envelopes embed an anti-XSSI-prefixed JSON body
+      // inside o0.data instead of returning the decoded object directly.
+      const embedded = trimmed.replace(
+        /^(?:for\s*\(\s*;;\s*\)\s*;|while\s*\(\s*1\s*\)\s*;|\)\]\}',?\s*)/,
+        ""
+      ).trim();
+      if ((embedded.startsWith("{") && embedded.endsWith("}")) || (embedded.startsWith("[") && embedded.endsWith("]"))) {
+        try { queue.push({ value: JSON.parse(embedded), path: current.path + ".<json>", depth: current.depth + 1 }); } catch { /* Ignore ordinary string fields. */ }
       }
       continue;
     }

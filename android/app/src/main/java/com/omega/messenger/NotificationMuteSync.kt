@@ -155,6 +155,30 @@ object NotificationMuteSync {
         }
     }
 
+    /**
+     * Apply a successful user-requested mute mutation immediately to the encrypted
+     * inbox cache and both the Facebook server key and E2EE display ID. The next
+     * server snapshot or MQTT reconciliation remains authoritative and can replace it.
+     */
+    fun applyActionState(
+        context: Context,
+        userId: String,
+        serverThreadId: String,
+        displayThreadId: String,
+        muteSeconds: Long
+    ) {
+        if (userId.isBlank() || serverThreadId.isBlank()) return
+        val muteUntil: Any = when {
+            muteSeconds == 0L -> JSONObject.NULL
+            muteSeconds == -1L -> -1L
+            else -> System.currentTimeMillis() / 1000L + muteSeconds.coerceAtLeast(0L)
+        }
+        updateServerThread(
+            context, userId, serverThreadId, muteUntil, System.currentTimeMillis(),
+            setOf(serverThreadId, displayThreadId)
+        )
+    }
+
     fun refreshThreadNow(
         context: Context,
         userId: String,

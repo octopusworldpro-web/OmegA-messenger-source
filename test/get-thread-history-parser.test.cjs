@@ -32,6 +32,10 @@ function assertFormatted(response, label) {
 }
 
 assertFormatted(thread({ nodes: [message] }), "nodes connection");
+assertFormatted(
+  { o0: { data: "for (;;);" + JSON.stringify(thread({ nodes: [message] })) } },
+  "anti-XSSI-prefixed serialized Facebook batch data envelope"
+);
 const unwrappedMessages = formatMessagesGraphQLResponse(
   { o0: { data: { messages: { nodes: [message] } } } },
   "12345"
