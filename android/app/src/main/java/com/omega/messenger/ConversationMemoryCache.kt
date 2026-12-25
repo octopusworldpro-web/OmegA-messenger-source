@@ -23,6 +23,9 @@ class ConversationMemoryCache(
     @Synchronized
     operator fun set(threadId: String, messages: JSONArray) {
         if (threadId.isBlank()) return
+        // Re-rendering the same in-memory snapshot must not serialize and deep-copy
+        // the entire conversation on the UI thread every time a screen is opened.
+        if (entries[threadId]?.messages === messages) return
         val copy = JSONArray(messages.toString())
         val bytes = copy.toString().toByteArray(Charsets.UTF_8).size.toLong()
         entries.remove(threadId)?.let { retainedBytes -= it.bytes }

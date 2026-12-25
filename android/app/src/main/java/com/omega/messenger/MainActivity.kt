@@ -2807,7 +2807,7 @@ open class MainActivity : Activity() {
         val restoredPosition = conversationScrollPositions[threadId]
             ?: ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
                 .getInt("scroll_$threadId", -1).takeIf { it >= 0 }
-        val inMemorySnapshot = messageMemoryCache[threadId]?.let { JSONArray(it.toString()) }
+        val inMemorySnapshot = messageMemoryCache[threadId]
         currentScreen = "conversation"
         selectedThreadId = threadId
         selectedThreadIsNewConversation = newConversation && findThread(threadId) == null
@@ -3136,7 +3136,7 @@ open class MainActivity : Activity() {
                             messageRenderStartIndices[threadId] = (merged.length() - messageRenderWindowSize).coerceAtLeast(0)
                         }
                         currentMessages = merged
-                        messageMemoryCache[threadId] = JSONArray(merged.toString())
+                        messageMemoryCache[threadId] = merged
                         renderMessages(merged, scrollToBottom = false)
                     }
                 }
@@ -3923,7 +3923,7 @@ open class MainActivity : Activity() {
         applyCachedReadReceipts(messages, selectedThreadId)
         currentMessages = messages
         if (selectedThreadId.isNotBlank()) {
-            messageMemoryCache[selectedThreadId] = JSONArray(messages.toString())
+            messageMemoryCache[selectedThreadId] = messages
         }
         val container = messageListContainer ?: return
         val renderStartIndex = if (scrollToBottom) {
