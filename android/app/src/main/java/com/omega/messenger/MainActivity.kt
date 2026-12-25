@@ -226,6 +226,13 @@ open class MainActivity : Activity() {
                         return@execute
                     }
                     val incoming = response.optJSONArray("events") ?: JSONArray()
+                    if (incoming.length() > 0) {
+                        NotificationMuteSync.refresh(
+                            this@MainActivity,
+                            sessionUserId,
+                            NotificationMuteSync.threadIds(incoming)
+                        )
+                    }
                     val latest = response.optLong("latestId", latestEventId)
                     handler.post {
                         latestEventId = maxOf(latestEventId, latest)
@@ -2387,20 +2394,8 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun isConversationMuted(threadId: String): Boolean {
-        if (threadId.isBlank()) return false
-        val prefs = ExternalPreferences.get(this, "omega_thread_mutes")
-        val key = "${sessionUserId}_${threadId}"
-        val localUntil = prefs.getLong(key, 0L)
-        val now = System.currentTimeMillis()
-        if (localUntil > now) return true
-        if (localUntil > 0L) prefs.edit().remove(key).apply()
-        val rawUntil = findThread(threadId)?.optString("muteUntil").orEmpty()
-        val parsed = rawUntil.toLongOrNull() ?: return false
-        if (parsed <= 0L) return false
-        val untilMillis = if (parsed < 1_000_000_000_000L) parsed * 1000L else parsed
-        return untilMillis > now
-    }
+    private fun isConversationMuted(threadId: String): Boolean =
+        NotificationMuteSync.isMuted(this, sessionUserId, threadId, findThread(threadId))
 
     private fun finishThreadRefresh(onComplete: (() -> Unit)?) {
         threadRefreshInFlight.set(false)
