@@ -120,7 +120,8 @@ object NotificationMuteSync {
             val id = fresh.optString("threadID").ifBlank { fresh.optString("threadId") }
             if (id.isBlank()) continue
             val muteUntil = if (fresh.has("muteUntil")) fresh.opt("muteUntil") else JSONObject.NULL
-            updateServerThread(context, userId, id, muteUntil, now)
+            serverThreads["$userId:$id"] = JSONObject(fresh.toString())
+                .put("_muteSnapshotAt", now)
             val old = byId[id]
             if (old != null) old.put("muteUntil", muteUntil)
         }
