@@ -23,6 +23,7 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BackgroundMessagingService : Service() {
     companion object {
@@ -40,6 +41,9 @@ class BackgroundMessagingService : Service() {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val pollExecutor = Executors.newSingleThreadExecutor()
+    private val prefetchExecutor = Executors.newSingleThreadExecutor()
+    private val prefetchGeneration = AtomicLong(0)
+    private val prefetchInFlight = AtomicBoolean(false)
     private var connectivityManager: ConnectivityManager? = null
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -47,6 +51,7 @@ class BackgroundMessagingService : Service() {
             else if (!appVisible) {
                 pollGeneration.incrementAndGet()
                 startPollingIfNeeded()
+                startBackgroundPrefetchIfNeeded()
             }
         }
     }
@@ -100,10 +105,14 @@ class BackgroundMessagingService : Service() {
             ACTION_BACKGROUND -> {
                 appVisible = false
                 latestEventId = maxOf(latestEventId, intent.getLongExtra(EXTRA_AFTER, 0L))
-                if (sessionReady) startPollingIfNeeded() else ensureRuntimeAndSession()
+                if (sessionReady) {
+                    startPollingIfNeeded()
+                    startBackgroundPrefetchIfNeeded()
+                } else ensureRuntimeAndSession()
             }
             ACTION_FOREGROUND -> {
                 appVisible = true
+                prefetchGeneration.incrementAndGet()
                 pollGeneration.incrementAndGet()
                 if (!sessionReady) ensureRuntimeAndSession()
             }
@@ -121,6 +130,7 @@ class BackgroundMessagingService : Service() {
             }
             ACTION_START -> {
                 appVisible = true
+                prefetchGeneration.incrementAndGet()
                 pollGeneration.incrementAndGet()
                 ensureRuntimeAndSession()
             }
@@ -164,6 +174,7 @@ class BackgroundMessagingService : Service() {
                     updateServiceNotification("Connected • waiting for messages")
                     sendPendingReplies()
                     startPollingIfNeeded()
+                    startBackgroundPrefetchIfNeeded()
                 } catch (error: Exception) {
                     updateServiceNotification("Reconnect needed • open OmegA Messenger")
                     AppDebugLog.recordException("ERROR", "BACKGROUND", "Background session restore failed", error)
@@ -402,6 +413,146 @@ class BackgroundMessagingService : Service() {
         return candidates.firstOrNull { it.isNotBlank() && it != "null" }?.trim().orEmpty()
     }
 
+    /**
+     * Run history prefetch independently from the event long-poll. Each cycle
+     * paginates cached folders, then advances a fair cursor through conversations.
+     */
+    private fun startBackgroundPrefetchIfNeeded() {
+        if (appVisible || !sessionReady || !prefetchInFlight.compareAndSet(false, true)) return
+        val generation = prefetchGeneration.incrementAndGet()
+        prefetchExecutor.execute {
+            try {
+                while (generation == prefetchGeneration.get() && sessionReady && !appVisible) {
+                    try { prefetchBackgroundCycle() }
+                    catch (error: Exception) {
+                        AppDebugLog.recordException("WARN", "BACKGROUND_SYNC", "Background history sync cycle failed", error)
+                        android.util.Log.w("OmegaBackground", "Background history sync cycle failed", error)
+                    }
+                    try { Thread.sleep(60_000L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+            } finally {
+                prefetchInFlight.set(false)
+                if (sessionReady && !appVisible && generation != prefetchGeneration.get()) {
+                    startBackgroundPrefetchIfNeeded()
+                }
+            }
+        }
+    }
+
+    private fun prefetchBackgroundCycle() {
+        val activeUser = userId
+        if (activeUser.isBlank() || !sessionReady || appVisible) return
+        val folders = listOf("INBOX", "ARCHIVED", "PENDING", "OTHER")
+        for (folder in folders) {
+            if (!sessionReady || appVisible || activeUser != userId) return
+            try { prefetchThreadFolder(activeUser, folder) }
+            catch (error: Exception) {
+                AppDebugLog.recordException("WARN", "BACKGROUND_SYNC", "Conversation folder prefetch failed ($folder)", error)
+            }
+        }
+
+        val unique = linkedMapOf<String, JSONObject>()
+        for (folder in folders) {
+            val rows = ThreadCache.load(this, activeUser, folder) ?: continue
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val id = row.optString("threadID").ifBlank { row.optString("threadId") }.ifBlank { row.optString("id") }
+                if (id.isNotBlank() && id != "null") unique[id] = row
+            }
+        }
+        val threads = unique.values.toList()
+        if (threads.isEmpty()) return
+        val prefs = getSharedPreferences("omega_background_history_sync", Context.MODE_PRIVATE)
+        val start = prefs.getInt("history_round_robin", 0).coerceAtLeast(0) % threads.size
+        val batchSize = minOf(5, threads.size)
+        var processed = 0
+        for (offset in 0 until batchSize) {
+            if (!sessionReady || appVisible || activeUser != userId) return
+            val row = threads[(start + offset) % threads.size]
+            val threadId = row.optString("threadID").ifBlank { row.optString("threadId") }.ifBlank { row.optString("id") }
+            if (threadId.isBlank()) continue
+            val threadType = row.optInt("threadType", row.optInt("thread_type", row.optInt("type", 0)))
+            if (row.optBoolean("isE2EE", false) || E2EEBridgeManager.isE2EEThreadType(threadType)) continue
+            val completeKey = "history_complete_" + threadId.hashCode() + "_" + threadId.take(24)
+            if (prefs.getBoolean(completeKey, false)) continue
+            try {
+                val cached = MessageCache.load(this, activeUser, threadId) ?: JSONArray()
+                val oldest = (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
+                    .mapNotNull { message ->
+                        message.optString("timestamp").toLongOrNull()
+                            ?: message.optString("timestampMs").toLongOrNull()
+                    }.filter { it > 0L }.minOrNull()
+                val args = JSONObject().put("threadId", threadId).put("limit", 30)
+                if (oldest != null) args.put("before", oldest)
+                val result = FcaBridgeClient.call("messages", args, 75_000)
+                val page = result.optJSONArray("messages") ?: JSONArray()
+                if (page.length() == 0) {
+                    prefs.edit().putBoolean(completeKey, true).apply()
+                } else {
+                    MessageCache.mergeAndSave(this, activeUser, threadId, page)
+                    if (page.length() < 30) prefs.edit().putBoolean(completeKey, true).apply()
+                    processed++
+                }
+            } catch (error: Exception) {
+                AppDebugLog.recordException("WARN", "BACKGROUND_SYNC", "Conversation history prefetch failed", error)
+            }
+            try { Thread.sleep(350L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+        prefs.edit().putInt("history_round_robin", (start + batchSize) % threads.size).apply()
+        AppDebugLog.record("INFO", "BACKGROUND_SYNC",
+            "Background history batch processed=$processed, conversations=${threads.size}, pageSize=30")
+    }
+
+    private fun prefetchThreadFolder(activeUser: String, folder: String) {
+        val prefs = getSharedPreferences("omega_background_history_sync", Context.MODE_PRIVATE)
+        val cursorKey = "folder_cursor_$folder"
+        val completeKey = "folder_complete_$folder"
+        val topRefreshKey = "folder_top_refresh_$folder"
+        val now = System.currentTimeMillis()
+        val completed = prefs.getBoolean(completeKey, false)
+        if (completed && now - prefs.getLong(topRefreshKey, 0L) < 300_000L) return
+        val cursor = if (completed) 0L else prefs.getLong(cursorKey, 0L)
+        val args = JSONObject().put("limit", 24).put("folder", folder)
+        if (cursor > 0L) args.put("before", cursor)
+        val result = FcaBridgeClient.call("threads", args, 75_000)
+        val fetched = result.optJSONArray("threads") ?: JSONArray()
+        val existing = ThreadCache.load(this, activeUser, folder) ?: JSONArray()
+        val byId = linkedMapOf<String, JSONObject>()
+        for (source in listOf(existing, fetched)) {
+            for (index in 0 until source.length()) {
+                val row = source.optJSONObject(index) ?: continue
+                val id = row.optString("threadID").ifBlank { row.optString("threadId") }.ifBlank { row.optString("id") }
+                if (id.isNotBlank() && id != "null") byId[id] = JSONObject(row.toString())
+            }
+        }
+        if (byId.isNotEmpty()) ThreadCache.save(this, activeUser, folder, JSONArray().apply {
+            byId.values.sortedByDescending { maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L)) }
+                .forEach { put(it) }
+        })
+        if (completed) {
+            prefs.edit().putLong(topRefreshKey, now).apply()
+            return
+        }
+        val nextCursor = result.optLong("nextCursor").takeIf { it > 0L }
+            ?: (fetched.length() - 1 downTo 0).asSequence().mapNotNull { index ->
+                val row = fetched.optJSONObject(index) ?: return@mapNotNull null
+                listOf("timestamp", "lastMessageTimestamp", "lastMessageTime", "updatedTime", "lastActivityTimestampMs")
+                    .asSequence().mapNotNull { row.optString(it).toLongOrNull() }.firstOrNull { it > 0L }
+            }.firstOrNull()
+        val hasMore = result.optBoolean("hasMore", fetched.length() >= 24)
+        if (hasMore && nextCursor != null && nextCursor != cursor && fetched.length() > 0) {
+            prefs.edit().putLong(cursorKey, nextCursor).apply()
+        } else {
+            prefs.edit().putBoolean(completeKey, true).putLong(topRefreshKey, now).remove(cursorKey).apply()
+        }
+    }
+
     /** Persist normalized FCA messages while the conversation UI is not running. */
     private fun persistIncomingMessage(event: JSONObject, item: JSONObject) {
         val eventType = event.optString("type").lowercase()
@@ -599,6 +750,7 @@ class BackgroundMessagingService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         pollGeneration.incrementAndGet()
+        prefetchGeneration.incrementAndGet()
         stopForeground(STOP_FOREGROUND_REMOVE)
         if (Build.VERSION.SDK_INT >= 26) {
             val paused = Notification.Builder(this, MESSAGE_CHANNEL_ID)
@@ -614,12 +766,16 @@ class BackgroundMessagingService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         AppDebugLog.record("INFO", "BACKGROUND", "App task removed; preserving the started background connection")
-        if (sessionReady) startPollingIfNeeded() else ensureRuntimeAndSession()
+        if (sessionReady) {
+            startPollingIfNeeded()
+            startBackgroundPrefetchIfNeeded()
+        } else ensureRuntimeAndSession()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         pollGeneration.incrementAndGet()
+        prefetchGeneration.incrementAndGet()
         try { connectivityManager?.unregisterNetworkCallback(networkCallback) } catch (_: Exception) { }
         connectivityManager = null
         if (e2eeReceiverRegistered) {
@@ -628,6 +784,7 @@ class BackgroundMessagingService : Service() {
         }
         worker.shutdownNow()
         pollExecutor.shutdownNow()
+        prefetchExecutor.shutdownNow()
         super.onDestroy()
     }
 
