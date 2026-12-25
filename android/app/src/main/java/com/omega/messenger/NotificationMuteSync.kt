@@ -61,15 +61,15 @@ object NotificationMuteSync {
         synchronized(lock) {
             val now = System.currentTimeMillis()
             if (now - (lastSnapshotAt[userId] ?: 0L) >= SNAPSHOT_INTERVAL_MS) {
+                lastSnapshotAt[userId] = now
                 try {
                     val response = FcaBridgeClient.call(
                         "threadMuteSnapshot",
                         JSONObject(),
-                        20_000
+                        12_000
                     )
                     val rows = response.optJSONArray("threads") ?: JSONArray()
                     mergeSnapshot(context, userId, rows)
-                    lastSnapshotAt[userId] = now
                     AppDebugLog.record("INFO", "NOTIFICATIONS",
                         "Refreshed Messenger mute metadata for ${rows.length()} inbox conversations")
                 } catch (error: Exception) {
@@ -86,15 +86,15 @@ object NotificationMuteSync {
                     now - last >= TARGET_INTERVAL_MS
             }
             if (targetRefresh.isNotEmpty()) {
+                targetRefresh.forEach { id -> lastTargetAt["$userId:$id"] = now }
                 try {
                     val response = FcaBridgeClient.call(
                         "threadMuteStatus",
                         JSONObject().put("threadIds", JSONArray(targetRefresh)),
-                        20_000
+                        12_000
                     )
                     val rows = response.optJSONObject("threads") ?: JSONObject()
                     for (id in targetRefresh) {
-                        lastTargetAt["$userId:$id"] = now
                         val info = rows.optJSONObject(id) ?: continue
                         updateServerThread(context, userId, id, info.opt("muteUntil"), now)
                     }
@@ -136,7 +136,8 @@ object NotificationMuteSync {
         refreshedAt: Long
     ) {
         val key = "$userId:$threadId"
-        val value = serverThreads[key] ?: JSONObject().put("threadID", threadId)
+        val value = serverThreads[key]?.let { JSONObject(it.toString()) }
+            ?: JSONObject().put("threadID", threadId)
         value.put("muteUntil", muteUntil ?: JSONObject.NULL)
         value.put("_muteSnapshotAt", refreshedAt)
         serverThreads[key] = value
