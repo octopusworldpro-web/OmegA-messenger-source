@@ -1992,6 +1992,17 @@ open class MainActivity : Activity() {
         handler.postDelayed(eventDrivenInboxRefreshTask, maxOf(minDelayMs, cooldown))
     }
 
+    // Size each inbox page from the available app window plus a prefetch buffer.
+    // This adapts to screen height instead of assuming a fixed conversation count.
+    private fun calculateThreadPageSize(): Int {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val windowHeightPx = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val windowHeightDp = (windowHeightPx / density).toInt()
+        val visibleEstimate = ((windowHeightDp - 170).coerceAtLeast(280) / 70f).toInt().coerceAtLeast(1)
+        val prefetch = maxOf(4, (visibleEstimate * 0.55f).toInt())
+        return (visibleEstimate + prefetch).coerceIn(10, 24)
+    }
+
     private fun refreshThreads(onComplete: (() -> Unit)? = null) {
         if (currentScreen != "chats") {
             onComplete?.invoke()
@@ -2012,6 +2023,7 @@ open class MainActivity : Activity() {
         }
         val requestedFolder = currentFolder
         val requestedUser = sessionUserId
+        val pageLimit = calculateThreadPageSize()
         threadIo.execute {
             try {
                 // Navigation can happen after this request was queued. Do not let
@@ -2040,7 +2052,7 @@ open class MainActivity : Activity() {
 
                 val result = FcaBridgeClient.call(
                     "threads",
-                    JSONObject().put("limit", 24).put("folder", requestedFolder),
+                    JSONObject().put("limit", pageLimit).put("folder", requestedFolder),
                     75_000
                 )
                 val fetched = result.optJSONArray("threads") ?: JSONArray()
@@ -2106,7 +2118,7 @@ open class MainActivity : Activity() {
                         threadItems = items
                         val serverCursor = result.optLong("nextCursor").takeIf { it > 0L }
                         val fallbackCursor = threadCursorFromRows(fetched)
-                        val serverHasMore = result.optBoolean("hasMore", false) || fetched.length() >= 24
+                        val serverHasMore = result.optBoolean("hasMore", false) || fetched.length() >= pageLimit
                         // The bridge can finish a capped batch with hasMore=true even when
                         // nextCursor is absent/null in a partial response. Derive the cursor
                         // from the final returned row before deciding pagination is finished.
@@ -2558,12 +2570,13 @@ open class MainActivity : Activity() {
         val requestedFolder = currentFolder
         val requestGeneration = threadListGeneration
         val existing = JSONArray(threadItems.toString())
+        val pageLimit = calculateThreadPageSize()
         threadLoadMoreInFlight = true
         renderThreadRows()
         threadIo.execute {
             try {
                 val result = FcaBridgeClient.call(
-                    "threads", JSONObject().put("limit", 24).put("folder", requestedFolder).put("before", cursor), 75_000
+                    "threads", JSONObject().put("limit", pageLimit).put("folder", requestedFolder).put("before", cursor), 75_000
                 )
                 val older = result.optJSONArray("threads") ?: JSONArray()
                 val seenIds = mutableSetOf<String>()
@@ -2586,7 +2599,7 @@ open class MainActivity : Activity() {
                     ?: threadCursorFromRows(older)
                 // Keep paging when the bridge returned its full page cap. The cursor must
                 // advance, so duplicate-only pages cannot create an endless request loop.
-                val canContinue = (result.optBoolean("hasMore", false) || older.length() >= 24) &&
+                val canContinue = (result.optBoolean("hasMore", false) || older.length() >= pageLimit) &&
                     nextCursor != null && nextCursor != cursor && older.length() > 0
                 AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
                     "Older inbox page: received=${older.length()}, added=$added, hasMore=${canContinue}")
@@ -8472,6 +8485,19 @@ open class MainActivity : Activity() {
         settingsContent.addView(label("Android will ask you to allow this special access in system Settings. App-specific OmegA data works without it; full access is provided only after you enable it.", 12, muted, false).apply {
             setPadding(dp(18), dp(0), dp(18), dp(10))
         })
+        settingsContent.addView(label("Background Battery Usage", 18, ink, true).apply {
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+        })
+        val batteryGuideButton = actionButton("Battery Usage · Setup Guide")
+        settingsContent.addView(batteryGuideButton, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            setMargins(dp(18), dp(2), dp(18), dp(4))
+        })
+        batteryGuideButton.setOnClickListener { showBatteryUsageGuide() }
+        settingsContent.addView(label(
+            "Allow unrestricted background battery usage so Android is less likely to pause message sync when OmegA is not on screen.",
+            12, muted, false
+        ).apply { setPadding(dp(18), 0, dp(18), dp(10)) })
+
         settingsContent.addView(label("Chat Heads", 18, ink, true).apply {
             setPadding(dp(18), dp(10), dp(18), dp(6))
         })
@@ -8609,6 +8635,89 @@ open class MainActivity : Activity() {
             setMargins(dp(18), dp(8), dp(18), dp(8))
         })
         root.addView(bottomBar())
+    }
+
+    private fun showBatteryUsageGuide() {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val exemptFromDoze = powerManager.isIgnoringBatteryOptimizations(packageName)
+        val dialog = android.app.Dialog(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(18))
+            background = rounded(surface, 26)
+        }
+        card.addView(label("OMEGA MESSENGER  ·  BACKGROUND ACCESS", 11, blue, true).apply {
+            letterSpacing = 0.05f
+        })
+        card.addView(label("Keep messages in sync", 22, ink, true).apply {
+            setPadding(0, dp(9), 0, dp(7))
+        })
+        card.addView(label(
+            "For reliable background message updates, set OmegA Messenger's battery usage to Unrestricted in Android Settings.",
+            13, muted, false
+        ).apply { setPadding(0, 0, 0, dp(14)) })
+
+        val steps = listOf(
+            "Open App info for OmegA Messenger.",
+            "Tap App battery usage (or Battery).",
+            "Open Allow background usage.",
+            "Select Unrestricted, then return to OmegA Messenger."
+        )
+        steps.forEachIndexed { index, step ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = rounded(if (themeMode == "LIGHT") Color.rgb(241, 244, 249) else Color.rgb(39, 43, 53), 14)
+            }
+            row.addView(label((index + 1).toString().padStart(2, '0'), 12, blue, true), LinearLayout.LayoutParams(dp(30), -2))
+            row.addView(label(step, 13, ink, false), LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+        }
+        card.addView(label(
+            "Device menus can use different wording. If these labels are unavailable, look for Battery optimization or Background usage and choose the least restrictive option.",
+            11, muted, false
+        ).apply { setPadding(dp(2), dp(5), dp(2), dp(8)) })
+        card.addView(label(
+            "Android Doze exemption: ${if (exemptFromDoze) "Allowed" else "Not granted"}. This is separate from the Unrestricted setting; confirm App battery usage in Settings.",
+            11, muted, false
+        ).apply { setPadding(dp(2), 0, dp(2), dp(10)) })
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val later = TextView(this).apply {
+            text = "Not now"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            minHeight = dp(46)
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val openSettings = actionButton("Open App Settings").apply {
+            setOnClickListener {
+                dialog.dismiss()
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (error: Exception) {
+                    toast("Could not open App info: ${safeMessage(error)}")
+                }
+            }
+        }
+        actions.addView(later, LinearLayout.LayoutParams(0, dp(48), 0.85f))
+        actions.addView(openSettings, LinearLayout.LayoutParams(0, dp(48), 1.4f))
+        card.addView(actions)
+        dialog.setContentView(card)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setDimAmount(0.62f)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(40)).coerceAtMost(dp(420)), -2)
     }
 
     private fun checkForMessengerUpdate(button: Button) {
