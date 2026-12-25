@@ -310,6 +310,7 @@ jobs:
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
+            [FIX] E2EE inbox preview freshness: update stale list snippets from newer decrypted messages even when the message itself is already cached; normalize timestamp units and reject older snapshot previews.
             [FIX] E2EE realtime inbox previews: route decrypted Messenger events through the shared incoming-message pipeline so inbox rows, timestamps, and encrypted history update together; resolve hybrid IDs against server thread keys and ignore delayed preview regressions.
             [IMPROVEMENT] Conversation responsiveness: skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
             [IMPROVEMENT] Reaction responsiveness: apply verified MQTT reactions locally and avoid fetching full message history again when the target is already loaded.

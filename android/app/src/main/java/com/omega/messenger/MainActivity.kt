@@ -2189,10 +2189,11 @@ open class MainActivity : Activity() {
             val sourceSnippet = source.optString("snippet").trim()
             val serverThreadKey = source.optString("serverThreadKey").trim().ifBlank { id }
             val sourceParticipants = try { JSONArray(source.optJSONArray("participants")?.toString() ?: "[]") } catch (_: Exception) { JSONArray() }
-            val timestamp = source.optLong(
+            val rawTimestamp = source.optLong(
                 "lastActivityTimestampMs",
                 source.optLong("timestamp", source.optLong("lastMessageTimestamp", 0L))
             )
+            val timestamp = if (rawTimestamp in 1 until 1_000_000_000_000L) rawTimestamp * 1000L else rawTimestamp
             // E2EE hybrid JIDs and Facebook inbox thread keys can be different IDs.
             // Match both identities so the normal inbox participant/avatar metadata is retained.
             val existingEntry = byId.entries.firstOrNull { (key, row) ->
@@ -2234,8 +2235,30 @@ open class MainActivity : Activity() {
                     }
                     existing.put("participantIDs", participantIDs)
                 }
-                if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
-                if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
+                val existingTimestampRaw = maxOf(
+                    existing.optLong("lastMessageTimestamp", 0L),
+                    existing.optLong("timestamp", 0L),
+                    existing.optLong("lastMessageTime", 0L),
+                    existing.optLong("updatedTime", 0L),
+                    existing.optLong("snippetTimestamp", 0L),
+                    existing.optJSONObject("lastMessage")?.optLong("timestamp", 0L) ?: 0L
+                )
+                val existingTimestamp = if (existingTimestampRaw in 1 until 1_000_000_000_000L) {
+                    existingTimestampRaw * 1000L
+                } else existingTimestampRaw
+                val currentSnippet = existing.optString("snippet").trim()
+                val isPlaceholderSnippet = currentSnippet.isBlank() ||
+                    currentSnippet.equals("End-to-end encrypted conversation", true)
+                // A newer E2EE snapshot must replace an older preview; a delayed snapshot
+                // must never roll a row back to an older message.
+                if (sourceSnippet.isNotBlank() && !sourceSnippet.equals("End-to-end encrypted conversation", true) &&
+                    (isPlaceholderSnippet || timestamp > existingTimestamp)) {
+                    existing.put("snippet", sourceSnippet)
+                }
+                if (timestamp > existingTimestamp) {
+                    existing.put("timestamp", timestamp)
+                    existing.put("lastMessageTimestamp", timestamp)
+                }
                 continue
             }
             val participantDisplayName = participantTitle(sourceParticipants).takeUnless { it == "Messenger conversation" }.orEmpty()
@@ -3611,16 +3634,18 @@ open class MainActivity : Activity() {
         val isActiveConversation = currentScreen == "conversation" && threadId == selectedThreadId
         val existingMessages = if (isActiveConversation) currentMessages else (messageMemoryCache[threadId] ?: JSONArray())
         val merged = mergeMessages(existingMessages, JSONArray().put(message))
-        if (merged.toString() == existingMessages.toString()) return false
-        messageMemoryCache[threadId] = JSONArray(merged.toString())
+        val messagesChanged = merged.toString() != existingMessages.toString()
+        if (messagesChanged) {
+            messageMemoryCache[threadId] = JSONArray(merged.toString())
 
-        if (isActiveConversation) {
-            val wasAtBottom = messageScroll?.let { scroll ->
-                val child = scroll.getChildAt(0)
-                child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
-            } ?: true
-            currentMessages = merged
-            renderMessages(merged, scrollToBottom = wasAtBottom)
+            if (isActiveConversation) {
+                val wasAtBottom = messageScroll?.let { scroll ->
+                    val child = scroll.getChildAt(0)
+                    child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
+                } ?: true
+                currentMessages = merged
+                renderMessages(merged, scrollToBottom = wasAtBottom)
+            }
         }
 
         // Update the inbox preview from the exact same normalized message object;
@@ -3631,6 +3656,7 @@ open class MainActivity : Activity() {
         }
         val rawTimestamp = message.optString("timestamp").toLongOrNull() ?: System.currentTimeMillis()
         val timestampMs = if (rawTimestamp < 1_000_000_000_000L) rawTimestamp * 1000L else rawTimestamp
+        var previewChanged = false
         if (preview.isNotBlank()) {
             val updatedRows = mutableListOf<JSONObject>()
             for (index in 0 until threadItems.length()) {
@@ -3642,30 +3668,44 @@ open class MainActivity : Activity() {
                 val matchesThread = rowId == threadId || rowServerKey == threadId ||
                     (eventServerKey.isNotBlank() && (rowId == eventServerKey || rowServerKey == eventServerKey))
                 if (matchesThread) {
-                    val existingTimestamp = maxOf(
+                    val existingTimestampRaw = maxOf(
                         copy.optLong("lastMessageTimestamp", 0L),
-                        copy.optLong("timestamp", 0L)
+                        copy.optLong("timestamp", 0L),
+                        copy.optJSONObject("lastMessage")?.optLong("timestamp", 0L) ?: 0L
                     )
+                    val existingTimestamp = if (existingTimestampRaw in 1 until 1_000_000_000_000L) {
+                        existingTimestampRaw * 1000L
+                    } else existingTimestampRaw
                     if (timestampMs >= existingTimestamp) {
-                        copy.put("snippet", preview)
-                        copy.put("timestamp", timestampMs)
-                        copy.put("lastMessageTimestamp", timestampMs)
-                        copy.put("lastMessage", JSONObject(message.toString()))
+                        val existingLastMessageId = copy.optJSONObject("lastMessage")?.optString("messageID").orEmpty()
+                        val rowNeedsUpdate = copy.optString("snippet") != preview ||
+                            copy.optLong("timestamp", 0L) != timestampMs ||
+                            copy.optLong("lastMessageTimestamp", 0L) != timestampMs ||
+                            existingLastMessageId != messageId
+                        if (rowNeedsUpdate) {
+                            copy.put("snippet", preview)
+                            copy.put("timestamp", timestampMs)
+                            copy.put("lastMessageTimestamp", timestampMs)
+                            copy.put("lastMessage", JSONObject(message.toString()))
+                            previewChanged = true
+                        }
                     }
                 }
                 updatedRows.add(copy)
             }
-            updatedRows.sortByDescending {
-                maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L))
-            }
-            threadItems = JSONArray().apply { updatedRows.forEach { put(it) } }
-            if (currentScreen == "chats") renderThreadRows()
-            val threadSnapshot = JSONArray(threadItems.toString())
-            val threadUser = sessionUserId
-            val folder = currentFolder
-            threadIo.execute {
-                try { ThreadCache.save(this, threadUser, folder, threadSnapshot) }
-                catch (error: Exception) { android.util.Log.w("OmegAMessages", "Realtime inbox preview save failed", error) }
+            if (previewChanged) {
+                updatedRows.sortByDescending {
+                    maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L))
+                }
+                threadItems = JSONArray().apply { updatedRows.forEach { put(it) } }
+                if (currentScreen == "chats") renderThreadRows()
+                val threadSnapshot = JSONArray(threadItems.toString())
+                val threadUser = sessionUserId
+                val folder = currentFolder
+                threadIo.execute {
+                    try { ThreadCache.save(this, threadUser, folder, threadSnapshot) }
+                    catch (error: Exception) { android.util.Log.w("OmegAMessages", "Realtime inbox preview save failed", error) }
+                }
             }
         }
 
@@ -3676,7 +3716,7 @@ open class MainActivity : Activity() {
             try { MessageCache.save(this, cacheUserId, threadId, cacheSnapshot) }
             catch (error: Exception) { android.util.Log.w("OmegAMessages", "Realtime message cache save failed", error) }
         }
-        return true
+        return messagesChanged || previewChanged
     }
 
     private fun isReactionEvent(event: JSONObject): Boolean {
