@@ -170,7 +170,6 @@ class BackgroundMessagingService : Service() {
                 }
                 return@start
             }
-            runtimeRestartAttempts.set(0)
             worker.execute {
                 try {
                     val stored = SessionVault.load(this) ?: throw IOException("No saved FCA session")
@@ -196,6 +195,7 @@ class BackgroundMessagingService : Service() {
                     }
                     userId = restoredId
                     sessionReady = true
+                    runtimeRestartAttempts.set(0)
                     startE2EEBridge(StoredFcaSession(refreshed.ifBlank { stored.cookie }, restoredId))
                     updateServiceNotification("Connected • waiting for messages")
                     sendPendingReplies()
