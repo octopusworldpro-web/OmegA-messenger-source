@@ -305,6 +305,7 @@ jobs:
             [FIX] Chat Head safety: block ordinary FCA history/send operations for known encrypted conversations until the floating overlay has secure transport support.
             [FIX] Beta download recovery: use a unique destination filename for each replacement request so Android DownloadManager cannot collide with the still-active failed transfer.
             [FIX] CI reproducibility: use npm ci and read-only repository permissions; CI no longer mutates or pushes package-lock.json.
+            [FIX] Unified offline message cache and reconnect sync: persist normal FCA/MQTT and decrypted E2EE messages in the same Android-Keystore AES-GCM conversation cache; update it from background events, wake polling when network returns, render cached history immediately, and coalesce duplicate E2EE history requests.
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
       - name: Publish Beta update manifest

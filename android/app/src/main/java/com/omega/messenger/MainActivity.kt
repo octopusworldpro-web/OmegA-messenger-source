@@ -138,6 +138,7 @@ open class MainActivity : Activity() {
     // Keep recently opened conversations immediately available in memory so reopening
     // a chat never flashes a loading screen while the encrypted disk snapshot is read.
     private val messageMemoryCache = mutableMapOf<String, JSONArray>()
+    private val e2eeHistoryRequests = mutableSetOf<String>()
     private val replyResolutionWarnings = mutableSetOf<String>()
     private val replyFetchAttempts = mutableSetOf<String>()
     private val conversationScrollPositions = mutableMapOf<String, Int>()
@@ -7253,13 +7254,19 @@ open class MainActivity : Activity() {
                         if (currentScreen == "conversation" && selectedThreadId == threadId) {
                             applyIncomingMessageEvent(message)
                         } else {
-                            // Keep live E2EE plaintext only in memory. MessageCache intentionally
-                            // excludes decrypted E2EE content from persistent plaintext snapshots.
                             val existing = messageMemoryCache[threadId] ?: JSONArray()
                             val merged = mergeMessages(existing, JSONArray().put(message))
                             messageMemoryCache[threadId] = JSONArray(merged.toString())
+                            val accountId = sessionUserId
+                            val cachedMessage = JSONObject(message.toString())
+                            io.execute {
+                                try { MessageCache.upsert(this, accountId, threadId, cachedMessage) }
+                                catch (error: Exception) {
+                                    AppDebugLog.recordException("WARN", "E2EE", "Inactive encrypted message cache upsert failed", error)
+                                }
+                            }
                             AppDebugLog.record("INFO", "E2EE",
-                                "Decrypted message retained in session memory for inactive conversation")
+                                "Decrypted message merged into the encrypted persistent conversation cache")
                             if (currentScreen != "conversation") refreshThreads()
                         }
                     }
@@ -7684,8 +7691,10 @@ open class MainActivity : Activity() {
                 " group=" + groupHistory + " restored=" + historyRestored + " connected=true")
         if (!encrypted) return
         val serverThreadKey = thread.optString("serverThreadKey").takeIf { it.isNotBlank() && it != "null" } ?: threadId
+        synchronized(e2eeHistoryRequests) { if (!e2eeHistoryRequests.add(threadId)) return }
         E2EEBridgeManager.fetchHistory(sessionUserId, threadId, serverThreadKey, groupHistory, 0L, 50) { raw, error ->
             handler.post {
+                synchronized(e2eeHistoryRequests) { e2eeHistoryRequests.remove(threadId) }
                 if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                 if (error != null) {
                     AppDebugLog.record("WARN", "E2EE", "Encrypted history page could not be loaded: " + error.take(160))

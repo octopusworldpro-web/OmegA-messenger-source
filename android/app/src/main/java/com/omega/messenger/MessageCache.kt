@@ -39,8 +39,8 @@ object MessageCache {
         val snapshot = JSONArray()
         for (index in 0 until messages.length()) {
             val original = messages.optJSONObject(index) ?: continue
-            // Decrypted E2EE messages must never enter the general plaintext message cache.
-            if (original.optBoolean("isE2EE", false)) continue
+            // E2EE plaintext is allowed here only because EncryptedAppStorage wraps
+            // the complete snapshot with Android Keystore AES-GCM before disk I/O.
             val copy = JSONObject(original.toString())
             if (isViewOnce(original)) {
                 val safeAttachments = JSONArray()
@@ -70,6 +70,45 @@ object MessageCache {
         require(bytes.size <= MAX_BYTES) { "Message cache is too large" }
         try { EncryptedAppStorage.write(context, name(userId, threadId), bytes) }
         finally { bytes.fill(0) }
+    }
+
+    /** Merge one live event into the canonical account/thread snapshot and persist once. */
+    @Synchronized
+    fun upsert(context: Context, userId: String, threadId: String, message: JSONObject): JSONArray {
+        if (userId.isBlank() || threadId.isBlank()) return JSONArray()
+        val existing = load(context, userId, threadId) ?: JSONArray()
+        val byId = linkedMapOf<String, JSONObject>()
+        fun key(item: JSONObject): String {
+            val id = item.optString("messageID").ifBlank { item.optString("messageId").ifBlank { item.optString("id") } }
+            if (id.isNotBlank()) return id
+            val sender = item.optString("senderID").ifBlank { item.optString("senderId") }
+            val timestamp = item.optString("timestamp")
+            val body = item.optString("body").ifBlank { item.optString("text") }
+            return if (sender.isBlank() || timestamp.isBlank()) "" else "$sender:$timestamp:$body"
+        }
+        fun merge(item: JSONObject) {
+            val id = key(item)
+            if (id.isBlank()) return
+            val old = byId[id]
+            if (old == null) byId[id] = JSONObject(item.toString())
+            else {
+                val updated = JSONObject(old.toString())
+                val fields = item.keys()
+                while (fields.hasNext()) {
+                    val field = fields.next()
+                    val value = item.opt(field)
+                    if (value != null && value != JSONObject.NULL) updated.put(field, value)
+                }
+                byId[id] = updated
+            }
+        }
+        for (i in 0 until existing.length()) existing.optJSONObject(i)?.let(::merge)
+        merge(message)
+        val result = JSONArray().apply {
+            byId.values.sortedBy { it.optString("timestamp").toLongOrNull() ?: 0L }.forEach { put(it) }
+        }
+        save(context, userId, threadId, result)
+        return result
     }
 
     @Synchronized

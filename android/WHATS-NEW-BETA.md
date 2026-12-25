@@ -28,6 +28,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Unified offline message cache and reconnect sync:** persist normal FCA/MQTT and decrypted E2EE messages in the same Android-Keystore AES-GCM conversation cache; background message events update that cache while the UI is closed, network restoration wakes the background event poller, cached conversations render before quiet reconciliation, and duplicate E2EE history requests are coalesced.
 - **[FIX] Unified private update downloads:** Stable and Beta now use the same in-app OkHttp downloader, resumable private temporary storage, automatic network retry, SHA-256 verification, and Android's installer handoff; no APK is written to public Downloads.
 - **[FIX] Beta update download startup:** check that Android's Download Manager system provider is installed and enabled before enqueueing; report a clear actionable error instead of silently retrying a disabled provider.
 - **[FIX] Beta APK destination collisions:** give each initial and recovery Beta request a versioned unique filename, while leaving the Stable download filename unchanged.

@@ -15,6 +15,8 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.net.ConnectivityManager
+import android.net.Network
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -38,6 +40,16 @@ class BackgroundMessagingService : Service() {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val pollExecutor = Executors.newSingleThreadExecutor()
+    private var connectivityManager: ConnectivityManager? = null
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (!sessionReady) ensureRuntimeAndSession()
+            else if (!appVisible) {
+                pollGeneration.incrementAndGet()
+                startPollingIfNeeded()
+            }
+        }
+    }
     private val pollGeneration = AtomicLong(0)
     private val sessionRestoreInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var appVisible = false
@@ -59,6 +71,11 @@ class BackgroundMessagingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        connectivityManager = getSystemService(ConnectivityManager::class.java)
+        try { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
+        catch (error: Exception) {
+            AppDebugLog.recordException("WARN", "BACKGROUND", "Network reconnect callback could not be registered", error)
+        }
         val e2eeFilter = IntentFilter(E2EEBridgeManager.ACTION_EVENT)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(e2eeEventReceiver, e2eeFilter, Context.RECEIVER_NOT_EXPORTED)
@@ -193,6 +210,7 @@ class BackgroundMessagingService : Service() {
                                 invalidateSession(event.optString("reason").ifBlank { "Facebook session expired or requires verification." })
                                 return@execute
                             }
+                            persistIncomingMessage(event, items.optJSONObject(index) ?: JSONObject())
                             if (!UnsendMessageCache.isUnsendEvent(event)) continue
                             val threadId = UnsendMessageCache.threadId(event)
                             if (threadId.isNotBlank()) {
@@ -244,16 +262,35 @@ class BackgroundMessagingService : Service() {
                 value.isNotBlank() && value.all { it.isDigit() }
             }.orEmpty()
         }
-        if (threadId.isBlank() || messageId.isBlank() || senderId.isBlank() || senderId == userId) return
+        if (threadId.isBlank() || messageId.isBlank() || senderId.isBlank()) return
 
-        // Process notifications off the broadcast/main thread. E2EE notifications are
-        // receive-only and deliberately have no quick-reply action that could send plaintext.
+        // Persist decrypted content first, regardless of whether the UI is visible.
         worker.execute {
             val activeUser = userId
-            if (appVisible || !sessionReady || activeUser.isBlank() || senderId == activeUser) return@execute
+            if (!sessionReady || activeUser.isBlank()) return@execute
+            val cachedThread = findCachedThread(threadId)
+            val participants = cachedThread?.optJSONArray("participants") ?: JSONArray()
+            val sender = (0 until participants.length()).asSequence().mapNotNull { participants.optJSONObject(it) }
+                .firstOrNull { member -> member.optString("userID").ifBlank { member.optString("id") }.ifBlank { member.optString("userId") } == senderId }
+            val senderName = if (senderId == activeUser) "You" else sender?.optString("name")?.takeIf { it.isNotBlank() && it != "null" } ?: "Facebook user"
+            val senderPhoto = sender?.let { member ->
+                listOf("profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
+                    .asSequence().map { member.optString(it).trim() }
+                    .firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
+            }.orEmpty()
+            val attachments = data.optJSONArray("attachments") ?: JSONArray()
+            val cachedMessage = JSONObject().put("messageID", messageId).put("threadID", threadId)
+                .put("senderID", senderId).put("senderName", senderName).put("senderPhoto", senderPhoto)
+                .put("senderJid", data.optString("senderJid")).put("chatJid", data.optString("chatJid"))
+                .put("body", data.optString("text")).put("timestamp", data.optLong("timestampMs", System.currentTimeMillis()))
+                .put("type", "message").put("isE2EE", true)
+            if (attachments.length() > 0) cachedMessage.put("attachments", attachments)
+            data.optJSONObject("replyTo")?.let { cachedMessage.put("replyTo", it) }
+            try { MessageCache.upsert(this, activeUser, threadId, cachedMessage) }
+            catch (error: Exception) { AppDebugLog.recordException("WARN", "E2EE", "Background encrypted message cache upsert failed", error) }
+            if (appVisible || senderId == activeUser) return@execute
             if (!notifiedE2EEEvents.add(messageId)) return@execute
             while (notifiedE2EEEvents.size > 300) notifiedE2EEEvents.remove(notifiedE2EEEvents.first())
-            val cachedThread = findCachedThread(threadId)
             if (isThreadMuted(threadId, cachedThread)) {
                 AppDebugLog.record("INFO", "NOTIFICATIONS", "Suppressed notification for muted encrypted conversation")
                 return@execute
@@ -361,6 +398,45 @@ class BackgroundMessagingService : Service() {
             item.optString("threadId")
         )
         return candidates.firstOrNull { it.isNotBlank() && it != "null" }?.trim().orEmpty()
+    }
+
+    /** Persist normalized FCA messages while the conversation UI is not running. */
+    private fun persistIncomingMessage(event: JSONObject, item: JSONObject) {
+        val eventType = event.optString("type").lowercase()
+        if (eventType != "message" && eventType != "message_reply") return
+        val nested = event.optJSONObject("message")
+        val logData = event.optJSONObject("logMessageData")
+        val metadata = nested?.optJSONObject("messageMetadata") ?: nested?.optJSONObject("message_metadata")
+            ?: event.optJSONObject("messageMetadata") ?: event.optJSONObject("message_metadata")
+        val threadKey = metadata?.optJSONObject("threadKey") ?: metadata?.optJSONObject("thread_key")
+        val threadId = eventThreadId(event, item).ifBlank {
+            threadKey?.optString("threadFbId").orEmpty().ifBlank { threadKey?.optString("otherUserFbId").orEmpty() }
+        }
+        val messageId = event.optString("messageID").ifBlank { event.optString("messageId") }
+            .ifBlank { nested?.optString("messageID").orEmpty().ifBlank { nested?.optString("messageId").orEmpty() } }
+            .ifBlank { logData?.optString("messageId").orEmpty() }
+        val senderId = event.optString("senderID").ifBlank { event.optString("senderId") }
+            .ifBlank { nested?.optString("senderID").orEmpty().ifBlank { nested?.optString("senderId").orEmpty() } }
+            .ifBlank { metadata?.optString("actorFbId").orEmpty().ifBlank { logData?.optString("actorFbId").orEmpty() } }
+        if (threadId.isBlank() || messageId.isBlank() || senderId.isBlank()) return
+        val body = event.optString("body").ifBlank { event.optString("text") }.ifBlank { event.optString("snippet") }
+            .ifBlank { nested?.optString("body").orEmpty().ifBlank { nested?.optString("text").orEmpty() } }
+            .ifBlank { nested?.optString("snippet").orEmpty() }
+        val attachments = event.optJSONArray("attachments") ?: nested?.optJSONArray("attachments") ?: JSONArray()
+        if (body.isBlank() && attachments.length() == 0) return
+        val timestamp = event.optString("timestamp").ifBlank { event.optString("timestampMs") }
+            .ifBlank { nested?.optString("timestamp").orEmpty().ifBlank { nested?.optString("timestampMs").orEmpty() } }
+            .ifBlank { System.currentTimeMillis().toString() }
+        val message = JSONObject().put("messageID", messageId).put("threadID", threadId).put("senderID", senderId)
+            .put("senderName", event.optString("senderName").ifBlank { nested?.optString("senderName").orEmpty() })
+            .put("senderPhoto", event.optString("senderPhoto").ifBlank { nested?.optString("senderPhoto").orEmpty() })
+            .put("body", body).put("timestamp", timestamp).put("type", "message")
+        if (attachments.length() > 0) message.put("attachments", attachments)
+        val reply = event.optJSONObject("messageReply") ?: event.optJSONObject("message_reply")
+            ?: nested?.optJSONObject("messageReply") ?: nested?.optJSONObject("message_reply")
+        if (reply != null) message.put("messageReply", reply)
+        try { MessageCache.upsert(this, userId, threadId, message) }
+        catch (error: Exception) { AppDebugLog.recordException("WARN", "BACKGROUND", "Incoming message cache upsert failed", error) }
     }
 
     private fun showIncomingNotifications(items: JSONArray) {
@@ -538,6 +614,8 @@ class BackgroundMessagingService : Service() {
 
     override fun onDestroy() {
         pollGeneration.incrementAndGet()
+        try { connectivityManager?.unregisterNetworkCallback(networkCallback) } catch (_: Exception) { }
+        connectivityManager = null
         if (e2eeReceiverRegistered) {
             try { unregisterReceiver(e2eeEventReceiver) } catch (_: Exception) { }
             e2eeReceiverRegistered = false
