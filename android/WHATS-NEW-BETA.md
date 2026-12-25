@@ -103,6 +103,7 @@ This file is the running record of user-visible changes made after the latest ve
 6. Beta release notes may contain only the changes for that Beta update; this cumulative file must retain the full set of changes waiting for Stable.
 
 ## Pending changes for the next Stable release
+- **[FIX] Messenger mute-aware notifications:** sync server-owned `mute_until` metadata before foreground/background notification decisions, resolve active conversations outside the first inbox page, and preserve the encrypted thread cache; structured self-mentions bypass mute.
 - **[FIX] Android Keystore AES-GCM initialization:** let Android Keystore generate the randomized IV during encryption; preserve the existing encrypted file format and legacy decrypt compatibility. Fixes the post-login `Caller-provided IV not permitted` failure.
 - **[FIX] Background E2EE session freshness:** use the refreshed cookie returned by verified FCA session restoration when reconnecting the encrypted transport.
 - **[FIX] Encrypted local data at rest:** Encrypt session cookies and ordinary thread/message snapshots with Android Keystore AES-GCM; upgrade existing plaintext files only after successful verification.
