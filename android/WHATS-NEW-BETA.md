@@ -1,3 +1,4 @@
+- **[FIX] Crash report reliability:** persist fatal crash traces through independent app-private and Downloads storage paths, sync report files before process termination, and retain an emergency fallback when the primary storage writer fails.
 - **[FIX] Inbox pagination spinner:** show a clear circular loading indicator at the bottom while older conversations are fetched automatically near the end of the list; derive a fallback cursor when a capped response reports more pages without a usable cursor, and log safe pagination counts.
 **[FIX] Build integrity:** restore the bounded conversation-memory cache source and use valid FrameLayout child gravity for the older-message spinner; preserve the existing encrypted disk history and pagination behavior.
 - **[FIX] Conversation pagination spinner:** show a compact circular loading indicator in the conversation list while older messages are fetched, instead of the easily missed text-only loading row.
