@@ -279,6 +279,29 @@ async function handle(method, payload) {
       return { userId, cookie };
     }
 
+    case 'threadMuteSnapshot': {
+      const api = requireContext().api;
+      if (typeof api.getThreadList !== 'function') {
+        throw new Error('Messenger conversation mute metadata is unavailable');
+      }
+      // This is a fresh server-backed page, not the Android disk snapshot.
+      const threads = await api.getThreadList(24, null, ['INBOX']);
+      return { threads: safeValue(Array.isArray(threads) ? threads : []) };
+    }
+
+    case 'threadMuteStatus': {
+      const api = requireContext().api;
+      if (typeof api.getThreadInfo !== 'function') {
+        throw new Error('Messenger conversation mute lookup is unavailable');
+      }
+      const ids = [...new Set((Array.isArray(payload.threadIds) ? payload.threadIds : [])
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^\\d{1,30}$/.test(id)))].slice(0, 40);
+      if (!ids.length) return { threads: {} };
+      const threads = await api.getThreadInfo(ids);
+      return { threads: safeValue(threads && typeof threads === 'object' ? threads : {}) };
+    }
+
     case 'threads': {
       const api = requireContext().api;
       const limit = Math.min(200, Math.max(1, Number(payload.limit) || 40));
