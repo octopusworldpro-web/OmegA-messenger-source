@@ -167,6 +167,11 @@ open class MainActivity : Activity() {
         }
     }
     private val conversationScrollPositions = mutableMapOf<String, Int>()
+    // Retain the inbox view tree while a conversation is open for instant Back navigation.
+    private var cachedChatsScreenChildren: List<View>? = null
+    // Large cached histories are rendered in bounded chunks; the full encrypted cache is retained.
+    private val messageRenderStartIndices = mutableMapOf<String, Int>()
+    private val messageRenderWindowSize = 40
     private var messageRefreshRequestId = 0
     private var messageRefreshInFlightThreadId = ""
     private var messageRefreshQueuedThreadId = ""
@@ -1692,6 +1697,7 @@ open class MainActivity : Activity() {
     }
 
     private fun showChats(folder: String = "INBOX", onThreadsLoaded: (() -> Unit)? = null) {
+        val previousScreen = currentScreen
         saveConversationPosition()
         currentScreen = "chats"
         currentFolder = folder
@@ -1705,6 +1711,21 @@ open class MainActivity : Activity() {
         conversationStatusLabel = null
         conversationPresenceDot = null
         root.animate().cancel()
+        val cachedChildren = if (previousScreen == "conversation" && folder == currentFolder) cachedChatsScreenChildren else null
+        if (cachedChildren != null) {
+            root.removeAllViews()
+            cachedChildren.forEach { child ->
+                (child.parent as? ViewGroup)?.removeView(child)
+                root.addView(child)
+            }
+            cachedChatsScreenChildren = null
+            root.alpha = 1f
+            messageListContainer = null
+            messageScroll = null
+            composer = null
+            refreshThreads(onThreadsLoaded)
+            return
+        }
         root.removeAllViews()
         root.alpha = 1f
 
@@ -2777,6 +2798,9 @@ open class MainActivity : Activity() {
     }
 
     private fun openConversation(threadId: String, title: String, newConversation: Boolean = false) {
+        if (currentScreen == "chats" && cachedChatsScreenChildren == null) {
+            cachedChatsScreenChildren = (0 until root.childCount).map { root.getChildAt(it) }
+        }
         saveConversationPosition()
         val restoredPosition = conversationScrollPositions[threadId]
             ?: ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
@@ -3309,6 +3333,23 @@ open class MainActivity : Activity() {
         }
         if (loadingOlderMessages) {
             handler.postDelayed({ loadOlderMessages(threadId, onComplete) }, 180)
+            return
+        }
+        val renderedStart = (messageRenderStartIndices[threadId] ?: (currentMessages.length() - messageRenderWindowSize).coerceAtLeast(0))
+            .coerceIn(0, currentMessages.length())
+        if (renderedStart > 0) {
+            val container = messageListContainer ?: run { onComplete?.invoke(); return }
+            val oldHeight = container.height
+            val oldScrollY = messageScroll?.scrollY ?: 0
+            loadingOlderMessages = true
+            messageRenderStartIndices[threadId] = (renderedStart - messageRenderWindowSize).coerceAtLeast(0)
+            renderMessages(currentMessages, scrollToBottom = false)
+            messageScroll?.post {
+                val delta = (container.height - oldHeight).coerceAtLeast(0)
+                messageScroll?.scrollTo(0, oldScrollY + delta)
+                loadingOlderMessages = false
+                onComplete?.invoke()
+            } ?: run { loadingOlderMessages = false; onComplete?.invoke() }
             return
         }
         val oldest = currentMessages.optJSONObject(0) ?: run { onComplete?.invoke(); return }
@@ -3876,6 +3917,13 @@ open class MainActivity : Activity() {
             messageMemoryCache[selectedThreadId] = JSONArray(messages.toString())
         }
         val container = messageListContainer ?: return
+        val renderStartIndex = if (scrollToBottom) {
+            (messages.length() - messageRenderWindowSize).coerceAtLeast(0)
+        } else {
+            (messageRenderStartIndices[selectedThreadId] ?: (messages.length() - messageRenderWindowSize).coerceAtLeast(0))
+                .coerceIn(0, messages.length())
+        }
+        messageRenderStartIndices[selectedThreadId] = renderStartIndex
         val senderAvatarUrls = linkedMapOf<String, String>()
         fun firstAvatarUrl(source: JSONObject): String =
             listOf("senderPhoto", "authorPhoto", "profilePicture", "thumbSrc", "profileUrl", "avatarUrl", "imageSrc", "photoUrl")
@@ -3883,7 +3931,7 @@ open class MainActivity : Activity() {
                 .map { source.optString(it).trim() }
                 .firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
                 .orEmpty()
-        for (index in 0 until messages.length()) {
+        for (index in renderStartIndex until messages.length()) {
             val item = messages.optJSONObject(index) ?: continue
             val senderId = item.optString("senderID").ifBlank { item.optString("senderId") }
             val photo = firstAvatarUrl(item)
@@ -3900,7 +3948,7 @@ open class MainActivity : Activity() {
             }
         }
         var avatarMetadataChanged = false
-        for (index in 0 until messages.length()) {
+        for (index in renderStartIndex until messages.length()) {
             val item = messages.optJSONObject(index) ?: continue
             val senderId = item.optString("senderID").ifBlank { item.optString("senderId") }
             val knownPhoto = senderAvatarUrls[senderId].orEmpty()
@@ -3919,12 +3967,13 @@ open class MainActivity : Activity() {
             }
         }
         container.removeAllViews()
-        container.addView(label("↑  Load older messages", 12, blue, true).apply {
+        val olderMessagesLabel = if (renderStartIndex > 0) "↑  Load older messages (" + renderStartIndex + ")" else "↑  Load older messages"
+        container.addView(label(olderMessagesLabel, 12, blue, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener { loadOlderMessages(selectedThreadId) }
         })
-        for (index in 0 until messages.length()) {
+        for (index in renderStartIndex until messages.length()) {
             val message = messages.optJSONObject(index) ?: continue
             val sender = message.optString("senderID")
             val mine = sender.isNotBlank() && sender == sessionUserId
