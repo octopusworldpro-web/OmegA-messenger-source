@@ -1,4 +1,3 @@
-- **[FIX] Messenger mute-aware notifications:** refresh server-owned `mute_until` metadata before foreground/background notification decisions, resolve active conversations outside the first inbox page, and synchronize the encrypted thread cache; structured self-mentions still bypass mute.
 - **[FIX] Message notifications:** keep the authenticated background event long-poll alive through the foreground remote-messaging service; notify for every unmuted incoming message, allow structured mentions through muted conversations, and deliver notifications for foreground and E2EE messages without replacing earlier alerts from the same chat.
 - **[FIX] Crash report reliability:** persist fatal crash traces through independent app-private and Downloads storage paths, sync report files before process termination, and retain an emergency fallback when the primary storage writer fails.
 - **[FIX] Inbox pagination spinner:** show a clear circular loading indicator at the bottom while older conversations are fetched automatically near the end of the list; derive a fallback cursor when a capped response reports more pages without a usable cursor, and log safe pagination counts.
@@ -41,6 +40,7 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Messenger mute-aware notifications:** refresh server-owned `mute_until` metadata before foreground/background notification decisions, resolve active conversations outside the first inbox page, and synchronize the encrypted thread cache; structured self-mentions still bypass mute.
 - **[FIX] Foreground/background event polling:** enforce one shared MQTT event long-poll across the Activity and background service, suppress overlapping requests during app lifecycle transitions, and add a short retry delay for skipped/failed polls.
 - **[IMPROVEMENT] Session request stability:** stop the background poll generation when the foreground start action arrives, avoiding a stale background poll competing with the active screen.
 
