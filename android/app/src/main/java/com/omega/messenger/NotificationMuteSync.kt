@@ -115,6 +115,7 @@ object NotificationMuteSync {
                 15_000
             )
             val info = response.optJSONObject("threads")?.optJSONObject(threadId) ?: return false
+            if (!info.has("muteUntil")) return false
             updateServerThread(context, userId, threadId, info.opt("muteUntil"), System.currentTimeMillis())
             true
         } catch (error: Exception) {
@@ -180,17 +181,20 @@ object NotificationMuteSync {
         if (threadId.isBlank()) return false
         val now = System.currentTimeMillis()
         val prefs = ExternalPreferences.get(context, "omega_thread_mutes")
-        val localUntil = prefs.getLong("${userId}_${threadId}", 0L)
-        if (localUntil > now) return true
-        if (localUntil > 0L) prefs.edit().remove("${userId}_${threadId}").apply()
-
         val server = serverThreads["$userId:$threadId"]
+        val hasServerState = (server != null && server.has("muteUntil")) ||
+            (fallback != null && fallback.has("muteUntil"))
         val raw = if (server != null && server.has("muteUntil")) server.opt("muteUntil")
             else fallback?.opt("muteUntil")
         val parsed = when (raw) {
             is Number -> raw.toLong()
             is String -> raw.trim().toLongOrNull() ?: 0L
             else -> 0L
+        }
+        if (!hasServerState) {
+            val localUntil = prefs.getLong("${userId}_${threadId}", 0L)
+            if (localUntil > now) return true
+            if (localUntil > 0L) prefs.edit().remove("${userId}_${threadId}").apply()
         }
         if (parsed == -1L) return true
         if (parsed <= 0L) return false
