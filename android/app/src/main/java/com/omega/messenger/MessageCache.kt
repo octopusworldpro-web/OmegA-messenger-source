@@ -83,8 +83,8 @@ object MessageCache {
             if (id.isNotBlank()) return id
             val sender = item.optString("senderID").ifBlank { item.optString("senderId") }
             val timestamp = item.optString("timestamp")
-            val body = item.optString("body").ifBlank { item.optString("text") }
-            return if (sender.isBlank() || timestamp.isBlank()) "" else "$sender:$timestamp:$body"
+            val stableTimestamp = timestamp.ifBlank { item.optString("timestampMs") }
+            return if (sender.isBlank() || stableTimestamp.isBlank()) "" else "$sender:$stableTimestamp"
         }
         fun merge(item: JSONObject) {
             val id = key(item)
@@ -150,8 +150,8 @@ object MessageCache {
             if (id.isNotBlank()) return id
             val sender = item.optString("senderID").ifBlank { item.optString("senderId") }
             val timestamp = item.optString("timestamp")
-            val body = item.optString("body").ifBlank { item.optString("text") }
-            return if (sender.isBlank() || timestamp.isBlank()) "" else "$sender:$timestamp:$body"
+            val stableTimestamp = timestamp.ifBlank { item.optString("timestampMs") }
+            return if (sender.isBlank() || stableTimestamp.isBlank()) "" else "$sender:$stableTimestamp"
         }
         fun hasOriginalContent(candidate: JSONObject): Boolean {
             val body = candidate.optString("body").ifBlank { candidate.optString("text") }.trim()
@@ -173,9 +173,9 @@ object MessageCache {
             }
             val oldBody = old.optString("body").trim()
             val newBody = item.optString("body").trim()
-            val oldUnsent = old.optBoolean("isUnsent", false) || old.optBoolean("isDeleted", false) ||
+            val oldUnsent = old.optBoolean("isUnsent", false) ||
                 oldBody.equals("This message was unsent", true)
-            val newUnsent = item.optBoolean("isUnsent", false) || item.optBoolean("isDeleted", false) ||
+            val newUnsent = item.optBoolean("isUnsent", false) ||
                 newBody.equals("This message was unsent", true)
             if (oldUnsent || newUnsent) {
                 val original = listOf(old, item).firstOrNull(::hasOriginalContent) ?: old
