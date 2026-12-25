@@ -1,7 +1,7 @@
 name: OmegA Messenger Android APK
 
 on:
-  # Build and publish the APK automatically when Messenger app/runtime sources change.
+  # Pushes build a Beta artifact only. Public publication requires an explicit Beta input or Stable marker.
   workflow_dispatch:
     inputs:
       publish:
@@ -280,7 +280,10 @@ jobs:
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
-            [IMPROVEMENT] Conversation responsiveness: skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.\n            [IMPROVEMENT] Reaction responsiveness: apply verified MQTT reactions locally and avoid fetching full message history again when the target is already loaded.\n            [IMPROVEMENT] Profile lookup efficiency: deduplicate participant profile lookups and add a retry cooldown for missing profiles.\n            [FIX] Messenger mute-aware notifications: refresh server-owned mute_until metadata from Messenger before foreground/background notification decisions, resolve conversations outside the first inbox page, keep encrypted thread-cache fields synchronized, and allow structured self-mentions to notify through mute.
+            [IMPROVEMENT] Conversation responsiveness: skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
+            [IMPROVEMENT] Reaction responsiveness: apply verified MQTT reactions locally and avoid fetching full message history again when the target is already loaded.
+            [IMPROVEMENT] Profile lookup efficiency: deduplicate participant profile lookups and add a retry cooldown for missing profiles.
+            [FIX] Messenger mute-aware notifications: refresh server-owned mute_until metadata from Messenger before foreground/background notification decisions, resolve conversations outside the first inbox page, keep encrypted thread-cache fields synchronized, and allow structured self-mentions to notify through mute.
             [FIX] Inbox identity and pagination: resolve direct-thread names across numeric/string participant IDs and load older conversation pages as the inbox is scrolled, merging new pages with existing encrypted/local rows.
             [FIX] Group reply context: recover reply target IDs from nested reply/replied/quoted metadata when the original message is not in loaded history, then fetch the quoted original for its reply bubble.
             [FIX] E2EE inbox recovery: allow Messenger local-sync thread-range synchronization more time to recover from socket reconnects before reporting a timeout.

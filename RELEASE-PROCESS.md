@@ -14,7 +14,7 @@ Mandatory runbook for `octopusworldpro-web/OmegA-messenger-source`. Work only on
 ## Beta
 
 - Current Beta version line: `0.1.9-beta.N`, where `N` is the GitHub Actions run number.
-- Example: a future run #223 produces app version `0.1.9-beta.223`; the run number is not itself the app version.
+- Example: a future run #N produces app version `0.1.9-beta.N`; the run number is not itself the app version.
 - Normal watched-path pushes to `main` run `assembleDebug`, verify the APK, and upload an Actions artifact named `omega-messenger-beta-0.1.9-beta.N` (14-day retention). No public release or manifest is changed.
 - To publish Beta after explicit approval, manually dispatch `android-apk.yml` with `publish=true`. The workflow then publishes prerelease tag `beta-0.1.9-beta.N`, asset `omega-messenger-beta.apk`, and updates `latest-beta.json` only.
 - Beta builds require `BETA_ACCESS_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, and `RELEASES_REPO_TOKEN`.

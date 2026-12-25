@@ -3670,7 +3670,7 @@ open class MainActivity : Activity() {
             event.has("reaction") || event.has("reactionEmoji")
     }
 
-    private fun applyReactionEvent(event: JSONObject) {
+    private fun applyReactionEvent(event: JSONObject): Boolean {
         val nested = event.optJSONObject("message") ?: event.optJSONObject("logMessageData")
         val targetKeys = arrayOf("targetMessageID", "targetMessageId", "messageID", "messageId", "message_id", "mid")
         var targetId = ""
