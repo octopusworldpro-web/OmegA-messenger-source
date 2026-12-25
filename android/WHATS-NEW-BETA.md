@@ -1,3 +1,4 @@
+- **[IMPROVEMENT] Image loading and memory use:** account for actual bitmap bytes in the in-memory LRU cache, coalesce duplicate image requests across repeated message avatars, and decode bounded previews at display resolution to reduce memory pressure.
 - **[FIX] Conversation history compatibility:** Retry a failed Facebook thread-history GraphQL response once with the alternate Messenger history document before reporting the conversation as unavailable. Existing parser and session handling remain intact.
 - **[FIX] FCA history error diagnostics:** Preserve structured Facebook/FCA error codes and messages in Android bridge logs instead of collapsing object errors to `[object Object]`.
 - **[FIX] Inbox pagination cap:** Request Facebook's current 24-thread page size so full pages continue loading as the user scrolls instead of being mistaken for the final page.

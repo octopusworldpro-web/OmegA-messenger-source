@@ -20,6 +20,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import java.lang.ref.WeakReference
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -167,7 +168,13 @@ open class MainActivity : Activity() {
     private var sendInFlight = false
     private var pendingSendView: View? = null
     @Volatile private var uploadCancelRequested = false
-    private val avatarCache = LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt())
+    // LruCache's default sizeOf() counts every bitmap as one item. Measure real KB instead,
+    // otherwise the calculated memory budget accidentally permits thousands of large images.
+    private val avatarCache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+    private val imageRequestLock = Any()
+    private val pendingImageViews = mutableMapOf<String, MutableList<WeakReference<ImageView>>>()
     private var replyToMessageId: String? = null
     private var replyPreviewRow: LinearLayout? = null
     private var mentionSuggestions: LinearLayout? = null
@@ -8624,28 +8631,41 @@ open class MainActivity : Activity() {
             view.setImageBitmap(cached)
             return
         }
+
+        // A conversation can show the same sender/avatar many times. Join an existing
+        // request instead of opening a parallel network connection for every bubble.
+        val startRequest = synchronized(imageRequestLock) {
+            val waiting = pendingImageViews[url]
+            if (waiting != null) {
+                waiting.add(WeakReference(view))
+                false
+            } else {
+                pendingImageViews[url] = mutableListOf(WeakReference(view))
+                true
+            }
+        }
+        if (!startRequest) return
+
         imageIo.execute {
+            var bitmap: Bitmap? = null
             try {
-                val diskCached = MediaCache.load(this, url)
-                if (diskCached != null) {
-                    avatarCache.put(url, diskCached)
-                    handler.post { if (view.tag == url) view.setImageBitmap(diskCached) }
-                    return@execute
-                }
-                val connection = URL(url).openConnection()
-                connection.connectTimeout = 10000
-                connection.readTimeout = 15000
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                val bitmap = connection.getInputStream().use { BitmapFactory.decodeStream(it) }
-                if (bitmap != null) {
-                    avatarCache.put(url, bitmap)
-                    try { MediaCache.save(this, url, bitmap) }
-                    catch (error: Exception) { android.util.Log.w("OmegAMedia", "Image cache save failed", error) }
-                    handler.post {
-                        if (view.tag == url) view.setImageBitmap(bitmap)
+                bitmap = MediaCache.load(this, url) ?: MediaCache.fetch(this, url)
+                if (bitmap != null) avatarCache.put(url, bitmap)
+            } catch (error: Exception) {
+                android.util.Log.w("OmegAMedia", "Image load failed", error)
+            }
+
+            val targets = synchronized(imageRequestLock) {
+                pendingImageViews.remove(url).orEmpty().mapNotNull { it.get() }
+            }
+            val loaded = bitmap
+            if (loaded != null && targets.isNotEmpty()) {
+                handler.post {
+                    targets.forEach { target ->
+                        if (target.tag == url) target.setImageBitmap(loaded)
                     }
                 }
-            } catch (_: Exception) { }
+            }
         }
     }
 
