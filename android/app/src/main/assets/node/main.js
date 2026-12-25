@@ -20,6 +20,8 @@ if (!statusPath) throw new Error('OMEGA_RUNTIME_STATUS_PATH was not provided by 
 const bridgeToken = crypto.randomBytes(32).toString('hex');
 const events = [];
 const eventWaiters = new Set();
+// Event IDs are scoped to one bridge stream; Android persists its cursor only with this epoch.
+let eventStreamId = crypto.randomUUID();
 // Cache sender profile enrichment so each conversation refresh does not issue
 // another profile request for the same people.
 const senderProfileCache = new Map();
@@ -97,6 +99,7 @@ function enqueueEvent(event) {
 function resetEventStream() {
   events.length = 0;
   eventSequence = 0;
+  eventStreamId = crypto.randomUUID();
   // Release any long-poll started by the previous session before a new
   // account begins using the same Android bridge.
   for (const wake of [...eventWaiters]) wake();
@@ -131,6 +134,7 @@ async function handle(method, payload) {
     case 'health':
       return {
         state: 'ready',
+        eventStreamId,
         node: process.version,
         mobile: process.versions.mobile || null,
         napi: process.versions.napi || null,
