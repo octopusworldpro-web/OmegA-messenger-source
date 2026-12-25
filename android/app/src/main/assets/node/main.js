@@ -296,7 +296,7 @@ async function handle(method, payload) {
       }
       const ids = [...new Set((Array.isArray(payload.threadIds) ? payload.threadIds : [])
         .map((id) => String(id || '').trim())
-        .filter((id) => /^\\d{1,30}$/.test(id)))].slice(0, 40);
+        .filter((id) => /^\d{1,30}$/.test(id)))].slice(0, 40);
       if (!ids.length) return { threads: {} };
       const threads = await api.getThreadInfo(ids);
       return { threads: safeValue(threads && typeof threads === 'object' ? threads : {}) };
