@@ -60,6 +60,7 @@ class BackgroundMessagingService : Service() {
     private val sessionRestoreInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private val runtimeRestartAttempts = AtomicInteger(0)
     @Volatile private var appVisible = false
+    @Volatile private var serviceDestroyed = false
     @Volatile private var sessionReady = false
     @Volatile private var latestEventId = 0L
     @Volatile private var userId = ""
@@ -164,7 +165,7 @@ class BackgroundMessagingService : Service() {
                     val attempt = runtimeRestartAttempts.incrementAndGet().coerceAtMost(5)
                     val retryDelay = (5_000L * (1L shl (attempt - 1))).coerceAtMost(60_000L)
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        if (!sessionReady && !isDestroyed) ensureRuntimeAndSession()
+                        if (!sessionReady && !serviceDestroyed) ensureRuntimeAndSession()
                     }, retryDelay)
                 }
                 return@start
@@ -846,6 +847,7 @@ class BackgroundMessagingService : Service() {
     }
 
     override fun onDestroy() {
+        serviceDestroyed = true
         pollGeneration.incrementAndGet()
         prefetchGeneration.incrementAndGet()
         try { connectivityManager?.unregisterNetworkCallback(networkCallback) } catch (_: Exception) { }
