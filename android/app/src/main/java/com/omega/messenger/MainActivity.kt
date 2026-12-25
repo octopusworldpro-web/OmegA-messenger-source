@@ -1998,6 +1998,15 @@ open class MainActivity : Activity() {
                     75_000
                 )
                 val fetched = result.optJSONArray("threads") ?: JSONArray()
+                if (requestedFolder == "INBOX" && fetched.length() > 0) {
+                    val muteThreadIds = (0 until fetched.length()).mapNotNull { index ->
+                        fetched.optJSONObject(index)?.let { row ->
+                            row.optString("threadID").ifBlank { row.optString("threadId") }
+                                .takeIf { it.isNotBlank() && it != "null" }
+                        }
+                    }
+                    NotificationMuteSync.refresh(this, requestedUser, muteThreadIds)
+                }
                 val encryptedThreads = if (requestedFolder == "INBOX") {
                     E2EEBridgeManager.getE2EEThreads(requestedUser)
                 } else {
@@ -2594,7 +2603,9 @@ open class MainActivity : Activity() {
             val id = thread.optString("threadID")
             if (id.isBlank() || id == "null") continue
             val participants = thread.optJSONArray("participants") ?: JSONArray()
-            val title = threadDisplayTitle(thread, participants)
+            val baseTitle = threadDisplayTitle(thread, participants)
+            val isServerMuted = NotificationMuteSync.isMuted(this, sessionUserId, id, thread)
+            val title = if (isServerMuted) "$baseTitle 🔕" else baseTitle
             val snippet = thread.optString("snippet").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
             val cachedPreview = cachedThreadPreview(id)
             val threadTimestamp = listOf(thread.optString("lastMessageTimestamp"), thread.optString("lastMessageTime"),
