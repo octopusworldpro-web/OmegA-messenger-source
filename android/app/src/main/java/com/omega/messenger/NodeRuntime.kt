@@ -147,15 +147,23 @@ object NodeRuntime {
 
         publish("Starting embedded Node.js runtime…", onStatus)
         Thread({
+            var terminalStatus: String
             try {
                 val exitCode = startNode(script.absolutePath, runtimeDir.absolutePath)
                 Log.w(TAG, "Node.js runtime exited with code $exitCode")
-                publish("Node.js runtime exited ($exitCode)", onStatus)
+                terminalStatus = "Node.js runtime exited ($exitCode)"
             } catch (error: Throwable) {
                 Log.e(TAG, "Embedded Node.js failed to start", error)
                 AppDebugLog.record("ERROR", "Runtime", "Embedded Node.js failed: ${error.javaClass.simpleName}: ${error.message ?: "no details"}")
-                publish("Node.js startup failed: ${error.javaClass.simpleName}", onStatus)
+                terminalStatus = "Node.js startup failed: ${error.javaClass.simpleName}"
+            } finally {
+                // Allow a later service recovery attempt to create a fresh runtime instead of
+                // returning the stale "connected" status for a dead native Node thread.
+                FcaBridgeClient.reset()
+                bridgeVerificationStarted.set(false)
+                started.set(false)
             }
+            publish(terminalStatus, onStatus)
         }, "omega-node-runtime").apply {
             isDaemon = true
             start()
