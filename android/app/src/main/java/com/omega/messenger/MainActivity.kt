@@ -301,15 +301,19 @@ open class MainActivity : Activity() {
                                 val looksLikeMessage = eventTypeLower == "message" || eventTypeLower == "message_reply" ||
                                     eventTypeLower == "event" || event.has("messageID") ||
                                     event.optJSONObject("message") != null
-                                if (looksLikeMessage && eventThread.isNotBlank() && eventThread != selectedThreadId) {
-                                    inboxNeedsRefresh = true
-                                }
-                                if (currentScreen == "conversation" && eventThread == selectedThreadId && looksLikeMessage) {
-                                    // FCA may wrap a normal incoming message in a generic
-                                    // "event" envelope. Let the normalizer inspect both shapes;
-                                    // it rejects incomplete/system events without drawing bubbles.
-                                    applyIncomingMessageEvent(event)
-                                    activeConversationNeedsRefresh = true
+                                if (looksLikeMessage && eventThread.isNotBlank()) {
+                                    // Route every message event through the same cache upsert.
+                                    // A complete MQTT event is rendered immediately and does not
+                                    // trigger a second full-history request; incomplete events get
+                                    // one background reconciliation request instead.
+                                    val applied = applyIncomingMessageEvent(event)
+                                    if (!applied) {
+                                        if (currentScreen == "conversation" && eventThread == selectedThreadId) {
+                                            activeConversationNeedsRefresh = true
+                                        } else {
+                                            inboxNeedsRefresh = true
+                                        }
+                                    }
                                 }
                             }
                             while (notificationEvents.size > 200) notificationEvents.removeAt(notificationEvents.lastIndex)
@@ -1875,7 +1879,9 @@ open class MainActivity : Activity() {
         threadListScroll = scroll
         scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             val content = scroll.getChildAt(0)
-            if (content != null && scrollY + scroll.height >= content.height - dp(180)) loadMoreThreads()
+            if (content != null && scrollY + scroll.height >= content.height - dp(260)) {
+                loadMoreThreads()
+            }
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(bottomBar())
@@ -1972,8 +1978,14 @@ open class MainActivity : Activity() {
                 handler.post {
                     if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
-                        threadNextCursor = result.optLong("nextCursor").takeIf { it > 0L }
-                        threadHasMore = result.optBoolean("hasMore", false) && threadNextCursor != null
+                        val serverCursor = result.optLong("nextCursor").takeIf { it > 0L }
+                        val fallbackCursor = threadCursorFromRows(fetched)
+                        threadNextCursor = serverCursor ?: if (fetched.length() >= 200) fallbackCursor else null
+                        // A full 200-thread response means the bridge hit its page cap;
+                        // allow one more page even if an intermediate short/overlap page
+                        // caused the server-side hasMore flag to be conservative.
+                        threadHasMore = (result.optBoolean("hasMore", false) || fetched.length() >= 200) &&
+                            threadNextCursor != null
                         threadLoadError = null
                         renderThreadRows()
                     }
@@ -2325,8 +2337,22 @@ open class MainActivity : Activity() {
         return JSONArray().apply { byId.values.forEach { put(it) } }
     }
 
+    private fun threadCursorFromRows(rows: JSONArray): Long? {
+        for (index in rows.length() - 1 downTo 0) {
+            val row = rows.optJSONObject(index) ?: continue
+            val raw = listOf("timestamp", "lastMessageTimestamp", "lastMessageTime", "updatedTime", "lastActivityTimestampMs")
+                .asSequence()
+                .map { row.optString(it).trim() }
+                .firstOrNull { it.isNotBlank() && it != "null" }
+                ?: continue
+            val value = raw.toLongOrNull() ?: continue
+            if (value > 0L) return value
+        }
+        return null
+    }
+
     private fun loadMoreThreads() {
-        val cursor = threadNextCursor ?: return
+        val cursor = threadNextCursor ?: threadCursorFromRows(threadItems) ?: return
         if (!threadHasMore || threadLoadMoreInFlight || sessionUserId.isBlank() || currentScreen != "chats") return
         val requestedUser = sessionUserId
         val requestedFolder = currentFolder
@@ -2357,9 +2383,10 @@ open class MainActivity : Activity() {
                 val items = mergeE2EEThreads(merged, encrypted)
                 if (items.length() > 0) ThreadCache.save(this, requestedUser, requestedFolder, items)
                 val nextCursor = result.optLong("nextCursor").takeIf { it > 0L }
-                // Continue through overlapping pages while the server advances its cursor.
-                // Requiring added > 0 here can strand older conversations after a duplicate page.
-                val canContinue = result.optBoolean("hasMore", false) &&
+                    ?: threadCursorFromRows(older)
+                // Keep paging when the bridge returned its full page cap. The cursor must
+                // advance, so duplicate-only pages cannot create an endless request loop.
+                val canContinue = (result.optBoolean("hasMore", false) || older.length() >= 200) &&
                     nextCursor != null && nextCursor != cursor && older.length() > 0
                 AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
                     "Older inbox page: received=${older.length()}, added=$added, hasMore=${canContinue}")
@@ -3318,7 +3345,7 @@ open class MainActivity : Activity() {
                     }
                 }
             }
-        if (messageId.isBlank() || senderId.isBlank() || threadId != selectedThreadId) return false
+        if (messageId.isBlank() || senderId.isBlank() || threadId.isBlank()) return false
         if (!message.has("messageReply")) {
             val reply = event.optJSONObject("messageReply") ?: event.optJSONObject("message_reply")
                 ?: nested?.optJSONObject("messageReply") ?: nested?.optJSONObject("message_reply")
@@ -3351,16 +3378,59 @@ open class MainActivity : Activity() {
             return false
         }
 
-        val wasAtBottom = messageScroll?.let { scroll ->
-            val child = scroll.getChildAt(0)
-            child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
-        } ?: true
-        val merged = mergeMessages(currentMessages, JSONArray().put(message))
-        if (merged.toString() == currentMessages.toString()) return false
-        currentMessages = merged
+        val isActiveConversation = currentScreen == "conversation" && threadId == selectedThreadId
+        val existingMessages = if (isActiveConversation) currentMessages else (messageMemoryCache[threadId] ?: JSONArray())
+        val merged = mergeMessages(existingMessages, JSONArray().put(message))
+        if (merged.toString() == existingMessages.toString()) return false
         messageMemoryCache[threadId] = JSONArray(merged.toString())
-        renderMessages(merged, scrollToBottom = wasAtBottom)
-        // Keep the just-received event if the app is closed before history reconciliation.
+
+        if (isActiveConversation) {
+            val wasAtBottom = messageScroll?.let { scroll ->
+                val child = scroll.getChildAt(0)
+                child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
+            } ?: true
+            currentMessages = merged
+            renderMessages(merged, scrollToBottom = wasAtBottom)
+        }
+
+        // Update the inbox preview from the exact same normalized message object;
+        // do not fetch a second history copy just to update the conversation row.
+        val body = message.optString("body").ifBlank { message.optString("text") }.trim()
+        val attachments = message.optJSONArray("attachments") ?: JSONArray()
+        val preview = body.replace(Regex("\\s+"), " ").take(120).ifBlank {
+            if (attachments.length() > 0) "Attachment" else ""
+        }
+        val rawTimestamp = message.optString("timestamp").toLongOrNull() ?: System.currentTimeMillis()
+        val timestampMs = if (rawTimestamp < 1_000_000_000_000L) rawTimestamp * 1000L else rawTimestamp
+        if (preview.isNotBlank()) {
+            val updatedRows = mutableListOf<JSONObject>()
+            for (index in 0 until threadItems.length()) {
+                val row = threadItems.optJSONObject(index) ?: continue
+                val copy = JSONObject(row.toString())
+                val rowId = copy.optString("threadID").ifBlank { copy.optString("threadId") }.ifBlank { copy.optString("id") }
+                if (rowId == threadId) {
+                    copy.put("snippet", preview)
+                    copy.put("timestamp", timestampMs)
+                    copy.put("lastMessageTimestamp", timestampMs)
+                    copy.put("lastMessage", JSONObject(message.toString()))
+                }
+                updatedRows.add(copy)
+            }
+            updatedRows.sortByDescending {
+                maxOf(it.optLong("lastMessageTimestamp", 0L), it.optLong("timestamp", 0L))
+            }
+            threadItems = JSONArray().apply { updatedRows.forEach { put(it) } }
+            if (currentScreen == "chats") renderThreadRows()
+            val threadSnapshot = JSONArray(threadItems.toString())
+            val threadUser = sessionUserId
+            val folder = currentFolder
+            io.execute {
+                try { ThreadCache.save(this, threadUser, folder, threadSnapshot) }
+                catch (error: Exception) { android.util.Log.w("OmegAMessages", "Realtime inbox preview save failed", error) }
+            }
+        }
+
+        // Persist once, off the UI thread, for both inbox and open-conversation views.
         val cacheSnapshot = JSONArray(merged.toString())
         val cacheUserId = sessionUserId
         io.execute {
