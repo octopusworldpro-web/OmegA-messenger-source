@@ -642,7 +642,12 @@ async function handle(method, payload) {
         return { success: true, threadId, result: safeValue(created || {}) };
       }
       if (action === 'rename') await api.setTitle(String(payload.title || ''), threadId);
-      else if (action === 'mute') await api.muteThread(threadId, Number(payload.seconds) || 3600);
+      else if (action === 'mute') {
+        if (typeof api.muteThread !== 'function') throw new Error('Messenger mute control is unavailable');
+        const muteSeconds = payload.seconds == null ? 3600 : Number(payload.seconds);
+        if (!Number.isFinite(muteSeconds) || muteSeconds < -1) throw new Error('Invalid mute duration');
+        await api.muteThread(threadId, muteSeconds);
+      }
       else if (action === 'archive') await api.changeArchivedStatus(threadId, Boolean(payload.enabled));
       else if (action === 'delete') await api.deleteThread(threadId);
       else if (action === 'color') await api.changeThreadColor(String(payload.color || ''), threadId);
