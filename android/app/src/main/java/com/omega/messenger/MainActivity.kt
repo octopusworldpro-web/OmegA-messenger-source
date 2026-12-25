@@ -138,7 +138,7 @@ open class MainActivity : Activity() {
     private var currentMessages = JSONArray()
     // Keep recently opened conversations immediately available in memory so reopening
     // a chat never flashes a loading screen while the encrypted disk snapshot is read.
-    private val messageMemoryCache = mutableMapOf<String, JSONArray>()
+    private val messageMemoryCache = ConversationMemoryCache(maxEntries = 6, maxBytes = 12L * 1024L * 1024L)
     private val e2eeHistoryRequests = mutableSetOf<String>()
     private val replyResolutionWarnings = mutableSetOf<String>()
     private val replyFetchAttempts = mutableSetOf<String>()
@@ -550,6 +550,7 @@ open class MainActivity : Activity() {
         eventIo.shutdown()
         imageIo.shutdown()
         progressIo.shutdown()
+        profileIo.shutdown()
         if (isFinishing && !isChangingConfigurations) AppDebugLog.markCleanShutdown(this)
         super.onDestroy()
     }
