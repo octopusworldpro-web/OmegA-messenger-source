@@ -76,7 +76,10 @@ class BackgroundMessagingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        BackgroundSyncRecoveryWorker.enqueue(this)
         connectivityManager = getSystemService(ConnectivityManager::class.java)
+        latestEventId = getSharedPreferences("background_sync_state", Context.MODE_PRIVATE)
+            .getLong("latest_event_id", 0L)
         try { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
         catch (error: Exception) {
             AppDebugLog.recordException("WARN", "BACKGROUND", "Network reconnect callback could not be registered", error)
@@ -218,6 +221,8 @@ class BackgroundMessagingService : Service() {
                         continue
                     }
                     latestEventId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
+                    getSharedPreferences("background_sync_state", Context.MODE_PRIVATE)
+                        .edit().putLong("latest_event_id", latestEventId).apply()
                     val items = response.optJSONArray("events") ?: JSONArray()
                     if (items.length() > 0) {
                         NotificationMuteSync.refresh(
