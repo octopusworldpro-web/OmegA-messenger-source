@@ -1,3 +1,4 @@
+- **[FIX] Conversation pagination spinner:** show a compact circular loading indicator in the conversation list while older messages are fetched, instead of the easily missed text-only loading row.
 - **[IMPROVEMENT] Bounded conversation memory:** keep only a small, byte-limited LRU set of recently opened conversations in RAM; full history remains in encrypted disk cache. Shut down the dedicated profile lookup executor with the activity.
 - **[IMPROVEMENT] Image loading and memory use:** account for actual bitmap bytes in the in-memory LRU cache, coalesce duplicate image requests across repeated message avatars, and decode bounded previews at display resolution to reduce memory pressure.
 - **[FIX] Conversation history compatibility:** Retry a failed Facebook thread-history GraphQL response once with the alternate Messenger history document before reporting the conversation as unavailable. Existing parser and session handling remain intact.

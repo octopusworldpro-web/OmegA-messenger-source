@@ -3117,8 +3117,25 @@ open class MainActivity : Activity() {
         if (before <= 0L) { hasMoreMessages = false; onComplete?.invoke(); return }
         loadingOlderMessages = true
         val container = messageListContainer ?: run { loadingOlderMessages = false; onComplete?.invoke(); return }
-        val indicator = messageLoadingRow("Loading older messages…")
-        container.addView(indicator, 0)
+        // Keep a compact spinner in the visible conversation viewport while the
+        // older page is fetched. A text row at index 0 can be clipped above the
+        // viewport during scroll restoration, making pagination look instantaneous.
+        val indicator = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateDrawable?.setTint(blue)
+            contentDescription = "Loading older messages"
+            elevation = dp(4).toFloat()
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(surface)
+            }
+        }
+        val indicatorHost = FrameLayout(this).apply {
+            gravity = Gravity.CENTER
+            addView(indicator, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+        }
+        container.addView(indicatorHost, 0, LinearLayout.LayoutParams(-1, dp(52)))
         val oldHeight = container.height
         val oldScrollY = messageScroll?.scrollY ?: 0
         val activeThread = findThread(threadId)
@@ -3129,7 +3146,7 @@ open class MainActivity : Activity() {
             val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (!historyRestored || !E2EEBridgeManager.isConnected(sessionUserId)) {
                 loadingOlderMessages = false
-                container.removeView(indicator)
+                container.removeView(indicatorHost)
                 toast("Restore Messenger Secure Storage history before loading older encrypted messages.")
                 onComplete?.invoke()
                 return
