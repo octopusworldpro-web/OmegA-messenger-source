@@ -41,6 +41,7 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Messenger group mute sync:** correct numeric thread-ID validation for targeted mute lookups, refresh server mute metadata when the inbox loads, and show a muted indicator beside muted conversations while sharing the same mute decision with notifications.
 ## Pending changes for the next Stable release
 - **[FIX] Messenger mute-aware notifications:** sync server-owned `mute_until` metadata before foreground/background notification decisions, resolve active conversations outside the first inbox page, and preserve the encrypted thread cache; structured self-mentions bypass mute.
 - **[FIX] Android Keystore AES-GCM initialization:** let Android Keystore generate the randomized IV during encryption; preserve the existing encrypted file format and legacy decrypt compatibility. Fixes the post-login `Caller-provided IV not permitted` failure.
