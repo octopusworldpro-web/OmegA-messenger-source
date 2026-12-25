@@ -3132,7 +3132,6 @@ open class MainActivity : Activity() {
             }
         }
         val indicatorHost = FrameLayout(this).apply {
-            gravity = Gravity.CENTER
             addView(indicator, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
         }
         container.addView(indicatorHost, 0, LinearLayout.LayoutParams(-1, dp(52)))
