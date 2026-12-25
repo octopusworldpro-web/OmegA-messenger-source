@@ -94,4 +94,5 @@ dependencies {
     implementation(files("libs/omega-e2ee.aar"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.core:core:1.15.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 }
