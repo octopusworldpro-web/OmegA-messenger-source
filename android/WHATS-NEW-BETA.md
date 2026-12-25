@@ -41,6 +41,7 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Messenger mute controls:** add server-confirmed Mute/Unmute actions to conversation menus, use FCA's documented zero-second unmute and -1 indefinite mute values, refresh the thread's mute state after each change, and replace the placeholder emoji with a vector muted-bell icon.
 ## Pending changes for the next Stable release
 - **[FIX] Messenger group mute sync:** correct numeric thread-ID validation for targeted mute lookups, refresh server mute metadata when the inbox loads, and show a muted indicator beside muted conversations while sharing the same mute decision with notifications.
 - **[FIX] Messenger mute-aware notifications:** sync server-owned `mute_until` metadata before foreground/background notification decisions, resolve active conversations outside the first inbox page, and preserve the encrypted thread cache; structured self-mentions bypass mute.
