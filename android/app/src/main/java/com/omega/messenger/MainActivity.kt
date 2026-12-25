@@ -1888,7 +1888,8 @@ open class MainActivity : Activity() {
         threadListScroll = scroll
         scroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             val content = scroll.getChildAt(0)
-            if (content != null && scrollY + scroll.height >= content.height - dp(260)) {
+            // Start the next request close to the end of the conversation list.
+            if (content != null && scrollY + scroll.height >= content.height - dp(180)) {
                 loadMoreThreads()
             }
         }
@@ -1989,12 +1990,18 @@ open class MainActivity : Activity() {
                         threadItems = items
                         val serverCursor = result.optLong("nextCursor").takeIf { it > 0L }
                         val fallbackCursor = threadCursorFromRows(fetched)
-                        threadNextCursor = serverCursor ?: if (fetched.length() >= 200) fallbackCursor else null
-                        // A full 200-thread response means the bridge hit its page cap;
-                        // allow one more page even if an intermediate short/overlap page
-                        // caused the server-side hasMore flag to be conservative.
-                        threadHasMore = (result.optBoolean("hasMore", false) || fetched.length() >= 200) &&
-                            threadNextCursor != null
+                        val serverHasMore = result.optBoolean("hasMore", false) ||
+                            result.optInt("pages", 0) >= 5 || fetched.length() >= 200
+                        // The bridge can finish a capped batch with hasMore=true even when
+                        // nextCursor is absent/null in a partial response. Derive the cursor
+                        // from the final returned row before deciding pagination is finished.
+                        threadNextCursor = serverCursor ?: if (serverHasMore) fallbackCursor else null
+                        threadHasMore = serverHasMore && threadNextCursor != null
+                        AppDebugLog.record(
+                            "INFO", "INBOX",
+                            "Pagination ready: rows=${fetched.length()}, pages=${result.optInt("pages", 0)}, " +
+                                "hasMore=$threadHasMore, cursor=${threadNextCursor != null}"
+                        )
                         threadLoadError = null
                         renderThreadRows()
                     }
@@ -2521,31 +2528,30 @@ open class MainActivity : Activity() {
             ).apply { setPadding(dp(8), dp(24), dp(8), dp(24)) })
         }
         if (threadHasMore || threadLoadMoreInFlight) {
-            val paginationFooter = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
+            val paginationFooter = FrameLayout(this).apply {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
+                minimumHeight = dp(56)
+                contentDescription = if (threadLoadMoreInFlight) {
+                    "Loading more conversations"
+                } else {
+                    "More conversations available"
+                }
+                isClickable = !threadLoadMoreInFlight
+                setOnClickListener { loadMoreThreads() }
             }
             if (threadLoadMoreInFlight) {
                 paginationFooter.addView(ProgressBar(
-                    this, null, android.R.attr.progressBarStyleSmall
+                    this, null, android.R.attr.progressBarStyle
                 ).apply {
                     isIndeterminate = true
                     indeterminateDrawable?.setTint(blue)
-                    contentDescription = "Loading older conversations"
-                }, LinearLayout.LayoutParams(dp(18), dp(18)).apply {
-                    marginEnd = dp(9)
-                })
+                    contentDescription = "Loading more conversations"
+                }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            } else {
+                paginationFooter.addView(label(" ", 1, muted, false),
+                    FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
             }
-            paginationFooter.addView(label(
-                if (threadLoadMoreInFlight) "Loading older conversations…" else "Load older conversations",
-                13, blue, true
-            ).apply {
-                gravity = Gravity.CENTER
-                isClickable = !threadLoadMoreInFlight
-                setOnClickListener { loadMoreThreads() }
-            })
-            container.addView(paginationFooter, LinearLayout.LayoutParams(-1, dp(48)))
+            container.addView(paginationFooter, LinearLayout.LayoutParams(-1, dp(56)))
         }
         threadListScroll?.post {
             val view = threadListScroll
