@@ -1,75 +1,96 @@
-# OmegA Messenger Android release process
+# OmegA Messenger Android — Release Operator Guide
 
-Mandatory runbook for `octopusworldpro-web/OmegA-messenger-source`. Work only on `main`. Read this file and inspect the live workflow before every release-related edit, dispatch, tag, or publication.
+This is the step-by-step procedure for preparing, building, publishing, and verifying Android releases. Repository: `octopusworldpro-web/OmegA-messenger-source`. Work on `main`. Public releases are hosted in `nirzon-islam/OmegA-Messenger-Releases`.
 
-## What the in-app Check Update can see
+## 1. Choose the release channel
 
-- The in-app updater does **not** read GitHub Actions artifacts. An APK shown under Actions is a temporary build artifact for testing/download; it does not make an update available to app users.
-- Check Update is driven by the public channel manifest in `nirzon-islam/OmegA-Messenger-Releases`: Beta clients use `latest-beta.json`; Stable clients use `latest-stable.json`.
-- A channel update is available only after its APK has been published as the correctly named asset in a public GitHub Release **and** that channel's manifest has been updated with the matching version, download URL, versionCode, and publication timestamp.
-- Therefore, never tell users that a build-only run has delivered an in-app update. Report it as an Actions artifact only. After publication, verify both the release asset and matching manifest before saying Check Update can see it.
-- Required order for the current release line: publish and verify Stable `v0.1.9` first; only then may a separately authorized Beta dispatch use `publish=true` and publish `latest-beta.json`. A Stable release does not itself publish a Beta update.
+| Goal | Workflow | Result |
+|---|---|---|
+| Test a build without updating users | Push a watched source path to `main` | Beta APK in Actions artifacts only |
+| Publish a Beta update | Manually run `android-apk.yml` with `publish=true` | Beta GitHub Release + `latest-beta.json` |
+| Publish a Stable update | Push a watched-path commit whose HEAD message contains `[stable-release]` | Stable GitHub Release + `latest-stable.json` |
+| Stable fallback | Run `android-release.yml` manually with the requested semantic version, or push its supported `vX.Y.Z` tag | Stable GitHub Release + `latest-stable.json` |
 
-## Publication gate
+Do not confuse a successful build or Actions artifact with a published update. The app's Check Update reads the public channel manifest, not Actions artifacts.
 
-- A normal push to `main` builds Beta and uploads a 14-day GitHub Actions artifact. It does **not** publish a public APK, create a Beta release tag, or update `latest-beta.json`.
-- A manual dispatch of `.github/workflows/android-apk.yml` also builds Beta by default. The `publish` input defaults to `false`; select `true` only after the user explicitly authorizes a public Beta release **and** the configured Stable version has been fully published and verified.
-- **Stable-before-Beta lock:** Beta publication is blocked until the configured Stable release exists as a non-draft, non-prerelease GitHub Release with `omega-messenger-stable.apk`, and `latest-stable.json` matches that exact Stable version/tag with a valid APK URL and publication timestamp. A Stable build/artifact alone does not unlock Beta. Build-only Beta remains available while locked.
-- When the next Stable target changes, update the single `STABLE_VERSION` value in `.github/workflows/android-apk.yml` and this runbook together. Never weaken or bypass the gate to publish Beta early.
-- A Stable commit containing `[stable-release]` in the pushed HEAD commit message selects Stable and publishes it. Never create that marker commit without explicit user authorization to publish Stable.
-- `.github/workflows/android-release.yml` is a Stable publishing fallback. A manual dispatch or `vX.Y.Z` tag push publishes; never use it as a test.
-- **Never publish an APK or change a public release/manifest unless the user explicitly asks to publish that channel.** A request to inspect, optimize, bump a version, or build is not by itself permission to publish.
-- If the user requests a build but says not to publish, use the normal push build-only path. Do not manually dispatch with `publish=true`.
+## 2. Before starting a release
 
-## Beta
+1. Read this guide and inspect the current workflow files:
+   - `.github/workflows/android-apk.yml`
+   - `.github/workflows/android-release.yml`
+2. Confirm the requested channel and version. Read the matching notes file:
+   - Beta: `android/WHATS-NEW-BETA.md`
+   - Stable: `android/WHATS-NEW-STABLE.md`
+3. Check the latest public releases and manifests in `nirzon-islam/OmegA-Messenger-Releases`:
+   - `latest-beta.json`
+   - `latest-stable.json`
+4. Check required GitHub Actions secrets. Never print, copy into logs, or commit secret values.
+5. Confirm the user has asked to publish that channel before starting a public release. A build-only request means build only.
 
-- Current Beta version line: `0.1.9-beta.N`, where `N` is the GitHub Actions run number.
-- Example: a future run #N produces app version `0.1.9-beta.N`; the run number is not itself the app version.
-- Normal watched-path pushes to `main` run `assembleDebug`, verify the APK, and upload an Actions artifact named `omega-messenger-beta-0.1.9-beta.N` (14-day retention). No public release or manifest is changed.
-- To publish Beta after explicit approval **and after the configured Stable version is fully published**, manually dispatch `android-apk.yml` with `publish=true`. The workflow independently verifies the matching Stable release tag, non-prerelease status, stable APK asset, and `latest-stable.json` before allowing Beta publication. Until then, `publish=true` fails closed; build-only Beta still works.
-- Once unlocked, the workflow publishes prerelease tag `beta-0.1.9-beta.N`, asset `omega-messenger-beta.apk`, and updates `latest-beta.json` only.
-- Beta builds require `BETA_ACCESS_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, and `RELEASES_REPO_TOKEN`.
-- Never describe an Actions artifact as a published Beta release.
+## 3. Build-only Beta (no public update)
 
-## Stable
+1. Make the approved source change on `main`.
+2. Push a change under a path watched by `android-apk.yml` (`android/**`, `src/**`, package files, `scripts/**`, or the listed workflow files).
+3. Open GitHub Actions → **OmegA Messenger Android APK** and inspect the run.
+4. Wait for build, signing, APK verification, and artifact upload to pass.
+5. Download/test the artifact named like `omega-messenger-beta-0.1.9-beta.N`.
 
-- Latest published Stable: `v0.1.8`.
-- Next configured Stable target: `0.1.9` (not published until verified).
-- This configured Stable target is also the Beta-publication unlock requirement. Beta `publish=true` remains blocked until `v0.1.9` and its stable APK/manifest are verified.
-- Confirm explicit Stable-publication authorization. Inspect `.github/workflows/android-apk.yml`'s current Stable selector and `android/WHATS-NEW-STABLE.md`; never assume this guide's version is current.
-- Prepare Stable notes, then create a commit on `main` with the exact marker `[stable-release]` in the pushed HEAD commit message, e.g. `[stable-release] Release OmegA Messenger v0.1.9`.
-- The commit must change a path watched by `android-apk.yml`: `android/**`, `src/**`, `package.json`, `package-lock.json`, `scripts/**`, or a workflow path in the filter. A root-only documentation commit does not trigger it.
-- The push selects `assembleRelease`, the Stable version configured in the workflow, and the Stable output directory. Without the exact marker on a push event, it remains Beta build-only.
-- Stable requires `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, and `RELEASES_REPO_TOKEN`; it does not require `BETA_ACCESS_PASSWORD`.
-- Verify the exact run, package/version/signature/alignment/ABI checks, non-prerelease tag `vX.Y.Z`, asset `omega-messenger-stable.apk`, and `latest-stable.json` before reporting Stable published.
+This path does not create a public release or update `latest-beta.json`.
 
-## Separate Stable fallback
+## 4. Publish Beta (make Check Update deliver it)
 
-- `.github/workflows/android-release.yml` publishes Stable when manually dispatched with a semantic version or when a `vX.Y.Z` tag is pushed.
-- Use it only for an explicitly authorized Stable release when the normal marker route is unsuitable.
-- It requires the three Stable credentials above and publishes `omega-messenger-stable.apk` plus `latest-stable.json`.
+1. Confirm the configured Stable release prerequisite in the live workflow is satisfied. The current workflow checks the configured `STABLE_VERSION` against:
+   - a matching non-draft, non-prerelease Stable GitHub Release;
+   - the `omega-messenger-stable.apk` asset on that release; and
+   - matching `latest-stable.json` fields (`channel`, `versionName`, `tagName`, APK URL, and publication timestamp).
+2. If the prerequisite is not satisfied, finish the Stable release procedure in section 5 first. Do not change or bypass the workflow check as a shortcut.
+3. GitHub Actions → **OmegA Messenger Android APK** → Run workflow on `main`.
+4. Set `publish` to `true`, then run it.
+5. The workflow creates app version `0.1.9-beta.N` (N is the Actions run number), publishes tag `beta-0.1.9-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
+6. Verify the public Beta release and manifest as described in section 6.
 
-## Version and run-number terminology
+Required Beta secrets: `BETA_ACCESS_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, `RELEASES_REPO_TOKEN`.
 
-- Latest published Stable: `0.1.8`; next configured Stable target: `0.1.9`.
-- Latest published Beta before the next performance build: `0.1.7-beta.222`.
-- Historical run #222 published app version `0.1.7-beta.222`; #222 was the Actions run number, not a version number by itself.
-- New Beta builds use `0.1.9-beta.N` to follow the next Stable target. Re-check the live selector before each build.
-- Do not bump a version merely to generate a run. Do not claim a version is published until the release tag, asset, and matching manifest are verified.
+## 5. Publish Stable
 
-## Notes, manifests, and secrets
+1. Confirm the intended Stable version by checking `STABLE_VERSION` in `.github/workflows/android-apk.yml`. Keep it consistent with the release notes and this guide.
+2. Update `android/WHATS-NEW-STABLE.md` with the changes actually included in this release. Keep the machine-readable version and SHA lines generated by the workflow; do not add those manually to the notes file.
+3. Ensure the release commit changes a watched path. A notes-only change under `android/**` qualifies.
+4. Commit on `main` with the exact marker in the HEAD commit message, for example:
+   `[stable-release] Release OmegA Messenger v0.1.9`
+5. Push that commit to `main`. The `android-apk.yml` workflow detects the marker and selects `assembleRelease`.
+6. The workflow signs and verifies the APK, names the release asset `omega-messenger-stable.apk`, publishes non-prerelease tag `vX.Y.Z`, then writes `latest-stable.json`.
+7. Verify all outputs in section 6 before considering the Stable release complete.
 
-- Beta notes: `android/WHATS-NEW-BETA.md`; Stable notes: `android/WHATS-NEW-STABLE.md`.
-- Keep Beta and Stable manifests separate: Beta writes only `latest-beta.json`; Stable writes only `latest-stable.json`.
-- Stable release notes include machine-readable `OOMEGA_VERSION_CODE` and APK SHA-256 values for manifest generation.
-- Do not configure `NPM_TOKEN`; Android releases do not use it.
-- Never print or commit credentials, cookies, AppState, keystores, signing passwords, or populated secret files.
+Required Stable secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, `RELEASES_REPO_TOKEN`. Stable does not require `BETA_ACCESS_PASSWORD`.
 
-## Required preflight
+### Stable fallback
 
-- [ ] Read this runbook and inspect live workflow triggers, inputs, selectors, and release conditions.
-- [ ] Confirm the user explicitly authorized public APK publication if publishing is requested.
-- [ ] Confirm Beta vs Stable and the intended version.
-- [ ] Confirm release notes and the watched path/trigger.
-- [ ] After the run, verify build checks and the correct artifact/release/manifest.
-- [ ] Report GitHub Actions run number separately from app version.
+Use `.github/workflows/android-release.yml` only when the marker-based route is unsuitable. Inspect its live inputs before running it; supply the intended semantic version exactly as requested by that workflow. A manual dispatch or supported `vX.Y.Z` tag publishes Stable—do not use either as a test. Verify the same Stable tag, asset, and manifest outputs afterward.
+
+## 6. Verify publication and updater visibility
+
+For the channel being published, verify all of these in `nirzon-islam/OmegA-Messenger-Releases`:
+
+- The expected GitHub Release exists and is published (not draft).
+- Stable uses tag `vX.Y.Z`, is not a prerelease, and contains `omega-messenger-stable.apk`.
+- Beta uses tag `beta-X.Y.Z-beta.N`, is a prerelease, and contains `omega-messenger-beta.apk`.
+- The matching manifest is updated: Stable → `latest-stable.json`; Beta → `latest-beta.json`.
+- Manifest `channel`, `versionName`, `versionCode`, `apkUrl`, `sha256`, `publishedAtMillis`, `tagName`, and `releaseUrl` match the published release and APK.
+- The APK passed the workflow's signature, alignment, package, version, SDK, and ABI checks.
+
+Only after those checks report that the app's Check Update can see the new version. Report the Actions run number separately from the app version.
+
+## 7. Versioning and repository conventions
+
+- Current configured Stable target: `0.1.9` (verify the live workflow before each release).
+- Current Beta line: `0.1.9-beta.N`; N is the GitHub Actions run number.
+- Last previously published Stable recorded here: `0.1.8`.
+- Last previously published Beta recorded here: `0.1.7-beta.222`. Re-check the release repository for newer publications before relying on this historical value.
+- Beta and Stable manifests are separate; never write one channel's data into the other manifest.
+- Android releases do not require `NPM_TOKEN`.
+- Do not bump versions just to create an Actions run. Do not overwrite an existing Stable tag.
+
+## 8. Completion report
+
+State the channel, app version, Actions run number, workflow result, release tag, APK asset, and manifest verification. If only an artifact was built, explicitly say **build-only; no public update was published**. If any publication/manifest verification step failed, state exactly which step failed and do not claim Check Update is updated.
