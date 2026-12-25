@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the Beta APK to the public Releases repository"
+        description: "Publish Beta only after the configured Stable release is verified"
         required: true
         default: false
         type: boolean
@@ -151,6 +151,7 @@ jobs:
           PUBLISH_REQUESTED: ${{ inputs.publish }}
         run: |
           set -euo pipefail
+          STABLE_VERSION="0.1.9"
           CHANNEL="beta"
           VERSION_NAME="0.1.9-beta.${GITHUB_RUN_NUMBER}"
           BUILD_TASK="assembleDebug"
@@ -161,7 +162,7 @@ jobs:
           # workflow_dispatch without that commit marker remains Beta-only.
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
             CHANNEL="stable"
-            VERSION_NAME="0.1.9"
+            VERSION_NAME="$STABLE_VERSION"
             BUILD_TASK="assembleRelease"
             PUBLISH="true"
             APK_DIR="android/app/build/outputs/apk/release"
@@ -177,6 +178,28 @@ jobs:
           fi
 
           if [ "$CHANNEL" = "beta" ] && [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; then
+            # Beta publication is locked until the configured Stable version has
+            # completed publication, including its non-prerelease tag, APK asset,
+            # and matching latest-stable.json manifest.
+            STABLE_TAG="v$STABLE_VERSION"
+            STABLE_MANIFEST_B64="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/contents/latest-stable.json" --jq '.content')"
+            STABLE_MANIFEST="$(printf '%s' "$STABLE_MANIFEST_B64" | base64 --decode)"
+            printf '%s' "$STABLE_MANIFEST" | jq -e --arg version "$STABLE_VERSION" --arg tag "$STABLE_TAG" '
+              .channel == "stable" and .versionName == $version and .tagName == $tag and
+              (.apkUrl | type == "string" and length > 0) and
+              (.publishedAtMillis | type == "number" and . > 0)
+            ' >/dev/null || {
+              echo "::error::Beta publication is locked. Publish and verify Stable $STABLE_TAG first; build-only Beta remains available."
+              exit 1
+            }
+            STABLE_RELEASE="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$STABLE_TAG")"
+            printf '%s' "$STABLE_RELEASE" | jq -e --arg tag "$STABLE_TAG" '
+              .tag_name == $tag and .draft == false and .prerelease == false and
+              any(.assets[]; .name == "omega-messenger-stable.apk")
+            ' >/dev/null || {
+              echo "::error::Beta publication is locked because Stable $STABLE_TAG is not fully published with its stable APK asset."
+              exit 1
+            }
             PUBLISH="true"
           fi
 
