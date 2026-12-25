@@ -3,6 +3,12 @@ name: OmegA Messenger Android APK
 on:
   # Build and publish the APK automatically when Messenger app/runtime sources change.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the Beta APK to the public Releases repository"
+        required: true
+        default: false
+        type: boolean
 
   push:
     branches: [main]
@@ -142,12 +148,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH_REQUESTED: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           CHANNEL="beta"
-          VERSION_NAME="0.1.7-beta.${GITHUB_RUN_NUMBER}"
+          VERSION_NAME="0.1.9-beta.${GITHUB_RUN_NUMBER}"
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
+          PUBLISH="false"
 
           # A commit containing [stable-release] on main publishes Stable.
           # workflow_dispatch without that commit marker remains Beta-only.
@@ -155,6 +163,7 @@ jobs:
             CHANNEL="stable"
             VERSION_NAME="0.1.9"
             BUILD_TASK="assembleRelease"
+            PUBLISH="true"
             APK_DIR="android/app/build/outputs/apk/release"
             if ! [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
               echo "::error::Invalid stable version: $VERSION_NAME"
@@ -165,6 +174,10 @@ jobs:
               echo "::error::Stable release $RELEASE_TAG already exists; refusing to overwrite it."
               exit 1
             fi
+          fi
+
+          if [ "$CHANNEL" = "beta" ] && [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; then
+            PUBLISH="true"
           fi
 
           # Keep Android versionCode monotonic across both release channels.
@@ -190,7 +203,8 @@ jobs:
           echo "build_task=$BUILD_TASK" >> "$GITHUB_OUTPUT"
           echo "apk_dir=$APK_DIR" >> "$GITHUB_OUTPUT"
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
-          echo "Building $CHANNEL version $VERSION_NAME"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Building $CHANNEL version $VERSION_NAME (publish=$PUBLISH)"
 
       - name: Build APK with persistent signature and safe versionCode
         working-directory: android
@@ -253,7 +267,7 @@ jobs:
           mv "$APK" "${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk"
 
       - name: Publish beta to public releases repository
-        if: steps.version.outputs.channel == 'beta'
+        if: steps.version.outputs.channel == 'beta' && steps.version.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           repository: nirzon-islam/OmegA-Messenger-Releases
@@ -266,7 +280,7 @@ jobs:
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
-            [FIX] Messenger mute-aware notifications: refresh server-owned mute_until metadata from Messenger before foreground/background notification decisions, resolve conversations outside the first inbox page, keep encrypted thread-cache fields synchronized, and allow structured self-mentions to notify through mute.
+            [IMPROVEMENT] Conversation responsiveness: skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.\n            [IMPROVEMENT] Reaction responsiveness: apply verified MQTT reactions locally and avoid fetching full message history again when the target is already loaded.\n            [IMPROVEMENT] Profile lookup efficiency: deduplicate participant profile lookups and add a retry cooldown for missing profiles.\n            [FIX] Messenger mute-aware notifications: refresh server-owned mute_until metadata from Messenger before foreground/background notification decisions, resolve conversations outside the first inbox page, keep encrypted thread-cache fields synchronized, and allow structured self-mentions to notify through mute.
             [FIX] Inbox identity and pagination: resolve direct-thread names across numeric/string participant IDs and load older conversation pages as the inbox is scrolled, merging new pages with existing encrypted/local rows.
             [FIX] Group reply context: recover reply target IDs from nested reply/replied/quoted metadata when the original message is not in loaded history, then fetch the quoted original for its reply bubble.
             [FIX] E2EE inbox recovery: allow Messenger local-sync thread-range synchronization more time to recover from socket reconnects before reporting a timeout.
@@ -317,7 +331,7 @@ jobs:
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
       - name: Publish Beta update manifest
-        if: steps.version.outputs.channel == 'beta'
+        if: steps.version.outputs.channel == 'beta' && steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           RELEASE_TAG: beta-${{ steps.version.outputs.version_name }}
@@ -348,14 +362,14 @@ jobs:
           gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
 
       - name: Prepare Stable release notes
-        if: steps.version.outputs.channel == 'stable'
+        if: steps.version.outputs.channel == 'stable' && steps.version.outputs.publish == 'true'
         shell: bash
         run: |
           set -euo pipefail
           { printf 'OOMEGA_VERSION_CODE: %s\n' '${{ steps.version.outputs.version_code }}'; printf 'OOMEGA_APK_SHA256: %s\n\n' '${{ steps.verify.outputs.apk_sha256 }}'; cat android/WHATS-NEW-STABLE.md; } > "$RUNNER_TEMP/omega-stable-release-notes.md"
 
       - name: Publish stable GitHub Release
-        if: steps.version.outputs.channel == 'stable'
+        if: steps.version.outputs.channel == 'stable' && steps.version.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           repository: nirzon-islam/OmegA-Messenger-Releases
@@ -368,7 +382,7 @@ jobs:
           files: ${{ steps.version.outputs.apk_dir }}/*.apk
 
       - name: Publish Stable update manifest
-        if: steps.version.outputs.channel == 'stable'
+        if: steps.version.outputs.channel == 'stable' && steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           RELEASE_TAG: v${{ steps.version.outputs.version_name }}
@@ -398,3 +412,10 @@ jobs:
           gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
 
 
+
+      - name: Report build-only artifact
+        if: steps.version.outputs.publish != 'true'
+        shell: bash
+        run: |
+          echo "Build-only run completed. The APK is available as a 14-day Actions artifact."
+          echo "No public release tag, APK asset, or update manifest was changed."

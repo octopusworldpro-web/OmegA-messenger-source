@@ -1,16 +1,15 @@
 # OmegA Messenger — Android APK Project
 
-## Current verified release and CI status — 2026-12-24
+## Current verified release and CI status — 2026-12-25
 
-- Latest Stable: [v0.1.7](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7); Stable manifest and signed APK are published.
-- Latest published Beta: [0.1.7-beta.125](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.125).
-- Android source: `octopusworldpro-web/OmegA-messenger-source`, branch `main`.
-- Android APK workflow run [51540976181](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51540976181) passed APK build, signing, alignment/package/version/SDK/ABI verification, artifact upload, Beta publication, and manifest publication.
-- Node/Go CI run [51540976153](https://github.com/octopusworldpro-web/OmegA-messenger-source/actions/runs/51540976153) passed Node.js 20 and 22 checks, Go E2EE tests/vet, package audit, and SQLite native build.
-- Beta 125 includes Keystore-backed session/cache encryption, background E2EE event handling and notifications, safe Chat Head behavior for known encrypted chats, unique Beta retry filenames, and refreshed-cookie use during background secure-session recovery.
-- No Android unit/instrumentation test suite is currently configured. CI verifies compilation and packaging, not live Facebook login, existing-device data migration, E2EE handshake, notification delivery, or UI behavior.
-- `MediaCache` remains an app-private internal image cache and is not part of the session/thread/message snapshot encryption migration. `MANAGE_EXTERNAL_STORAGE` is actively referenced by the All Files Access settings flow; do not remove it without auditing that feature.
-- Stable publishing remains separate and was skipped by the Beta 125 workflow. Do not infer Stable changes from a Beta build.
+- Latest published Stable: [v0.1.8](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.8); signed Stable APK and `latest-stable.json` are published.
+- Latest published Beta: [0.1.7-beta.222](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.222); this is the historical Beta line.
+- Next configured Stable target: `0.1.9`; next Beta line: `0.1.9-beta.N`, where N is the Android workflow run number.
+- Normal pushes to `main` build and verify a Beta APK, then upload a 14-day GitHub Actions artifact only. Public Beta publication requires a manual `android-apk.yml` dispatch with `publish=true`. Stable publication requires the explicitly authorized `[stable-release]` HEAD-commit marker.
+- Reference Messenger APK inspected from the repository's decompiled source: version `591.1.0.72.94`, ARM64. Its decompiled tree includes an ART Baseline Profile and Facebook's Drawee image-view components.
+- Performance audit found avoidable inbox fetches while a conversation is open, duplicate full-history fetches after locally applied reactions, and repeated participant profile lookups. These are being addressed in the current Beta performance pass.
+- No Android unit/instrumentation test suite is currently configured. GitHub Actions verifies compilation and packaging, not live Facebook login, E2EE interoperability, notification delivery, or UI smoothness on a physical device.
+- `MediaCache` remains an app-private image cache. `MANAGE_EXTERNAL_STORAGE` is actively referenced by the All Files Access settings flow; do not remove it without auditing that feature.
 
 > **Repository lock:** The only authoritative Android source is `octopusworldpro-web/OmegA-messenger-source`, branch `main`. All Android code, tests, workflows, releases and documentation work must use this repository and branch. `OmegA-FCA-test` and its `messenger` branch are not valid Android work targets.
 

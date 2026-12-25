@@ -32,15 +32,20 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Release baseline
 
-- Latest verified Stable: **0.1.7**
-- Stable tag: [`v0.1.7`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7)
-- Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.7/omega-messenger-stable.apk)
+- Latest verified Stable: **0.1.8**
+- Stable tag: [`v0.1.8`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.8)
+- Stable APK: [omega-messenger-stable.apk](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/download/v0.1.8/omega-messenger-stable.apk)
 - Stable release manifest: [latest-stable.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-stable.json)
-- Latest published Beta: [`0.1.7-beta.159`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.159)
+- Latest published Beta: [`0.1.7-beta.222`](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.222)
 - Latest Beta manifest: [latest-beta.json](https://github.com/nirzon-islam/OmegA-Messenger-Releases/blob/main/latest-beta.json)
-- Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
+- Next Beta sequence: **0.1.9-beta.N**, where N is this repository's Android workflow run number. Normal pushes build an Actions artifact only; public Beta publication requires a manual dispatch with `publish=true`.
 
 ## Next Beta release notes
+
+- **[IMPROVEMENT] Conversation responsiveness:** skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
+- **[IMPROVEMENT] Reaction responsiveness:** apply verified MQTT reactions locally and avoid fetching the full message history again when the target message is already loaded.
+- **[IMPROVEMENT] Profile lookup efficiency:** deduplicate participant profile lookups and add a retry cooldown so missing profiles are not requested repeatedly on every inbox refresh.
+- **[IMPROVEMENT] Beta version line:** align the next Beta builds with the next Stable target using `0.1.9-beta.N`.
 
 ## Pending changes for the next Stable release
 - **[FIX] Messenger mute controls:** add server-confirmed Mute/Unmute actions to conversation menus, use FCA's documented zero-second unmute and -1 indefinite mute values, refresh the thread's mute state after each change, and replace the placeholder emoji with a vector muted-bell icon.

@@ -6,12 +6,12 @@ OmegA Messenger is an unofficial Android Messenger client. Its authoritative sou
 - **Authoritative source repository:** [OmegA-messenger-source](https://github.com/octopusworldpro-web/OmegA-messenger-source)
 - **Required working branch:** `main`
 - **Android project:** [`android/`](android/)
-- **Current Stable baseline:** `0.1.7` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.7))
-- **Latest published Beta:** `0.1.7-beta.125` ([published release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.125))
-- **Next Beta sequence:** `0.1.7-beta.N` (N is the Android APK workflow run number in this repository)
-- **Next Beta notes:** add only that build's changes under `## Next Beta release notes` in [`android/WHATS-NEW-BETA.md`](android/WHATS-NEW-BETA.md).
-- **Next Stable line:** not yet prepared. The current Stable target `0.1.7` has already been published; advance the workflow version/tag and prepare new release notes before any future Stable release.
-- **Stable publishing:** do not use `[stable-release]` until `.github/workflows/android-apk.yml` has been advanced beyond the already-published Stable `0.1.7` and the next release notes are ready. Stable publication still requires explicit user approval. [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) remains the manual/tag fallback.
+- **Current published Stable:** `0.1.8` ([release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/v0.1.8)).
+- **Latest published Beta:** `0.1.7-beta.222` ([release](https://github.com/nirzon-islam/OmegA-Messenger-Releases/releases/tag/beta-0.1.7-beta.222)).
+- **Next Beta sequence:** `0.1.9-beta.N`, where N is the Android APK workflow run number.
+- **Next Stable target:** `0.1.9` (configured in the Stable selector; not yet published).
+- **Beta build policy:** normal `main` pushes build an APK and upload a 14-day Actions artifact only. They do not publish a public APK or update `latest-beta.json`. A manual `android-apk.yml` dispatch publishes Beta only when `publish=true` is explicitly selected.
+- **Stable publishing:** an explicitly approved `[stable-release]` commit on `main` selects Stable `0.1.9` in the shared Android workflow. The separate [`android-release.yml`](.github/workflows/android-release.yml) remains a manual/tag fallback.
 - **Release downloads and manifests:** [OmegA Messenger Releases](https://github.com/nirzon-islam/OmegA-Messenger-Releases)
 
 This repository is the sole source of truth for OmegA Messenger Android work. Do not use `OmegA-FCA-test` or its `messenger` branch for Android changes. The repository root also contains Node.js FCA package material used by the embedded integration; do not confuse that package with the Android app itself.
@@ -32,7 +32,7 @@ The app's configured Android minimum SDK is 30. Release builds require the confi
 
 ## Release channels and What's New policy
 
-Stable and Beta are separate release channels with separate manifests in the release repository. The next Beta line is `0.1.7-beta.N`; N is the Android APK workflow run number in this repository. The same workflow selects Stable `0.1.7` only when a `push` event's HEAD commit message contains the exact marker `[stable-release]`; manual `workflow_dispatch` runs remain Beta.
+Stable and Beta are separate release channels with separate manifests in the release repository. The next Beta line is `0.1.7-beta.N`; N is the Android APK workflow run number in this repository. The same workflow selects Stable `0.1.9` only when a `push` event's HEAD commit message contains the exact marker `[stable-release]`. Normal pushes and manual dispatches build Beta `0.1.9-beta.N`; public Beta publication requires the manual dispatch input `publish=true`.
 
 Every Beta update must add its user-visible changes to [the cumulative Beta What's New log](android/WHATS-NEW-BETA.md). Keep the entries in chronological order and retain them across Beta releases. When preparing a Stable release, carry all still-pending entries since the previous Stable baseline into that Stable release's What's New notes. Only reset the pending section after the new Stable release and its manifest have been verified.
 

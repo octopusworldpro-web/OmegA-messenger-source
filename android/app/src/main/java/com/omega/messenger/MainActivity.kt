@@ -84,6 +84,9 @@ open class MainActivity : Activity() {
     private val progressIo = Executors.newSingleThreadExecutor()
     // Profile lookups must not block inbox/network work or local message-cache reads.
     private val profileIo = Executors.newSingleThreadExecutor()
+    private val profileLookupLock = Any()
+    private val profileLookupRetryAfter = mutableMapOf<String, Long>()
+    private val profileLookupInFlight = mutableSetOf<String>()
     private val imageIo = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
     private val pollInFlight = AtomicBoolean(false)
@@ -338,10 +341,11 @@ open class MainActivity : Activity() {
                                 }
                                 val eventTypeLower = event.optString("type").lowercase()
                                 if (currentScreen == "conversation" && eventThread == selectedThreadId && isReactionEvent(event)) {
-                                    applyReactionEvent(event)
-                                    // Coalesce canonical reconciliation with any message events
-                                    // in this MQTT batch instead of starting one request per event.
-                                    activeConversationNeedsRefresh = true
+                                    val applied = applyReactionEvent(event)
+                                    // The local cache/UI update is already canonical when the
+                                    // MQTT event identifies a loaded message. Fetch history only
+                                    // when the target was not present locally.
+                                    if (!applied) activeConversationNeedsRefresh = true
                                     continue
                                 }
                                 val looksLikeMessage = eventTypeLower == "message" || eventTypeLower == "message_reply" ||
@@ -1958,6 +1962,10 @@ open class MainActivity : Activity() {
     }
 
     private fun refreshThreads(onComplete: (() -> Unit)? = null) {
+        if (currentScreen != "chats") {
+            onComplete?.invoke()
+            return
+        }
         if (eventDrivenInboxRefreshScheduled) {
             handler.removeCallbacks(eventDrivenInboxRefreshTask)
             eventDrivenInboxRefreshScheduled = false
@@ -1975,6 +1983,12 @@ open class MainActivity : Activity() {
         val requestedUser = sessionUserId
         io.execute {
             try {
+                // Navigation can happen after this request was queued. Do not let
+                // an off-screen inbox request occupy the shared message I/O executor.
+                if (sessionUserId != requestedUser || currentScreen != "chats" || currentFolder != requestedFolder) {
+                    handler.post { finishThreadRefresh(onComplete) }
+                    return@execute
+                }
                 // Paint the last encrypted snapshot first. The disk cache is
                 // account-encrypted and can render while FCA/MQTT/E2EE reconnect.
                 val cachedSnapshot = try {
@@ -2338,7 +2352,38 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (ids.isEmpty()) return@execute
-                val response = FcaBridgeClient.call("userInfo", JSONObject().put("userIds", JSONArray(ids.take(200))), 25_000)
+                val lookupNow = System.currentTimeMillis()
+                val lookupIds = synchronized(profileLookupLock) {
+                    ids.take(200).filter { id ->
+                        val key = "$userId:$id"
+                        (profileLookupRetryAfter[key] ?: 0L) <= lookupNow && profileLookupInFlight.add(key)
+                    }
+                }
+                if (lookupIds.isEmpty()) return@execute
+                val response = try {
+                    FcaBridgeClient.call("userInfo", JSONObject().put("userIds", JSONArray(lookupIds)), 25_000)
+                } catch (error: Exception) {
+                    synchronized(profileLookupLock) {
+                        val retryAt = System.currentTimeMillis() + 30_000L
+                        lookupIds.forEach { id ->
+                            val key = "$userId:$id"
+                            profileLookupInFlight.remove(key)
+                            profileLookupRetryAfter[key] = retryAt
+                        }
+                    }
+                    throw error
+                }
+                synchronized(profileLookupLock) {
+                    val retryAt = System.currentTimeMillis() + 5 * 60_000L
+                    lookupIds.forEach { id ->
+                        val key = "$userId:$id"
+                        profileLookupInFlight.remove(key)
+                        profileLookupRetryAfter[key] = retryAt
+                    }
+                    if (profileLookupRetryAfter.size > 1000) {
+                        profileLookupRetryAfter.entries.removeAll { it.value <= lookupNow }
+                    }
+                }
                 val users = response.optJSONObject("users") ?: JSONObject()
                 var changed = false
                 var enriched = 0
@@ -2392,7 +2437,7 @@ open class MainActivity : Activity() {
                 }
                 if (!changed || sessionUserId != userId) return@execute
                 ThreadCache.save(this, userId, folder, source)
-                AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${ids.size})")
+                AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${lookupIds.size})")
                 handler.post {
                     if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
                         threadItems = source; renderThreadRows()
@@ -3638,7 +3683,7 @@ open class MainActivity : Activity() {
         val emoji = event.optString("reactionEmoji").ifBlank { event.optString("emoji") }
             .ifBlank { reactionObject?.optString("emoji").orEmpty().ifBlank { reactionObject?.optString("reaction").orEmpty() } }
             .ifBlank { event.optString("reaction").takeIf { !it.startsWith("{") }.orEmpty() }
-        if (targetId.isBlank() || emoji.isBlank()) return
+        if (targetId.isBlank() || emoji.isBlank()) return false
         val actorId = event.optString("actorID").ifBlank { event.optString("userID") }
             .ifBlank { event.optString("senderID") }
         val remove = event.optString("action").contains("remove", true) ||
@@ -3662,11 +3707,12 @@ open class MainActivity : Activity() {
             }
             updated.put(copy)
         }
-        if (!changed) return
+        if (!changed) return false
         currentMessages = updated
         try { MessageCache.save(this, sessionUserId, selectedThreadId, currentMessages) }
         catch (error: Exception) { android.util.Log.w("OmegAMessages", "Reaction cache save failed", error) }
         renderMessages(currentMessages, scrollToBottom = false)
+        return true
     }
 
     private fun applyUnsendEvent(event: JSONObject) {
@@ -5947,7 +5993,6 @@ open class MainActivity : Activity() {
     }
 
     private fun startPolling() {
-        sendBackgroundServiceAction(BackgroundMessagingService.ACTION_START)
         if (!foreground || polling) return
         polling = true
         handler.removeCallbacks(eventPoll)
@@ -6821,7 +6866,6 @@ open class MainActivity : Activity() {
                         val result = FcaBridgeClient.call("threadAction", payload, 60000)
                         handler.post {
                             toast("Group created")
-                            refreshThreads()
                             val id = result.optString("threadId")
                             if (id.isNotBlank()) openConversation(id, title.text.toString().ifBlank { "New group" })
                         }
