@@ -3637,11 +3637,21 @@ open class MainActivity : Activity() {
                 val row = threadItems.optJSONObject(index) ?: continue
                 val copy = JSONObject(row.toString())
                 val rowId = copy.optString("threadID").ifBlank { copy.optString("threadId") }.ifBlank { copy.optString("id") }
-                if (rowId == threadId) {
-                    copy.put("snippet", preview)
-                    copy.put("timestamp", timestampMs)
-                    copy.put("lastMessageTimestamp", timestampMs)
-                    copy.put("lastMessage", JSONObject(message.toString()))
+                val rowServerKey = copy.optString("serverThreadKey").trim()
+                val eventServerKey = message.optString("serverThreadKey").trim()
+                val matchesThread = rowId == threadId || rowServerKey == threadId ||
+                    (eventServerKey.isNotBlank() && (rowId == eventServerKey || rowServerKey == eventServerKey))
+                if (matchesThread) {
+                    val existingTimestamp = maxOf(
+                        copy.optLong("lastMessageTimestamp", 0L),
+                        copy.optLong("timestamp", 0L)
+                    )
+                    if (timestampMs >= existingTimestamp) {
+                        copy.put("snippet", preview)
+                        copy.put("timestamp", timestampMs)
+                        copy.put("lastMessageTimestamp", timestampMs)
+                        copy.put("lastMessage", JSONObject(message.toString()))
+                    }
                 }
                 updatedRows.add(copy)
             }
@@ -7742,28 +7752,26 @@ open class MainActivity : Activity() {
                     if (attachments.length() > 0) message.put("attachments", attachments)
                     data.optJSONArray("mentions")?.let { message.put("mentions", it) }
                     if (replyTo != null) message.put("replyTo", replyTo)
+                    data.optString("serverThreadKey").takeIf { it.isNotBlank() && it != "null" }?.let {
+                        message.put("serverThreadKey", it)
+                    }
                     AppDebugLog.record("INFO", "E2EE",
                         "Decrypted message received (attachments=" + attachments.length() +
                             ", reply=" + (replyTo != null) + ", textLength=" + data.optString("text").length + ")")
                     handler.post {
                         showE2EEMessageNotification(data, threadId, messageId, senderId)
-                        if (currentScreen == "conversation" && selectedThreadId == threadId) {
-                            applyIncomingMessageEvent(message)
-                        } else {
-                            val existing = messageMemoryCache[threadId] ?: JSONArray()
-                            val merged = mergeMessages(existing, JSONArray().put(message))
-                            messageMemoryCache[threadId] = JSONArray(merged.toString())
-                            val accountId = sessionUserId
-                            val cachedMessage = JSONObject(message.toString())
-                            io.execute {
-                                try { MessageCache.upsert(this, accountId, threadId, cachedMessage) }
-                                catch (error: Exception) {
-                                    AppDebugLog.recordException("WARN", "E2EE", "Inactive encrypted message cache upsert failed", error)
-                                }
-                            }
-                            AppDebugLog.record("INFO", "E2EE",
-                                "Decrypted message merged into the encrypted persistent conversation cache")
-                            if (currentScreen != "conversation") refreshE2EEInboxSnapshot()
+                        // Route decrypted events through the same realtime merge path as FCA/MQTT.
+                        // That path updates the conversation cache AND the visible inbox preview;
+                        // the previous inactive-chat branch only saved history, then re-merged a
+                        // local-sync snapshot whose non-empty snippet could remain stale forever.
+                        val applied = applyIncomingMessageEvent(message, threadId)
+                        AppDebugLog.record(
+                            "INFO", "E2EE",
+                            "Decrypted message routed through realtime conversation/inbox pipeline (applied=$applied)"
+                        )
+                        if (currentScreen == "chats" && currentFolder == "INBOX") {
+                            // Also allow newly discovered encrypted-only threads into the visible inbox.
+                            refreshE2EEInboxSnapshot()
                         }
                     }
                 }
