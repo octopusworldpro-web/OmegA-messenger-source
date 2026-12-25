@@ -11,8 +11,9 @@ on:
         default: "0.1.8"
   # Also allow publishing by pushing a vX.Y.Z tag.
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths:
+      - ".github/workflows/android-release.yml"
 
 permissions:
   contents: write
@@ -145,8 +146,10 @@ jobs:
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             VERSION_NAME="$VERSION_INPUT"
-          else
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION_NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION_NAME="0.1.8"
           fi
 
           # Stable releases accept strict X.Y.Z versions only.
