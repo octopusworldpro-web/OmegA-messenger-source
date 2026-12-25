@@ -78,8 +78,6 @@ class BackgroundMessagingService : Service() {
         createChannels()
         BackgroundSyncRecoveryWorker.enqueue(this)
         connectivityManager = getSystemService(ConnectivityManager::class.java)
-        latestEventId = getSharedPreferences("background_sync_state", Context.MODE_PRIVATE)
-            .getLong("latest_event_id", 0L)
         try { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
         catch (error: Exception) {
             AppDebugLog.recordException("WARN", "BACKGROUND", "Network reconnect callback could not be registered", error)
@@ -163,6 +161,15 @@ class BackgroundMessagingService : Service() {
                     val active = FcaBridgeClient.call("sessionStatus", JSONObject(), 5_000)
                     val result = if (active.optString("userId") == stored.userId) active
                     else FcaBridgeClient.call("login", JSONObject().put("cookie", stored.cookie), 90_000)
+                    val streamId = FcaBridgeClient.call("health", JSONObject(), 5_000).optString("eventStreamId")
+                    if (streamId.isBlank()) throw IOException("FCA event stream identity is unavailable")
+                    val syncState = getSharedPreferences("background_sync_state", Context.MODE_PRIVATE)
+                    latestEventId = if (syncState.getString("event_stream_id", "") == streamId) {
+                        syncState.getLong("latest_event_id", 0L)
+                    } else {
+                        syncState.edit().putString("event_stream_id", streamId).putLong("latest_event_id", 0L).apply()
+                        0L
+                    }
                     val restoredId = result.optString("userId").trim()
                     if (restoredId.isBlank() || restoredId != stored.userId) {
                         throw IOException("Saved Facebook session could not be verified")
@@ -220,9 +227,7 @@ class BackgroundMessagingService : Service() {
                         Thread.sleep(1_000)
                         continue
                     }
-                    latestEventId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
-                    getSharedPreferences("background_sync_state", Context.MODE_PRIVATE)
-                        .edit().putLong("latest_event_id", latestEventId).apply()
+                    val responseLatestId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
                     val items = response.optJSONArray("events") ?: JSONArray()
                     if (items.length() > 0) {
                         NotificationMuteSync.refresh(
@@ -249,6 +254,11 @@ class BackgroundMessagingService : Service() {
                         }
                         if (!appVisible) showIncomingNotifications(items)
                     }
+                    // Advance only after the complete batch is persisted/handled. Stream epochs
+                    // prevent stale IDs from skipping events after the Node bridge restarts.
+                    latestEventId = responseLatestId
+                    getSharedPreferences("background_sync_state", Context.MODE_PRIVATE)
+                        .edit().putLong("latest_event_id", latestEventId).apply()
                 } catch (error: Exception) {
                     if (pollGeneration.get() == generation && !appVisible) {
                         AppDebugLog.recordException("WARN", "BACKGROUND", "Message event poll failed", error)
@@ -463,6 +473,16 @@ class BackgroundMessagingService : Service() {
         if (activeUser.isBlank() || !sessionReady || appVisible) return
         val powerManager = getSystemService(android.os.PowerManager::class.java)
         if (powerManager?.isPowerSaveMode == true) return
+        val batteryIntent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryLevel = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val batteryScale = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val batteryStatus = batteryIntent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = batteryStatus == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryStatus == android.os.BatteryManager.BATTERY_STATUS_FULL
+        if (!charging && batteryLevel >= 0 && batteryScale > 0 && batteryLevel * 100 / batteryScale < 15) return
+        val activeNetwork = connectivityManager?.activeNetwork
+        val capabilities = activeNetwork?.let { connectivityManager?.getNetworkCapabilities(it) }
+        if (capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true) return
         val metered = connectivityManager?.isActiveNetworkMetered ?: true
         val folders = listOf("INBOX", "ARCHIVED", "PENDING", "OTHER")
         for (folder in folders) {
