@@ -226,16 +226,17 @@ open class MainActivity : Activity() {
                         return@execute
                     }
                     val incoming = response.optJSONArray("events") ?: JSONArray()
-                    if (incoming.length() > 0) {
-                        NotificationMuteSync.refresh(
+                    val muteStateChanged = if (incoming.length() > 0) {
+                        NotificationMuteSync.refreshFromRealtime(
                             this@MainActivity,
                             sessionUserId,
                             NotificationMuteSync.threadIds(incoming)
                         )
-                    }
+                    } else false
                     val latest = response.optLong("latestId", latestEventId)
                     handler.post {
                         latestEventId = maxOf(latestEventId, latest)
+                        if (muteStateChanged && currentScreen == "chats") renderThreadRows()
                         if (incoming.length() > 0) {
                             var activeConversationNeedsRefresh = false
                             var inboxNeedsRefresh = false
@@ -7123,7 +7124,16 @@ open class MainActivity : Activity() {
         returnToChats: Boolean = false
     ) {
         if (threadId.isBlank()) return
-        val payload = JSONObject().put("action", action).put("threadId", threadId)
+        val threadForAction = if (action == "mute") findThread(threadId) else null
+        val serverThreadId = if (action == "mute") {
+            threadForAction?.optString("serverThreadKey")?.trim()
+                ?.takeIf { it.isNotBlank() && it != "null" } ?: threadId
+        } else threadId
+        if (action == "mute" && !serverThreadId.matches(Regex("\\d{1,30}"))) {
+            handler.post { toast("This E2EE conversation has no valid Messenger thread key for mute control") }
+            return
+        }
+        val payload = JSONObject().put("action", action).put("threadId", serverThreadId)
         val keys = extra.keys()
         while (keys.hasNext()) { val key = keys.next(); payload.put(key, extra.opt(key)) }
         io.execute {
@@ -7131,7 +7141,9 @@ open class MainActivity : Activity() {
                 FcaBridgeClient.call("threadAction", payload, 60000)
                 if (action == "mute") {
                     val seconds = extra.optLong("seconds", 0L)
-                    val refreshed = NotificationMuteSync.refreshThreadNow(this, sessionUserId, threadId)
+                    val refreshed = NotificationMuteSync.refreshThreadNow(
+                        this, sessionUserId, serverThreadId, threadId
+                    )
                     if (!refreshed) throw IllegalStateException("Messenger did not confirm the mute update")
                     val verifiedMuted = NotificationMuteSync.isMuted(this, sessionUserId, threadId, findThread(threadId))
                     if ((seconds == 0L && verifiedMuted) || (seconds != 0L && !verifiedMuted)) {
