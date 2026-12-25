@@ -39,14 +39,14 @@ This path does not create a public release or update `latest-beta.json`.
 
 ## 4. Publish Beta (make Check Update deliver it)
 
-1. Confirm the configured Stable release prerequisite in the live workflow is satisfied. The current workflow checks the configured `STABLE_VERSION` against:
-   - a matching non-draft, non-prerelease Stable GitHub Release;
-   - the `omega-messenger-stable.apk` asset on that release; and
-   - matching `latest-stable.json` fields (`channel`, `versionName`, `tagName`, APK URL, and publication timestamp).
-2. If the prerequisite is not satisfied, finish the Stable release procedure in section 5 first. Do not change or bypass the workflow check as a shortcut.
+1. Read `latest-stable.json` in `nirzon-islam/OmegA-Messenger-Releases`. Beta versioning follows the latest **published Stable**, not the configured next Stable target.
+2. The workflow validates that the Stable manifest points to a published, non-prerelease Stable release containing `omega-messenger-stable.apk`, then increments the Stable patch version for Beta:
+   - Stable `0.1.8` → Beta `0.1.9-beta.N`
+   - Stable `0.1.9` → Beta `0.1.10-beta.N`
+   The Stable release does **not** need to be advanced to the next target before publishing Beta.
 3. GitHub Actions → **OmegA Messenger Android APK** → Run workflow on `main`.
-4. Set `publish` to `true`, then run it.
-5. The workflow creates app version `0.1.9-beta.N` (N is the Actions run number), publishes tag `beta-0.1.9-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
+4. Set `publish` to `true`, then run it. Leave it `false` for a build-only artifact.
+5. The workflow uses the Actions run number for `N`, publishes tag `beta-X.Y.(Z+1)-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
 6. Verify the public Beta release and manifest as described in section 6.
 
 Required Beta secrets: `BETA_ACCESS_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, `RELEASES_REPO_TOKEN`.
@@ -84,7 +84,7 @@ Only after those checks report that the app's Check Update can see the new versi
 ## 7. Versioning and repository conventions
 
 - Current configured Stable target: `0.1.9` (verify the live workflow before each release).
-- Current Beta line: `0.1.9-beta.N`; N is the GitHub Actions run number.
+- Beta line: increment the patch component of the latest published Stable version, then append `-beta.N`; N is the GitHub Actions run number. Example: Stable `0.1.8` → Beta `0.1.9-beta.N`; after Stable `0.1.9`, Beta becomes `0.1.10-beta.N`.
 - Last previously published Stable recorded here: `0.1.8`.
 - Last previously published Beta recorded here: `0.1.7-beta.222`. Re-check the release repository for newer publications before relying on this historical value.
 - Beta and Stable manifests are separate; never write one channel's data into the other manifest.
