@@ -311,13 +311,22 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
   // response envelope instead of assuming a fixed nesting depth.
   const connectionKeys = [
     "messages", "messageConnection", "message_connection",
-    "messagesConnection", "messages_connection"
+    "messagesConnection", "messages_connection",
+    "message_list", "messageList", "thread_messages", "threadMessages",
+    "messages_page", "messagesPage", "message_nodes", "messageNodes",
+    "message_edges", "messageEdges", "history_messages", "historyMessages",
+    "history", "items", "results"
   ];
   const isMessageNode = (entry: Loose): boolean =>
     Boolean(entry && typeof entry === "object" && (
-      (typeof entry.__typename === "string" && /Message/.test(entry.__typename)) ||
-      entry.message_id != null || entry.messageID != null ||
-      entry.message?.text != null || entry.message_sender?.id != null
+      (typeof entry.__typename === "string" && /Message/i.test(entry.__typename)) ||
+      entry.message_id != null || entry.messageID != null || entry.messageId != null ||
+      entry.message?.text != null || entry.message_sender?.id != null ||
+      entry.sender?.id != null || entry.sender_id != null ||
+      (entry.id != null && (
+        entry.text != null || entry.body != null || entry.snippet != null ||
+        entry.timestamp_precise != null || entry.timestamp != null
+      ))
     ));
   const normalizeMessageEntries = (entries: Loose): Loose[] | null => {
     const arrays: Loose[] = [];
@@ -325,8 +334,10 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
     else if (entries && typeof entries === "object") {
       for (const candidate of [
         entries.nodes, entries.edges, entries.data, entries.messages,
+        entries.items, entries.results, entries.list,
         entries.edges?.nodes, entries.nodes?.edges,
-        entries.connection?.nodes, entries.connection?.edges
+        entries.connection?.nodes, entries.connection?.edges,
+        entries.page?.nodes, entries.page?.edges
       ]) if (Array.isArray(candidate)) arrays.push(candidate);
     }
     for (const array of arrays) {
@@ -342,6 +353,7 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
   const candidates: Array<{ value: Loose; path: string }> = [];
   const looseConnections: Array<{ value: Loose; rows: Loose[]; path: string }> = [];
   const diagnosticRoots: string[] = [];
+  const diagnosticShapes: string[] = [];
   let visitedCount = 0;
 
   while (queue.length > 0 && visitedCount < 10000) {
@@ -359,6 +371,11 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
     visited.add(value);
     visitedCount++;
     if (current.depth === 0) diagnosticRoots.push(...Object.keys(value).slice(0, 20));
+    if (current.depth <= 3 && diagnosticShapes.length < 16) {
+      diagnosticShapes.push(
+        current.path + "{" + Object.keys(value).slice(0, 12).join(",") + "}"
+      );
+    }
 
     const candidateKey = [
       "message_thread", "message_thread_v2", "messageThread", "messageThreadV2"
@@ -394,6 +411,15 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
       ? value.map((entry, index) => [String(index), entry] as const)
       : Object.entries(value as Record<string, Loose>);
     for (const [key, child] of entries) {
+      if (Array.isArray(child)) {
+        const rows = normalizeMessageEntries(child);
+        // Facebook has changed the name and placement of the message connection
+        // more than once. Accept an otherwise-unlabelled array only when its
+        // entries have a recognizable Messenger message shape.
+        if (rows && rows.length > 0 && rows.some(isMessageNode)) {
+          looseConnections.push({ value: child, rows, path: current.path + "." + key });
+        }
+      }
       if (child && typeof child === "object" && current.depth < 24) {
         queue.push({ value: child, path: current.path + "." + key, depth: current.depth + 1 });
       }
@@ -406,16 +432,17 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
   )?.value;
   const looseConnection = looseConnections.find(({ rows }) => rows.length > 0) ||
     (fallbackThreadID ? looseConnections[0] : undefined);
-  const messageThread = completeThread ||
+  const selectedThread = completeThread ||
     (looseConnection && fallbackThreadID
       ? { thread_key: { thread_fbid: fallbackThreadID }, messages: looseConnection.value }
       : candidates[0]?.value);
-  const messageConnection = messageThread?.messages ??
-    messageThread?.messageConnection ??
-    messageThread?.message_connection ??
-    messageThread?.messagesConnection ??
-    messageThread?.messages_connection ??
-    looseConnection?.value;
+  const selectedThreadKey = selectedThread?.thread_key || selectedThread?.threadKey;
+  const messageThread = selectedThread && !selectedThreadKey && fallbackThreadID
+    ? { ...selectedThread, thread_key: { thread_fbid: fallbackThreadID } }
+    : selectedThread;
+  const messageConnection = messageThread
+    ? connectionKeys.map((key) => messageThread[key]).find((value) => value != null) ?? looseConnection?.value
+    : looseConnection?.value;
   const messageNodes = normalizeMessageEntries(messageConnection);
   if (!messageThread || !Array.isArray(messageNodes)) {
     const rootKeys = [...new Set(diagnosticRoots)].slice(0, 20).join(",");
@@ -424,15 +451,16 @@ export function formatMessagesGraphQLResponse(data: Loose, fallbackThreadID?: st
       ? Object.keys(messageConnection).slice(0, 16).join(",")
       : String(messageConnection);
     const candidatePaths = candidates.map(({ path }) => path).slice(0, 5).join(",");
+    const shape = diagnosticShapes.slice(0, 10).join("|");
     throw new Error(
       "getThreadHistory: invalid message_thread response (unsupported Facebook response envelope; roots: " +
       rootKeys.slice(0, 120) + "; thread: " + threadKeys + "; messages: " + messageKeys +
-      "; candidates: " + (candidatePaths || "none") + ")"
+      "; candidates: " + (candidatePaths || "none") + "; shape: " + shape.slice(0, 500) + ")"
     );
   }
   const threadKey = messageThread.thread_key || messageThread.threadKey || {};
   const threadID = threadKey.thread_fbid || threadKey.other_user_id ||
-    threadKey.threadFbid || threadKey.otherUserId;
+    threadKey.threadFbid || threadKey.otherUserId || fallbackThreadID;
   if (!threadID) {
     throw new Error("getThreadHistory: Facebook response did not include a conversation ID");
   }

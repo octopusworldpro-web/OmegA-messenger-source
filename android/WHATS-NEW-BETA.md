@@ -38,6 +38,11 @@ This file is the running record of user-visible changes made after the latest ve
 - Next Beta sequence: **0.1.7-beta.N**, where N is this repository's Android workflow run number.
 
 ## Next Beta release notes
+- **[FIX] Facebook history response compatibility:** recognize additional message-list/edge/page envelope variants, safely identify message arrays under renamed Facebook response keys, and include sanitized response-shape diagnostics when the server returns an unknown envelope.
+- **[FIX] E2EE reply previews:** resolve quoted encrypted messages by paging the decrypted local E2EE history instead of sending encrypted message IDs to the ordinary FCA history endpoint; bound retries and cache failures briefly.
+- **[IMPROVEMENT] Inbox request pacing:** coalesce event-driven inbox reconciliation and enforce a 15-second cooldown so incomplete event bursts do not trigger repeated full thread-list requests.
+- **[FIX] E2EE inbox sync recovery:** release the per-generation sync guard after a terminal failure so a later authenticated reconnect can retry the inbox sync.
+
 - **[FIX] Inbox cursor compatibility:** discard a cursor row only when Facebook actually echoes it; retain valid first rows when the server already returns an exclusive older page.
 - **[FIX] Reply target history compatibility:** resolve message connections in the current unwrapped Facebook GraphQL envelope using the requested conversation ID when Facebook omits its legacy thread wrapper.
 - **[IMPROVEMENT] Inbox responsiveness:** debounce presence-driven list rendering, merge E2EE inbox updates locally, and defer encrypted older-page sync until the secure socket is connected.

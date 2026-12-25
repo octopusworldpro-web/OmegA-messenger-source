@@ -476,8 +476,21 @@ object E2EEBridgeManager {
                     }
                 }
             }
-            lastError?.let {
-                AppDebugLog.record("WARN", "INBOX", "Messenger E2EE background inbox sync stopped: " + (it.message ?: "unknown error").take(160))
+            if (lastError != null) {
+                // Allow the next authenticated reconnect/ready event to schedule
+                // another bounded sync attempt; a failed run must not poison the
+                // generation guard permanently.
+                synchronized(lock) {
+                    if (generation.get() == run && bridge === current &&
+                        accountId == userId && inboxSyncScheduledRun == run) {
+                        inboxSyncScheduledRun = -1L
+                    }
+                }
+                AppDebugLog.record(
+                    "WARN", "INBOX",
+                    "Messenger E2EE background inbox sync stopped: " +
+                        (lastError?.message ?: "unknown error").take(160)
+                )
             }
         }
     }

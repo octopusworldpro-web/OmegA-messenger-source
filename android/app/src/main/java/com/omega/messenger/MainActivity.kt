@@ -145,6 +145,21 @@ open class MainActivity : Activity() {
     private val e2eeHistoryRequests = mutableSetOf<String>()
     private val replyResolutionWarnings = mutableSetOf<String>()
     private val replyFetchAttempts = mutableSetOf<String>()
+    private val replyFetchRetryAfter = mutableMapOf<String, Long>()
+    private var lastEventDrivenInboxRefreshAt = 0L
+    private var eventDrivenInboxRefreshScheduled = false
+    private val eventDrivenInboxRefreshTask = object : Runnable {
+        override fun run() {
+            eventDrivenInboxRefreshScheduled = false
+            if (!polling || currentScreen == "conversation" || sessionUserId.isBlank()) return
+            if (threadRefreshInFlight.get()) {
+                scheduleEventDrivenInboxRefresh(3_000L)
+                return
+            }
+            lastEventDrivenInboxRefreshAt = System.currentTimeMillis()
+            refreshThreads()
+        }
+    }
     private val conversationScrollPositions = mutableMapOf<String, Int>()
     private var messageRefreshRequestId = 0
     private var messageRefreshInFlightThreadId = ""
@@ -346,7 +361,7 @@ open class MainActivity : Activity() {
                             }
                             // The chat list is not visible while a conversation is open.
                             // Avoid competing network work; showChats() refreshes it on return.
-                            if (currentScreen != "conversation" && inboxNeedsRefresh) refreshThreads()
+                            if (currentScreen != "conversation" && inboxNeedsRefresh) scheduleEventDrivenInboxRefresh()
                             if (currentScreen == "notifications") showNotifications()
                         }
                     }
@@ -527,6 +542,8 @@ open class MainActivity : Activity() {
         if (sessionUserId.isNotBlank()) {
             polling = false
             handler.removeCallbacks(eventPoll)
+        handler.removeCallbacks(eventDrivenInboxRefreshTask)
+        eventDrivenInboxRefreshScheduled = false
             sendBackgroundServiceAction(BackgroundMessagingService.ACTION_BACKGROUND, latestEventId)
         }
         super.onStop()
@@ -1916,7 +1933,19 @@ open class MainActivity : Activity() {
         refreshThreads(onThreadsLoaded)
     }
 
+    private fun scheduleEventDrivenInboxRefresh(minDelayMs: Long = 1_500L) {
+        if (currentScreen == "conversation" || sessionUserId.isBlank() || eventDrivenInboxRefreshScheduled) return
+        val elapsed = System.currentTimeMillis() - lastEventDrivenInboxRefreshAt
+        val cooldown = (15_000L - elapsed).coerceAtLeast(0L)
+        eventDrivenInboxRefreshScheduled = true
+        handler.postDelayed(eventDrivenInboxRefreshTask, maxOf(minDelayMs, cooldown))
+    }
+
     private fun refreshThreads(onComplete: (() -> Unit)? = null) {
+        if (eventDrivenInboxRefreshScheduled) {
+            handler.removeCallbacks(eventDrivenInboxRefreshTask)
+            eventDrivenInboxRefreshScheduled = false
+        }
         if (sessionUserId.isBlank()) {
             onComplete?.invoke()
             return
@@ -4130,7 +4159,18 @@ open class MainActivity : Activity() {
     private fun fetchReplyTarget(threadId: String, targetMessageId: String) {
         if (threadId.isBlank() || targetMessageId.isBlank()) return
         val requestKey = "$threadId:$targetMessageId"
+        val now = System.currentTimeMillis()
+        replyFetchRetryAfter.entries.removeAll { it.value <= now }
+        if ((replyFetchRetryAfter[requestKey] ?: 0L) > now) return
         if (!replyFetchAttempts.add(requestKey)) return
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        if (isE2EEThread(threadId, activeThread, activeThreadType)) {
+            fetchE2EEReplyTarget(threadId, targetMessageId, requestKey, 0)
+            return
+        }
         io.execute {
             try {
                 val response = FcaBridgeClient.call(
@@ -4153,6 +4193,7 @@ open class MainActivity : Activity() {
                     // Always release the request key, even if the user navigated away.
                     // A later visit can retry instead of being stuck on a permanent placeholder.
                     replyFetchAttempts.remove(requestKey)
+                    replyFetchRetryAfter.remove(requestKey)
                     if (threadId != selectedThreadId || currentScreen != "conversation") return@post
                     currentMessages = mergeMessages(JSONArray().put(quoted), currentMessages)
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
@@ -4167,8 +4208,60 @@ open class MainActivity : Activity() {
                     }
                 }
             } catch (error: Exception) {
-                handler.post { replyFetchAttempts.remove(requestKey) }
+                handler.post {
+                    replyFetchAttempts.remove(requestKey)
+                    replyFetchRetryAfter[requestKey] = System.currentTimeMillis() + 60_000L
+                }
                 AppDebugLog.record("WARN", "REPLY", "Quoted original message could not be fetched: ${safeMessage(error).take(140)}")
+            }
+        }
+    }
+
+    private fun fetchE2EEReplyTarget(
+        threadId: String,
+        targetMessageId: String,
+        requestKey: String,
+        pageAttempt: Int
+    ) {
+        if (threadId != selectedThreadId || currentScreen != "conversation") {
+            replyFetchAttempts.remove(requestKey)
+            return
+        }
+        val alreadyLoaded = (0 until currentMessages.length()).asSequence()
+            .mapNotNull { currentMessages.optJSONObject(it) }
+            .any { ReplyMetadata.messageId(it) == targetMessageId }
+        if (alreadyLoaded) {
+            replyFetchAttempts.remove(requestKey)
+            replyFetchRetryAfter.remove(requestKey)
+            return
+        }
+        if (pageAttempt >= 3 || !hasMoreMessages || currentMessages.length() == 0) {
+            replyFetchAttempts.remove(requestKey)
+            replyFetchRetryAfter[requestKey] = System.currentTimeMillis() + 120_000L
+            AppDebugLog.record("INFO", "REPLY", "Encrypted reply target was not present in the available local history pages")
+            return
+        }
+        // E2EE message IDs are local encrypted-history IDs. Do not send them to
+        // FCA's ordinary messageAction/history endpoint; page the authenticated
+        // decrypted history cache instead, and stop after a bounded number of pages.
+        loadOlderMessages(threadId) {
+            if (threadId != selectedThreadId || currentScreen != "conversation") {
+                replyFetchAttempts.remove(requestKey)
+                return@loadOlderMessages
+            }
+            val found = (0 until currentMessages.length()).asSequence()
+                .mapNotNull { currentMessages.optJSONObject(it) }
+                .any { ReplyMetadata.messageId(it) == targetMessageId }
+            if (found) {
+                replyFetchAttempts.remove(requestKey)
+                replyFetchRetryAfter.remove(requestKey)
+                renderMessages(currentMessages, scrollToBottom = false)
+            } else if (hasMoreMessages && pageAttempt < 2) {
+                fetchE2EEReplyTarget(threadId, targetMessageId, requestKey, pageAttempt + 1)
+            } else {
+                replyFetchAttempts.remove(requestKey)
+                replyFetchRetryAfter[requestKey] = System.currentTimeMillis() + 120_000L
+                AppDebugLog.record("INFO", "REPLY", "Encrypted reply target was not found after bounded local history paging")
             }
         }
     }
