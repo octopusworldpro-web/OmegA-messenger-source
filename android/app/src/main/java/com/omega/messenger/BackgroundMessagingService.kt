@@ -300,9 +300,9 @@ class BackgroundMessagingService : Service() {
             if (!canPost) return@execute
             val threadName = cachedThread?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
                 ?: "Encrypted conversation"
-            val attachments = data.optJSONArray("attachments")
+            val notificationAttachments = data.optJSONArray("attachments")
             val body = data.optString("text").takeIf { it.isNotBlank() }
-                ?: if (attachments != null && attachments.length() > 0) "Encrypted attachment" else "New encrypted message"
+                ?: if (notificationAttachments != null && notificationAttachments.length() > 0) "Encrypted attachment" else "New encrypted message"
             val openIntent = PendingIntent.getActivity(
                 this, threadId.hashCode(), Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),

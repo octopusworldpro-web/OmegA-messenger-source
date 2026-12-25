@@ -3401,7 +3401,6 @@ open class MainActivity : Activity() {
         // Update the inbox preview from the exact same normalized message object;
         // do not fetch a second history copy just to update the conversation row.
         val body = message.optString("body").ifBlank { message.optString("text") }.trim()
-        val attachments = message.optJSONArray("attachments") ?: JSONArray()
         val preview = body.replace(Regex("\\s+"), " ").take(120).ifBlank {
             if (attachments.length() > 0) "Attachment" else ""
         }
