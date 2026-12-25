@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.AtomicFile
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -72,7 +73,9 @@ object AppDebugLog {
                     }
                     writeCrashReport(context, "crash", report)
                     try { AppStorage.file(context, RUN_MARKER).delete() } catch (_: Exception) { }
-                } catch (_: Exception) { }
+                } catch (writeError: Exception) {
+                    writeEmergencyCrash(context, thread, error, writeError)
+                }
                 try {
                     if (previous != null) previous.uncaughtException(thread, error)
                     else android.os.Process.killProcess(android.os.Process.myPid())
@@ -88,21 +91,71 @@ object AppDebugLog {
         SimpleDateFormat("yyyy-MM-dd_HH-mm-ss_SSS", Locale.US).format(Date())
 
     private fun writeCrashReport(context: Context, kind: String, body: String) {
-        val safeBody = redact(body)
+        val safeBody = redact(body).ifBlank {
+            "OmegA Messenger crash report could not capture a stack trace.\\nTimestamp: ${timestamp()}\\nReport kind: $kind\\n"
+        }
         val fileName = "omega-$kind-${timestamp()}.txt"
         val bytes = safeBody.toByteArray(Charsets.UTF_8)
+        var appStorageSaved = false
+        var privateStorageSaved = false
         try {
-            AppStorage.write(context, "$CRASH_DIRECTORY/$fileName", bytes)
-        } finally {
-            bytes.fill(0)
+            try {
+                AppStorage.write(context, "$CRASH_DIRECTORY/$fileName", bytes)
+                appStorageSaved = true
+            } catch (_: Exception) { }
+            privateStorageSaved = writeInternalCrash(context, fileName, bytes)
+            exportCrashToDownloads(context, fileName, bytes)
+            if (!appStorageSaved && !privateStorageSaved) writeEmergencyText(context, fileName, bytes)
+        } finally { bytes.fill(0) }
+    }
+
+    /** Internal app storage is independent of Android/data app-specific storage. */
+    private fun writeInternalCrash(context: Context, fileName: String, bytes: ByteArray): Boolean = try {
+        val directory = File(context.filesDir, CRASH_DIRECTORY)
+        if (!directory.exists() && !directory.mkdirs()) return false
+        val atomic = AtomicFile(File(directory, fileName))
+        val stream = atomic.startWrite()
+        try {
+            stream.write(bytes)
+            stream.fd.sync()
+            atomic.finishWrite(stream)
+        } catch (error: Exception) {
+            atomic.failWrite(stream)
+            throw error
         }
-        exportCrashToDownloads(context, fileName, safeBody)
+        true
+    } catch (_: Exception) { false }
+
+    private fun writeEmergencyText(context: Context, fileName: String, bytes: ByteArray) {
+        try {
+            val target = File(context.filesDir, "omega-emergency-$fileName")
+            target.outputStream().use { it.write(bytes); it.fd.sync() }
+        } catch (_: Exception) { }
+    }
+
+    private fun writeEmergencyCrash(context: Context, thread: Thread, error: Throwable, writeError: Throwable) {
+        val trace = StringWriter()
+        error.printStackTrace(PrintWriter(trace))
+        val report = buildString {
+            appendLine("OmegA Messenger fatal crash (emergency fallback)")
+            appendLine("Timestamp: ${timestamp()}")
+            appendLine("Thread: ${thread.name} (id=${thread.id})")
+            appendLine("Crash: ${error.javaClass.name}: ${error.message ?: "no details"}")
+            appendLine("Crash report writer error: ${writeError.javaClass.name}: ${writeError.message ?: "no details"}")
+            appendLine()
+            append(redact(trace.toString()))
+        }.toByteArray(Charsets.UTF_8)
+        try {
+            writeEmergencyText(context, "fatal-${timestamp()}.txt", report)
+            exportCrashToDownloads(context, "omega-fatal-emergency-${timestamp()}.txt", report)
+        } finally { report.fill(0) }
     }
 
     /** MediaStore can create a Downloads file without broad all-files access. */
-    private fun exportCrashToDownloads(context: Context, fileName: String, body: String) {
+    private fun exportCrashToDownloads(context: Context, fileName: String, bytes: ByteArray) {
         var uri: android.net.Uri? = null
         try {
+            if (bytes.isEmpty()) throw IllegalStateException("Crash report content is empty")
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
@@ -110,16 +163,16 @@ object AppDebugLog {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: return
-            context.contentResolver.openOutputStream(uri)?.use {
-                it.write(body.toByteArray(Charsets.UTF_8))
-                it.flush()
-            } ?: throw IllegalStateException("Downloads output stream unavailable")
+                ?: throw IllegalStateException("Downloads file could not be created")
+            context.contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes); it.flush() }
+                ?: throw IllegalStateException("Downloads output stream unavailable")
             val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            context.contentResolver.update(uri, ready, null, null)
+            if (context.contentResolver.update(uri, ready, null, null) <= 0) {
+                throw IllegalStateException("Downloads report could not be finalized")
+            }
         } catch (error: Exception) {
             if (uri != null) try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) { }
-            record(context, "WARN", "CRASH", "Crash report saved in app storage; Downloads export failed: ${error.javaClass.simpleName}")
+            record(context, "WARN", "CRASH", "Crash report Downloads export failed: ${error.javaClass.simpleName}")
         }
     }
 
