@@ -447,9 +447,23 @@ class BackgroundMessagingService : Service() {
         }
     }
 
+    private fun recordPrefetchFailure(prefs: android.content.SharedPreferences, key: String) {
+        val attemptsKey = key + "_attempts"
+        val retryAtKey = key + "_retry_at"
+        val attempts = (prefs.getInt(attemptsKey, 0) + 1).coerceAtMost(10)
+        val delay = (30_000L * (1L shl (attempts - 1))).coerceAtMost(30 * 60_000L)
+        prefs.edit().putInt(attemptsKey, attempts).putLong(retryAtKey, System.currentTimeMillis() + delay).apply()
+    }
+
+    private fun clearPrefetchFailure(prefs: android.content.SharedPreferences, key: String) {
+        prefs.edit().remove(key + "_attempts").remove(key + "_retry_at").apply()
+    }
     private fun prefetchBackgroundCycle() {
         val activeUser = userId
         if (activeUser.isBlank() || !sessionReady || appVisible) return
+        val powerManager = getSystemService(android.os.PowerManager::class.java)
+        if (powerManager?.isPowerSaveMode == true) return
+        val metered = connectivityManager?.isActiveNetworkMetered ?: true
         val folders = listOf("INBOX", "ARCHIVED", "PENDING", "OTHER")
         for (folder in folders) {
             if (!sessionReady || appVisible || activeUser != userId) return
@@ -472,7 +486,7 @@ class BackgroundMessagingService : Service() {
         if (threads.isEmpty()) return
         val prefs = getSharedPreferences("omega_background_history_sync", Context.MODE_PRIVATE)
         val start = prefs.getInt("history_round_robin", 0).coerceAtLeast(0) % threads.size
-        val batchSize = minOf(5, threads.size)
+        val batchSize = minOf(if (metered) 2 else 5, threads.size)
         var processed = 0
         for (offset in 0 until batchSize) {
             if (!sessionReady || appVisible || activeUser != userId) return
@@ -483,6 +497,8 @@ class BackgroundMessagingService : Service() {
             if (row.optBoolean("isE2EE", false) || E2EEBridgeManager.isE2EEThreadType(threadType)) continue
             val completeKey = "history_complete_" + threadId.hashCode() + "_" + threadId.take(24)
             if (prefs.getBoolean(completeKey, false)) continue
+            val retryKey = "history_retry_" + threadId.hashCode() + "_" + threadId.take(24)
+            if (prefs.getLong(retryKey + "_retry_at", 0L) > System.currentTimeMillis()) continue
             try {
                 val cached = MessageCache.load(this, activeUser, threadId) ?: JSONArray()
                 val oldest = (0 until cached.length()).mapNotNull { cached.optJSONObject(it) }
@@ -501,7 +517,9 @@ class BackgroundMessagingService : Service() {
                     if (page.length() < 30) prefs.edit().putBoolean(completeKey, true).apply()
                     processed++
                 }
+                clearPrefetchFailure(prefs, retryKey)
             } catch (error: Exception) {
+                recordPrefetchFailure(prefs, retryKey)
                 AppDebugLog.recordException("WARN", "BACKGROUND_SYNC", "Conversation history prefetch failed", error)
             }
             try { Thread.sleep(350L) } catch (_: InterruptedException) {
@@ -525,7 +543,14 @@ class BackgroundMessagingService : Service() {
         val cursor = if (completed) 0L else prefs.getLong(cursorKey, 0L)
         val args = JSONObject().put("limit", 24).put("folder", folder)
         if (cursor > 0L) args.put("before", cursor)
-        val result = FcaBridgeClient.call("threads", args, 75_000)
+        val retryKey = "folder_retry_" + folder
+        if (prefs.getLong(retryKey + "_retry_at", 0L) > now) return
+        val result = try {
+            FcaBridgeClient.call("threads", args, 75_000).also { clearPrefetchFailure(prefs, retryKey) }
+        } catch (error: Exception) {
+            recordPrefetchFailure(prefs, retryKey)
+            throw error
+        }
         val fetched = result.optJSONArray("threads") ?: JSONArray()
         val existing = ThreadCache.load(this, activeUser, folder) ?: JSONArray()
         val byId = linkedMapOf<String, JSONObject>()
