@@ -1,3 +1,4 @@
+- **[IMPROVEMENT] Cache-first inbox paging:** render only the first adaptive page from the encrypted inbox snapshot; reveal older pages through cursor-based scrolling instead of inflating the entire cached list at startup.
 - **[IMPROVEMENT] Adaptive inbox paging:** calculate each conversation page from the available app-window height with an additional prefetch buffer; load subsequent pages near the bottom without a fixed 10/12/24-row assumption.
 - **[UI] Background battery guide:** add a styled English setup dialog in Menu explaining how to set App battery usage to Unrestricted and opening Android App info.
 - **[IMPROVEMENT] Conversation cache hot path:** reuse the existing in-memory snapshot when reopening a chat and skip a redundant deep copy when the renderer receives the same array, avoiding full-history JSON serialization on the navigation path.

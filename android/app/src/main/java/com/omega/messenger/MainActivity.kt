@@ -1978,8 +1978,17 @@ open class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(bottomBar())
 
-        // Paint the last encrypted snapshot immediately; refresh silently in the background.
-        threadItems = ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray()
+        // Paint only the first adaptive page from the encrypted cache. Keep the
+        // remaining cached rows on disk; cursor paging reveals them from the server
+        // as the user scrolls instead of building a huge inbox view on first open.
+        val cachedThreads = ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray()
+        val initialPageSize = calculateThreadPageSize()
+        threadItems = JSONArray()
+        for (index in 0 until minOf(cachedThreads.length(), initialPageSize)) {
+            cachedThreads.optJSONObject(index)?.let { threadItems.put(JSONObject(it.toString())) }
+        }
+        threadNextCursor = threadCursorFromRows(threadItems)
+        threadHasMore = cachedThreads.length() > threadItems.length()
         renderThreadRows()
         refreshThreads(onThreadsLoaded)
     }

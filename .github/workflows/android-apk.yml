@@ -312,6 +312,7 @@ jobs:
 
             [IMPROVEMENT] Conversation cache hot path: reuse the existing in-memory snapshot when reopening a chat and skip redundant deep copies of the same array, avoiding full-history JSON serialization on the navigation path.
             [IMPROVEMENT] Adaptive inbox paging: calculate page size from app-window height plus a prefetch buffer; load the next page near the bottom.
+            [IMPROVEMENT] Cache-first inbox paging: paint only the first adaptive page from the encrypted cache and reveal older pages on scroll.
             [UI] Background battery guide: add an English Unrestricted battery-usage guide in Menu with a shortcut to Android App info.
             [UX] Faster return from Menu, People and Notifications: preserve and restore the existing inbox view tree and scroll position instead of rebuilding the conversation list.
             [UI] Messenger-style message date separators: show Today, Yesterday, weekday names for recent days, and full dates for older messages; parse numeric and ISO timestamps consistently.
