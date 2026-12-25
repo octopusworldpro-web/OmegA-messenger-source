@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish Beta only after the configured Stable release is verified"
+        description: "Publish Beta after the latest published Stable version is verified"
         required: true
         default: false
         type: boolean
@@ -202,7 +202,10 @@ jobs:
             IFS=. read -r STABLE_MAJOR STABLE_MINOR STABLE_PATCH <<< "$STABLE_VERSION_PUBLISHED"
             BETA_BASE_VERSION="$STABLE_MAJOR.$STABLE_MINOR.$((10#$STABLE_PATCH + 1))"
             VERSION_NAME="${BETA_BASE_VERSION}-beta.${GITHUB_RUN_NUMBER}"
-            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; then
+            # Explicit public Beta release: workflow_dispatch publish=true or a
+            # watched main-branch commit whose HEAD message contains [beta-release].
+            if { [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; } ||
+               { [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[beta-release]"* ]]; }; then
               PUBLISH="true"
             fi
           fi
