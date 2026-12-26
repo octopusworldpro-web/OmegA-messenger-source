@@ -10228,7 +10228,7 @@ open class MainActivity : Activity() {
         cornerRadius = dp(radius).toFloat()
     }
 
-    private fun safeMessage(error: Exception): String =
+    private fun safeMessage(error: Throwable): String =
         (error.message ?: "Unexpected error").replace(Regex("[\\r\\n]+"), " ").replace(Regex("(?i)FCA"), "messaging service").take(300)
 
     private fun toast(message: String) {
