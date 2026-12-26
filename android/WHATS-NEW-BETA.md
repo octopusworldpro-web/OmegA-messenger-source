@@ -1,6 +1,6 @@
 ## Next Beta release notes
 
-- **[FIX] Group older-message loading:** restore the Stable first-page GraphQL cursor contract and stop fallback request chains when Facebook returns rate-limit error `1675004`; apply a short session cooldown instead of repeatedly retrying.
+- **[FIX] Conversation history rate-limit handling:** enforce Facebook's account-wide `1675004` cooldown across ordinary direct and group history requests; keep already-cached older pages scrollable and leave the separate E2EE archive pagination available while FCA history is paused.
 
 - **[FIX] Messenger group history requests:** match the GraphQL batch form used by the working EryXen FCA implementation and retain Facebook's operation-level errors for accurate diagnostics.
 - **[FIX] E2EE history scroll anchoring:** when encrypted archive or cached history is merged, preserve the visible message's screen position; remain at the latest message only when already at the bottom.

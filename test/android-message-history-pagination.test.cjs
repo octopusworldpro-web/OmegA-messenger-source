@@ -14,6 +14,43 @@ assert.notEqual(end, -1, "messages bridge handler must end before send handler")
 const body = source
   .slice(start + "case 'messages': {".length, end)
   .replace(/\n {4}\}\s*$/, "");
+
+const activityPath = path.join(__dirname, "..", "android", "app", "src", "main", "java", "com", "omega", "messenger", "MainActivity.kt");
+const activitySource = fs.readFileSync(activityPath, "utf8");
+const refreshStart = activitySource.indexOf("private fun refreshMessages(");
+const refreshEnd = activitySource.indexOf("\n    private fun finishMessageRefresh(", refreshStart);
+assert.notEqual(refreshStart, -1, "conversation refresh method must exist");
+assert.notEqual(refreshEnd, -1, "conversation refresh method must have a clear boundary");
+const refreshBody = activitySource.slice(refreshStart, refreshEnd);
+assert.match(
+  refreshBody,
+  /isFacebookHistoryRateLimitActive\(\)\s*&&\s*!isE2EEThread\(threadId, activeThread, activeThreadType\)/,
+  "account-wide Facebook history cooldown must block FCA refreshes for direct and group chats, without blocking E2EE"
+);
+assert.ok(
+  refreshBody.indexOf("val activeThread = findThread(threadId)") < refreshBody.indexOf("isFacebookHistoryRateLimitActive()"),
+  "thread encryption classification must be known before applying the FCA cooldown"
+);
+assert.doesNotMatch(activitySource, /isNormalGroupConversation/,
+  "normal group chats must not bypass the account-wide Facebook history cooldown");
+
+const olderStart = activitySource.indexOf("private fun loadOlderMessages(");
+const olderEnd = activitySource.indexOf("\n    private fun normalizeMessageOrder(", olderStart);
+assert.notEqual(olderStart, -1, "older-message pagination method must exist");
+assert.notEqual(olderEnd, -1, "older-message pagination method must have a clear boundary");
+const olderBody = activitySource.slice(olderStart, olderEnd);
+const localRevealIndex = olderBody.indexOf("if (renderedStart > 0)");
+const networkCooldownIndex = olderBody.indexOf("if (isFacebookHistoryRateLimitActive()");
+const oldestCursorIndex = olderBody.indexOf("val oldest = currentMessages.optJSONObject(0)");
+assert.ok(localRevealIndex >= 0 && localRevealIndex < networkCooldownIndex,
+  "cached older messages must remain revealable before checking the network cooldown");
+assert.ok(networkCooldownIndex >= 0 && networkCooldownIndex < oldestCursorIndex,
+  "the cooldown must stop only the network-backed older-page request before its cursor/spinner setup");
+assert.match(
+  olderBody,
+  /isFacebookHistoryRateLimitActive\(\)\s*&&\s*!isE2EEThread\(threadId, activeThread, activeThreadType\)/,
+  "E2EE archive pagination must remain independent from FCA history throttling"
+);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const runMessagesHandler = new AsyncFunction(
   "payload",
