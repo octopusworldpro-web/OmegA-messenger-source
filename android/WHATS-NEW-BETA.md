@@ -1,6 +1,3 @@
-- **[FIX] Conversation-list pagination:** request one adaptive screen-fit page at a time; keep cached E2EE conversations available but reveal them only as the user scrolls, rather than rendering the full Inbox.
-- **[FIX] Direct and group message history:** collect multiple short server-capped FCA history pages until the requested message window is full, deduplicate messages, and continue older-page loading only while the timestamp cursor advances.
-- **[FIX] E2EE group history parsing:** accept Messenger archive message-ID variants and log group/direct history routing, decrypted row counts, and older-page availability.
 - **[FIX] Missing Friend List conversations:** query Messenger thread metadata before treating an unlisted person as a new chat; recover existing conversations into the Inbox cache and load their real history. A genuinely new chat now opens as an empty conversation without invalid GraphQL/Mercury history requests.
 - **[FIX] Debug log usability and privacy:** open and refresh at the newest log entries, preserve original subsystem tags, redact exception headers, and add one-tap Copy / Copy to end / Copy all selection actions.
 - **[FIX] Message text selection:** enable native text selection inside message bubbles with one-tap Copy to end and Copy all actions while retaining mention links and bubble-level message actions.
@@ -66,6 +63,9 @@ This file is the running record of user-visible changes made after the latest ve
 
 ## Next Beta release notes
 
+- **[FIX] Conversation-list pagination:** request one adaptive screen-fit page at a time; keep cached E2EE conversations available but reveal them only as the user scrolls, rather than rendering the full Inbox.
+- **[FIX] Direct and group message history:** collect multiple short server-capped FCA history pages until the requested message window is full, deduplicate messages, and continue older-page loading only while the timestamp cursor advances.
+- **[FIX] E2EE group history parsing:** accept Messenger archive message-ID variants and log group/direct history routing, decrypted row counts, and older-page availability.
 - **[IMPROVEMENT] Conversation responsiveness:** skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
 - **[IMPROVEMENT] Reaction responsiveness:** apply verified MQTT reactions locally and avoid fetching the full message history again when the target message is already loaded.
 - **[IMPROVEMENT] Profile lookup efficiency:** deduplicate participant profile lookups and add a retry cooldown so missing profiles are not requested repeatedly on every inbox refresh.
