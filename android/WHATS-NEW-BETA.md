@@ -1,3 +1,4 @@
+- Group conversation: manual older-message requests now wait for the Facebook history cooldown and retry once it expires, instead of silently doing nothing.
 ## Next Beta release notes
 
 - **[FIX] Conversation history rate-limit handling:** enforce Facebook's account-wide `1675004` cooldown across ordinary direct and group history requests; keep already-cached older pages scrollable and leave the separate E2EE archive pagination available while FCA history is paused.
