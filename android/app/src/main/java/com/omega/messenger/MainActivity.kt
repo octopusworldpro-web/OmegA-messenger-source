@@ -3385,6 +3385,10 @@ open class MainActivity : Activity() {
                     row.put("threadID", resolvedId)
                     row.put("threadType", info.optInt("threadType", if (info.optBoolean("isGroup", false)) 2 else 1))
                     row.put("isGroup", info.optBoolean("isGroup", false))
+                    if (selectedThreadIsNewConversation && !info.optBoolean("isGroup", false)) {
+                        row.put("e2eePeerId", threadId)
+                        row.put("serverThreadKey", threadId)
+                    }
                     val participants = JSONArray()
                     val people = info.optJSONArray("userInfo") ?: JSONArray()
                     for (index in 0 until people.length()) {
@@ -3985,8 +3989,8 @@ open class MainActivity : Activity() {
             .put("isE2EE", true)
             .put("isEncrypted", true)
             .put("isGroup", false)
-            .put("serverThreadKey", threadId)
-            .put("e2eePeerId", threadId)
+            .put("serverThreadKey", existing?.optString("e2eePeerId").orEmpty().ifBlank { threadId })
+            .put("e2eePeerId", existing?.optString("e2eePeerId").orEmpty().ifBlank { threadId })
             .put("folder", "INBOX")
             .put("isArchived", false)
             .put("snippet", preview)
@@ -5305,6 +5309,10 @@ open class MainActivity : Activity() {
         val encryptedThread = isE2EEThread(threadId, activeThread, activeThreadType) ||
             newEncryptedDirectConversation
         val isE2EEGroup = isE2EEGroupThread(threadId, activeThread, activeThreadType)
+        val encryptedSendThreadId = if (!isE2EEGroup) {
+            activeThread?.optString("e2eePeerId").orEmpty()
+                .takeIf { it.isNotBlank() && it != "null" } ?: threadId
+        } else threadId
         val effectiveType = effectiveThreadType(threadId, activeThreadType)
         AppDebugLog.record("INFO", "E2EE",
             "Outgoing message routing: threadType=" + effectiveType + " encrypted=" + encryptedThread +
@@ -5504,10 +5512,10 @@ open class MainActivity : Activity() {
                     }
                     val replySenderJid = if (replySenderId.isBlank()) "" else "$replySenderId@msgr"
                     val sent = if (encryptedMediaBytes != null) {
-                        sendEncryptedMediaBlocking(threadId, isE2EEGroup, encryptedMediaType, encryptedMediaBytes!!,
+                        sendEncryptedMediaBlocking(encryptedSendThreadId, isE2EEGroup, encryptedMediaType, encryptedMediaBytes!!,
                             encryptedMediaMime, encryptedMediaName, body, replyToMessageId.orEmpty(), replySenderJid)
                     } else {
-                        sendEncryptedTextBlocking(threadId, isE2EEGroup, body, replyToMessageId.orEmpty(), replySenderJid)
+                        sendEncryptedTextBlocking(encryptedSendThreadId, isE2EEGroup, body, replyToMessageId.orEmpty(), replySenderJid)
                     }
                     encryptedMediaBytes?.fill(0)
                     encryptedMediaBytes = null
