@@ -3475,12 +3475,6 @@ open class MainActivity : Activity() {
     private fun isFacebookHistoryRateLimitActive(): Boolean =
         android.os.SystemClock.elapsedRealtime() < facebookHistoryRateLimitUntilElapsedMs
 
-    private fun isNormalGroupConversation(threadId: String): Boolean {
-        val thread = findThread(threadId) ?: return false
-        val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
-        return isGroupThread(thread) && !isE2EEThread(threadId, thread, threadType)
-    }
-
     private fun recordFacebookHistoryRateLimit(error: Throwable) {
         if (!isFacebookHistoryRateLimitError(error)) return
         val now = android.os.SystemClock.elapsedRealtime()
@@ -3500,12 +3494,6 @@ open class MainActivity : Activity() {
 
     private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId) { onComplete?.invoke(); return }
-        // Keep the Beta cooldown for direct chats, but do not let it suppress
-        // normal group history refreshes after a previous thread was throttled.
-        if (isFacebookHistoryRateLimitActive() && !isNormalGroupConversation(threadId)) {
-            onComplete?.invoke()
-            return
-        }
         if (messageRefreshInFlightThreadId.isNotBlank()) {
             // Coalesce bursts of MQTT events. Keep only one follow-up fetch per
             // currently selected conversation; never let overlapping responses
@@ -3551,6 +3539,11 @@ open class MainActivity : Activity() {
         }
         if (selectedThreadIsNewConversation && findThread(threadId) == null) {
             resolveUnlistedConversation(threadId, requestId)
+            return
+        }
+        if (isFacebookHistoryRateLimitActive()) {
+            AppDebugLog.record("INFO", "MESSAGES", "Skipping Facebook history refresh while rate-limit cooldown is active")
+            handler.post { finishMessageRefresh(threadId) }
             return
         }
         io.execute {
@@ -3705,12 +3698,6 @@ open class MainActivity : Activity() {
             onComplete?.invoke()
             return
         }
-        // Group pagination must remain reachable even if a different history
-        // request previously activated the account-level cooldown.
-        if (isFacebookHistoryRateLimitActive() && !isNormalGroupConversation(threadId)) {
-            onComplete?.invoke()
-            return
-        }
         if (loadingOlderMessages) {
             handler.postDelayed({ loadOlderMessages(threadId, onComplete) }, 180)
             return
@@ -3829,6 +3816,13 @@ open class MainActivity : Activity() {
                     }
                 }
             }
+            return
+        }
+        if (isFacebookHistoryRateLimitActive()) {
+            loadingOlderMessages = false
+            container.removeView(indicatorHost)
+            AppDebugLog.record("INFO", "MESSAGES", "Skipping older Facebook history page while rate-limit cooldown is active")
+            onComplete?.invoke()
             return
         }
         io.execute {
