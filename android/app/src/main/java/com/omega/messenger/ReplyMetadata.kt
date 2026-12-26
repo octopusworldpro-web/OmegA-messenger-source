@@ -27,10 +27,30 @@ object ReplyMetadata {
     fun resolve(message: JSONObject, history: JSONArray): JSONObject? {
         val currentId = messageId(message)
         val byId = HashMap<String, JSONObject>()
+        fun addIdAliases(value: JSONObject, target: JSONObject) {
+            // Index common FCA/GraphQL aliases so reply references match history rows
+            // even when the two payloads use different ID field names.
+            for (key in arrayOf(
+                "messageID", "messageId", "message_id", "mid", "event_id", "eventId",
+                "stanzaId", "stanza_id", "id"
+            )) {
+                val alias = value.optString(key).trim()
+                if (alias.isNotBlank() && alias != "null" && alias != currentId) {
+                    byId.putIfAbsent(alias, target)
+                }
+            }
+            val metadata = value.optJSONObject("messageMetadata")
+                ?: value.optJSONObject("message_metadata")
+            for (key in arrayOf("messageId", "message_id", "id")) {
+                val alias = metadata?.optString(key).orEmpty().trim()
+                if (alias.isNotBlank() && alias != "null" && alias != currentId) {
+                    byId.putIfAbsent(alias, target)
+                }
+            }
+        }
         for (index in 0 until history.length()) {
             val item = history.optJSONObject(index) ?: continue
-            val id = messageId(item)
-            if (id.isNotBlank() && id != currentId) byId[id] = item
+            if (messageId(item) != currentId) addIdAliases(item, item)
         }
 
         fun lookup(idValue: String): JSONObject? {
