@@ -779,7 +779,9 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
                 message_limit: amount,
                 load_messages: 1,
                 load_read_receipts: loadReadReceipts,
-                ...(timestamp == null ? {} : { before: timestamp })
+                // Match the known-good EryXen FCA request contract: include
+                // before explicitly, including null for the newest page.
+                before: timestamp
               }
             }
           })
@@ -813,6 +815,11 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
     requestHistory("1498317363570230", false)
       .catch((primaryError: Loose) => {
         const message = String(primaryError?.message || primaryError || "");
+        // 1675004 is an account/session throttle, not a schema mismatch.
+        // Do not amplify it with alternate GraphQL documents or Mercury retries.
+        if (/1675004|rate.?limit|too many requests|throttl/i.test(message)) {
+          throw primaryError;
+        }
         // Facebook has served the legacy Messenger history document with a
         // valid batch tail but no message_thread payload for some sessions.
         // Retry once with the alternate, independently documented history
