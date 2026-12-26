@@ -3475,12 +3475,6 @@ open class MainActivity : Activity() {
     private fun isFacebookHistoryRateLimitActive(): Boolean =
         android.os.SystemClock.elapsedRealtime() < facebookHistoryRateLimitUntilElapsedMs
 
-    private fun isNormalGroupConversation(threadId: String): Boolean {
-        val thread = findThread(threadId) ?: return false
-        val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
-        return isGroupThread(thread) && !isE2EEThread(threadId, thread, threadType)
-    }
-
     private fun recordFacebookHistoryRateLimit(error: Throwable) {
         if (!isFacebookHistoryRateLimitError(error)) return
         val now = android.os.SystemClock.elapsedRealtime()
@@ -3500,9 +3494,14 @@ open class MainActivity : Activity() {
 
     private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId) { onComplete?.invoke(); return }
-        // Keep the Beta cooldown for direct chats, but do not let it suppress
-        // normal group history refreshes after a previous thread was throttled.
-        if (isFacebookHistoryRateLimitActive() && !isNormalGroupConversation(threadId)) {
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        // Facebook's 1675004 throttle is shared by ordinary FCA history requests
+        // across direct and group chats. E2EE uses a separate archive transport.
+        if (isFacebookHistoryRateLimitActive() &&
+            !isE2EEThread(threadId, activeThread, activeThreadType)) {
             onComplete?.invoke()
             return
         }
@@ -3521,10 +3520,6 @@ open class MainActivity : Activity() {
             child != null && scroll.scrollY + scroll.height >= child.height - dp(48)
         } ?: true
         val requestId = ++messageRefreshRequestId
-        val activeThread = findThread(threadId)
-        val activeThreadType = activeThread?.let {
-            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
-        } ?: 0
         if (isE2EEThread(threadId, activeThread, activeThreadType)) {
             val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (historyRestored && E2EEBridgeManager.isConnected(sessionUserId)) {
@@ -3705,12 +3700,6 @@ open class MainActivity : Activity() {
             onComplete?.invoke()
             return
         }
-        // Group pagination must remain reachable even if a different history
-        // request previously activated the account-level cooldown.
-        if (isFacebookHistoryRateLimitActive() && !isNormalGroupConversation(threadId)) {
-            onComplete?.invoke()
-            return
-        }
         if (loadingOlderMessages) {
             handler.postDelayed({ loadOlderMessages(threadId, onComplete) }, 180)
             return
@@ -3732,6 +3721,17 @@ open class MainActivity : Activity() {
                 loadingOlderMessages = false
                 onComplete?.invoke()
             } ?: run { loadingOlderMessages = false; onComplete?.invoke() }
+            return
+        }
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        // Local cached pages above remain scrollable during cooldown. Only pause
+        // the network-backed FCA page; encrypted archive paging is independent.
+        if (isFacebookHistoryRateLimitActive() &&
+            !isE2EEThread(threadId, activeThread, activeThreadType)) {
+            onComplete?.invoke()
             return
         }
         val oldest = currentMessages.optJSONObject(0) ?: run { onComplete?.invoke(); return }
@@ -3764,10 +3764,6 @@ open class MainActivity : Activity() {
         container.addView(indicatorHost, 0, LinearLayout.LayoutParams(-1, dp(52)))
         val oldHeight = container.height
         val oldScrollY = messageScroll?.scrollY ?: 0
-        val activeThread = findThread(threadId)
-        val activeThreadType = activeThread?.let {
-            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
-        } ?: 0
         if (isE2EEThread(threadId, activeThread, activeThreadType)) {
             val historyRestored = isE2EEHistoryRestored(sessionUserId)
             if (!historyRestored || !E2EEBridgeManager.isConnected(sessionUserId)) {
