@@ -1,5 +1,7 @@
 ## Next Beta release notes
 
+- **[FIX] Facebook group history rate-limit recovery:** use the exact EryXen GraphQL first-page cursor contract, stop compatibility/Mercury fallbacks on Facebook error 1675004, and back off refresh plus older-page requests until the account throttle clears.
+
 - **[FIX] Restore proven history paths:** return normal Messenger groups to the 0.1.7 FCA/MQTT paging flow and E2EE conversations to the 0.1.8 encrypted archive-history flow; keep the two transports separate.
 
 - **[FIX] Messenger group history requests:** match the GraphQL batch form used by the working EryXen FCA implementation and retain Facebook's operation-level errors for accurate diagnostics.

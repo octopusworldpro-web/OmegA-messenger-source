@@ -40,8 +40,12 @@ assert.doesNotMatch(messagesBody, /orderedRows|timestampOf|hasMore/,
   "the bridge must not sort or invent a hasMore cursor for the 0.1.7 history path");
 
 const refreshBody = method(activitySource, "refreshMessages");
-assert.doesNotMatch(refreshBody, /isFacebookHistoryRateLimitActive/,
-  "ordinary direct/group history refresh must not be silently suppressed by the later cooldown path");
+assert.match(refreshBody, /isFacebookHistoryRateLimitActive/,
+  "normal Messenger refresh must respect the account-wide Facebook history throttle");
+assert.match(refreshBody, /recordFacebookHistoryRateLimit\(error\)/,
+  "a throttled first-page request must activate the retry backoff");
+assert.match(refreshBody, /clearFacebookHistoryRateLimit\(\)/,
+  "a successful first-page history response must clear the retry backoff");
 
 const olderBody = method(activitySource, "loadOlderMessages");
 assert.match(olderBody, /val oldest = currentMessages\.optJSONObject\(0\)/,
@@ -52,7 +56,11 @@ assert.match(olderBody, /E2EEBridgeManager\.fetchHistory\(/,
   "encrypted conversations must continue to use the separate E2EE archive history source");
 assert.match(olderBody, /FcaBridgeClient\.call\("messages", JSONObject\(\)\.put\("threadId", threadId\)\.put\("limit", 30\)\.put\("before", before\)\)/,
   "normal Messenger groups must fetch older messages through the original FCA history request");
-assert.doesNotMatch(olderBody, /isMqttGroupThread|isFacebookHistoryRateLimitActive|renderedStart/,
+assert.match(olderBody, /isFacebookHistoryRateLimitActive/,
+  "older-message pagination must pause during a Facebook history throttle");
+assert.match(olderBody, /recordFacebookHistoryRateLimit\(error\)/,
+  "a throttled older-page request must activate the retry backoff");
+assert.doesNotMatch(olderBody, /isMqttGroupThread|renderedStart/,
   "the group route must use the same proven 0.1.7 paging flow instead of a special bypass");
 
 const e2eeParserBody = method(activitySource, "parseE2EEHistoryPage");
@@ -87,8 +95,8 @@ assert.doesNotMatch(renderBody, /messageRenderStartIndices|messageRenderWindowSi
 assert.ok(renderBody.includes("for (index in 0 until messages.length())"),
   "the original renderer must display the complete merged FCA history and let network pagination append older pages");
 
-assert.doesNotMatch(historySource, /historyRateLimitedUntil|HISTORY_RATE_LIMIT_COOLDOWN_MS/,
-  "FCA history requests must not be silently blocked by the later account-wide cooldown");
+assert.match(historySource, /1675004|rate.?limit|too many requests|throttl/i,
+  "GraphQL rate-limit errors must not trigger alternate history documents or Mercury fallback");
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const runMessagesHandler = new AsyncFunction(

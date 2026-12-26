@@ -186,13 +186,45 @@ async function assertHistoryGraphQLBatchContract() {
   assert.equal(query.doc_id, "1498317363570230");
   assert.equal(query.query_params.id, "987654321");
   assert.equal(query.query_params.message_limit, 30);
-  assert.equal(Object.hasOwn(query.query_params, "before"), false,
-    "first page must omit the before cursor, matching the working Stable request contract");
+  assert.equal(Object.hasOwn(query.query_params, "before"), true,
+    "first page must include the explicit before field used by the working EryXen request contract");
+  assert.equal(query.query_params.before, null,
+    "first page before cursor must be explicitly null");
 
 
 }
 
-assertHistoryGraphQLBatchContract().then(() => {
+async function assertRateLimitDoesNotTriggerFallback() {
+  let requestCount = 0;
+  const getThreadHistory = createGetThreadHistoryQuery({
+    defaultFuncs: {
+      async post() {
+        requestCount++;
+        return {
+          status: 200,
+          data: [{
+            o0: { errors: [{ message: "Rate limit exceeded", severity: "CRITICAL", code: 1675004 }] }
+          }, {
+            successful_results: 0,
+            error_results: 1,
+            failed_results: 0
+          }],
+          config: { method: "POST", url: "https://www.facebook.com/api/graphqlbatch/" }
+        };
+      }
+    },
+    ctx: { jar: {}, userID: "1001" }
+  });
+  await assert.rejects(
+    getThreadHistory("987654321", 30, null),
+    /1675004|Rate limit exceeded/,
+    "Facebook account throttles must be surfaced without compatibility retries"
+  );
+  assert.equal(requestCount, 1,
+    "a 1675004 rate limit must not trigger the alternate GraphQL document or Mercury fallback");
+}
+
+Promise.all([assertHistoryGraphQLBatchContract(), assertRateLimitDoesNotTriggerFallback()]).then(() => {
   console.log("Thread history, read receipt, and group reply compatibility tests passed");
 }).catch((error) => {
   console.error(error);
