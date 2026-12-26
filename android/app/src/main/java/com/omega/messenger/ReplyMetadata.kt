@@ -36,7 +36,7 @@ object ReplyMetadata {
             )) {
                 val alias = value.optString(key).trim()
                 if (alias.isNotBlank() && alias != "null" && alias != currentId) {
-                    byId.putIfAbsent(alias, target)
+                    if (!byId.containsKey(alias)) byId[alias] = target
                 }
             }
             val metadata = value.optJSONObject("messageMetadata")
