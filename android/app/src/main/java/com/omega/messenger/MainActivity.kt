@@ -2669,14 +2669,16 @@ open class MainActivity : Activity() {
         return null
     }
 
-    private fun loadMoreThreads() {
+    private fun loadMoreThreads(fillVisiblePage: Boolean = false) {
         if (!threadHasMore || threadLoadMoreInFlight || sessionUserId.isBlank() || currentScreen != "chats") return
         val pageLimit = calculateThreadPageSize()
 
-        // Reveal already-cached local-sync E2EE conversations before requesting
-        // another server page. The first screen never inflates the entire cache.
+        // Reveal cached E2EE rows on demand. While filling a short first page,
+        // reveal only one row at a time so the initial screen never grows past
+        // its screen-fit limit.
         if (threadItems.length() > threadVisibleLimit) {
-            threadVisibleLimit = minOf(threadItems.length(), threadVisibleLimit + pageLimit)
+            val revealCount = if (fillVisiblePage) 1 else pageLimit
+            threadVisibleLimit = minOf(threadItems.length(), threadVisibleLimit + revealCount)
             threadHasMore = threadItems.length() > threadVisibleLimit || threadNextCursor != null
             renderThreadRows()
             return
@@ -2692,7 +2694,8 @@ open class MainActivity : Activity() {
         val requestedFolder = currentFolder
         val requestGeneration = threadListGeneration
         val existing = JSONArray(threadItems.toString())
-        val targetVisibleLimit = (threadVisibleLimit + pageLimit).coerceAtMost(10_000)
+        val targetVisibleLimit = if (fillVisiblePage) threadVisibleLimit
+            else (threadVisibleLimit + pageLimit).coerceAtMost(10_000)
         threadLoadMoreInFlight = true
         renderThreadRows()
         threadIo.execute {
@@ -2921,7 +2924,7 @@ open class MainActivity : Activity() {
                 view.scrollTo(0, previousScrollY.coerceAtMost((container.height - view.height).coerceAtLeast(0)))
                 if (query.isEmpty() && remoteSearchResults == null && shown < renderLimit &&
                     threadHasMore && !threadLoadMoreInFlight && container.height <= view.height + dp(180)) {
-                    loadMoreThreads()
+                    loadMoreThreads(fillVisiblePage = true)
                 }
             }
         }
