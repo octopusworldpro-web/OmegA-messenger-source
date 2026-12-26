@@ -183,6 +183,8 @@ open class MainActivity : Activity() {
     // of the event-driven refresh queue instead of hammering the same endpoint.
     private var facebookHistoryRateLimitUntilElapsedMs = 0L
     private var facebookHistoryRateLimitBackoffMs = 60_000L
+    private var olderHistoryRetryThreadId = ""
+    private var olderHistoryRetryRunnable: Runnable? = null
     private val messageRefreshCallbacks = mutableListOf<() -> Unit>()
     private var lastConversationRefreshAt = 0L
     private var conversationRefreshInProgress = false
@@ -3502,6 +3504,30 @@ open class MainActivity : Activity() {
         // across direct and group chats. E2EE uses a separate archive transport.
         if (isFacebookHistoryRateLimitActive() &&
             !isE2EEThread(threadId, activeThread, activeThreadType)) {
+            // A manual older-history tap must not silently disappear during the
+            // account-wide Facebook cooldown. Queue one retry for this thread
+            // after the cooldown expires, while avoiding another throttled call.
+            val remainingMs = (facebookHistoryRateLimitUntilElapsedMs -
+                android.os.SystemClock.elapsedRealtime()).coerceAtLeast(250L)
+            if (olderHistoryRetryThreadId != threadId) {
+                olderHistoryRetryRunnable?.let { handler.removeCallbacks(it) }
+                olderHistoryRetryThreadId = threadId
+                val retry = Runnable {
+                    olderHistoryRetryRunnable = null
+                    val retryThreadId = olderHistoryRetryThreadId
+                    olderHistoryRetryThreadId = ""
+                    if (retryThreadId == selectedThreadId &&
+                        currentScreen == "conversation" && hasMoreMessages) {
+                        loadOlderMessages(retryThreadId)
+                    }
+                }
+                olderHistoryRetryRunnable = retry
+                handler.postDelayed(retry, remainingMs + 250L)
+            }
+            val waitSeconds = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+            AppDebugLog.record("INFO", "MESSAGES",
+                "Manual older-history request queued until Facebook cooldown expires (${waitSeconds}s)")
+            toast("Facebook is pausing message history. Older messages will retry in about ${waitSeconds}s.")
             onComplete?.invoke()
             return
         }
