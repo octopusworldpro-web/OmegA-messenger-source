@@ -4414,14 +4414,36 @@ open class MainActivity : Activity() {
             messageMemoryCache[selectedThreadId] = messages
         }
         val container = messageListContainer ?: return
-        val renderStartIndex = if (scrollToBottom) {
+        val activeThread = findThread(selectedThreadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        // Restore the Stable 0.1.7 rendering path for ordinary MQTT groups:
+        // keep the complete merged history in the conversation view so the
+        // oldest loaded message is the actual network-pagination cursor.
+        // E2EE conversations retain the separate Stable 0.1.8 archive path
+        // and bounded rendering behavior.
+        val isStandardMqttGroup = activeThread != null &&
+            isGroupThread(activeThread) &&
+            !isE2EEThread(selectedThreadId, activeThread, activeThreadType)
+        val renderStartIndex = if (isStandardMqttGroup) {
+            0
+        } else if (scrollToBottom) {
             (messages.length() - messageRenderWindowSize).coerceAtLeast(0)
         } else {
             (messageRenderStartIndices[selectedThreadId] ?: (messages.length() - messageRenderWindowSize).coerceAtLeast(0))
                 .coerceIn(0, messages.length())
         }
-        val renderWindowSize = messageRenderWindowSizes[selectedThreadId] ?: messageRenderWindowSize
-        val renderEndIndex = minOf(messages.length(), renderStartIndex + renderWindowSize)
+        val renderWindowSize = if (isStandardMqttGroup) {
+            messages.length()
+        } else {
+            messageRenderWindowSizes[selectedThreadId] ?: messageRenderWindowSize
+        }
+        val renderEndIndex = if (isStandardMqttGroup) {
+            messages.length()
+        } else {
+            minOf(messages.length(), renderStartIndex + renderWindowSize)
+        }
         messageRenderStartIndices[selectedThreadId] = renderStartIndex
         val senderAvatarUrls = linkedMapOf<String, String>()
         fun firstAvatarUrl(source: JSONObject): String =

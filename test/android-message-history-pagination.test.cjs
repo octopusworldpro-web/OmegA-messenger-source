@@ -39,6 +39,26 @@ const olderEnd = activitySource.indexOf("\n    private fun normalizeMessageOrder
 assert.notEqual(olderStart, -1, "older-message pagination method must exist");
 assert.notEqual(olderEnd, -1, "older-message pagination method must have a clear boundary");
 const olderBody = activitySource.slice(olderStart, olderEnd);
+const renderStart = activitySource.indexOf("private fun renderMessages(");
+const renderEnd = activitySource.indexOf("\n    private fun ", renderStart + "private fun renderMessages(".length);
+assert.notEqual(renderStart, -1, "conversation renderer must exist");
+assert.notEqual(renderEnd, -1, "conversation renderer must have a clear boundary");
+const renderBody = activitySource.slice(renderStart, renderEnd);
+assert.match(
+  renderBody,
+  /val isStandardMqttGroup = activeThread != null &&\s*isGroupThread\(activeThread\) &&\s*!isE2EEThread\(selectedThreadId, activeThread, activeThreadType\)/,
+  "only ordinary MQTT groups must use the restored full-history rendering path"
+);
+assert.match(
+  renderBody,
+  /val renderStartIndex = if \(isStandardMqttGroup\) \{\s*0\s*\} else if \(scrollToBottom\)/,
+  "ordinary MQTT groups must render from the actual oldest loaded message"
+);
+assert.match(
+  renderBody,
+  /val renderEndIndex = if \(isStandardMqttGroup\) \{\s*messages.length\(\)\s*\}/,
+  "ordinary MQTT groups must render the complete merged history, retaining both old and latest messages"
+);
 const mqttGroupClassification = olderBody.indexOf(
   "val isMqttGroupThread = activeThread != null &&"
 );
@@ -53,7 +73,7 @@ assert.match(
   "MQTT group history routing must explicitly exclude E2EE conversations"
 );
 assert.ok(localRevealIndex >= 0 && localRevealIndex < networkCooldownIndex,
-  "cached-window reveal must remain available to non-MQTT conversations, while MQTT groups fetch older history");
+  "cached-window reveal must remain available to bounded conversations; ordinary MQTT groups render their full merged history");
 assert.ok(networkCooldownIndex >= 0 && networkCooldownIndex < oldestCursorIndex,
   "the cooldown must stop only the network-backed older-page request before its cursor/spinner setup");
 assert.match(
