@@ -1,15 +1,8 @@
 name: OmegA Messenger Android APK
 
 on:
-  # Every watched main push publishes a verified Beta update unless explicitly marked Stable.
-  # Manual runs publish Beta by default; set publish=false only for an intentional build-only run.
+  # Every manual run and watched main push publishes a verified Beta update unless explicitly marked Stable.
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Publish the Beta update after build and verification"
-        required: true
-        default: true
-        type: boolean
 
   push:
     branches: [main]
@@ -149,7 +142,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          PUBLISH_REQUESTED: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           STABLE_VERSION="0.1.9"
@@ -157,15 +149,13 @@ jobs:
           VERSION_NAME=""
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
-          PUBLISH="true"
 
           # A commit containing [stable-release] on main publishes Stable.
-          # Every other watched main push publishes Beta; manual runs follow the publish input.
+          # Every other watched main push and every manual run publishes Beta.
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
             CHANNEL="stable"
             VERSION_NAME="$STABLE_VERSION"
             BUILD_TASK="assembleRelease"
-            PUBLISH="true"
             APK_DIR="android/app/build/outputs/apk/release"
             if ! [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$ ]]; then
               echo "::error::Invalid stable version: $VERSION_NAME"
@@ -203,10 +193,6 @@ jobs:
             IFS=. read -r STABLE_MAJOR STABLE_MINOR STABLE_PATCH <<< "$STABLE_VERSION_PUBLISHED"
             BETA_BASE_VERSION="$STABLE_MAJOR.$STABLE_MINOR.$((10#$STABLE_PATCH + 1))"
             VERSION_NAME="${BETA_BASE_VERSION}-beta.${GITHUB_RUN_NUMBER}"
-            # All normal main pushes publish Beta. Manual dispatch can opt out explicitly.
-            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-true}" != "true" ]; then
-              PUBLISH="false"
-            fi
           fi
 
           # Keep Android versionCode monotonic across both release channels.
@@ -232,8 +218,7 @@ jobs:
           echo "build_task=$BUILD_TASK" >> "$GITHUB_OUTPUT"
           echo "apk_dir=$APK_DIR" >> "$GITHUB_OUTPUT"
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
-          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
-          echo "Building $CHANNEL version $VERSION_NAME (publish=$PUBLISH)"
+          echo "Building $CHANNEL version $VERSION_NAME"
 
       - name: Build APK with persistent signature and safe versionCode
         working-directory: android
@@ -296,7 +281,7 @@ jobs:
           mv "$APK" "${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk"
 
       - name: Publish beta to public releases repository
-        if: steps.version.outputs.channel == 'beta' && steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.channel == 'beta'
         uses: softprops/action-gh-release@v2
         with:
           repository: nirzon-islam/OmegA-Messenger-Releases
@@ -384,7 +369,7 @@ jobs:
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
       - name: Publish Beta update manifest
-        if: steps.version.outputs.channel == 'beta' && steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.channel == 'beta'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           RELEASE_TAG: beta-${{ steps.version.outputs.version_name }}
@@ -415,14 +400,14 @@ jobs:
           gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
 
       - name: Prepare Stable release notes
-        if: steps.version.outputs.channel == 'stable' && steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.channel == 'stable'
         shell: bash
         run: |
           set -euo pipefail
           { printf 'OOMEGA_VERSION_CODE: %s\n' '${{ steps.version.outputs.version_code }}'; printf 'OOMEGA_APK_SHA256: %s\n\n' '${{ steps.verify.outputs.apk_sha256 }}'; cat android/WHATS-NEW-STABLE.md; } > "$RUNNER_TEMP/omega-stable-release-notes.md"
 
       - name: Publish stable GitHub Release
-        if: steps.version.outputs.channel == 'stable' && steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.channel == 'stable'
         uses: softprops/action-gh-release@v2
         with:
           repository: nirzon-islam/OmegA-Messenger-Releases
@@ -435,7 +420,7 @@ jobs:
           files: ${{ steps.version.outputs.apk_dir }}/*.apk
 
       - name: Publish Stable update manifest
-        if: steps.version.outputs.channel == 'stable' && steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.channel == 'stable'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           RELEASE_TAG: v${{ steps.version.outputs.version_name }}
@@ -467,7 +452,7 @@ jobs:
 
 
       - name: Verify published release and updater manifest
-        if: steps.version.outputs.publish == 'true'
+        if: steps.version.outputs.channel != ''
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
           CHANNEL: ${{ steps.version.outputs.channel }}
@@ -506,9 +491,3 @@ jobs:
             ' >/dev/null
           echo "Verified $CHANNEL release $RELEASE_TAG, asset $ASSET, and $MANIFEST_PATH."
 
-      - name: Report build-only artifact
-        if: steps.version.outputs.publish != 'true'
-        shell: bash
-        run: |
-          echo "Build-only run completed. The APK is available as a 14-day Actions artifact."
-          echo "No public release tag, APK asset, or update manifest was changed."
