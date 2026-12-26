@@ -1,7 +1,6 @@
 ## Next Beta release notes
 
-- **[FIX] Group history request compatibility:** restore the exact GraphQL batch form used by the working EryXen FCA implementation; capture Facebook's operation-level GraphQL errors so rejected history requests are diagnosable without changing the conversation UI path.
-- **[FIX] Messenger group history requests:** send the complete GraphQL batch request metadata and retain structured GraphQL/Mercury failure details so normal group history can use the compatible server response path.
+- **[FIX] Messenger group history requests:** match the GraphQL batch form used by the working EryXen FCA implementation and retain Facebook's operation-level errors for accurate diagnostics.
 - **[FIX] E2EE history scroll anchoring:** when encrypted archive or cached history is merged, preserve the visible message's screen position; remain at the latest message only when already at the bottom.
 
 - **[FIX] Older history pagination recovery:** Continue paging when FCA or Messenger returns a full 30-message or 50-message page even if its `hasMore` flag is missing or incorrectly false; stop when the next page is empty or contains no new messages.
