@@ -39,11 +39,21 @@ const olderEnd = activitySource.indexOf("\n    private fun normalizeMessageOrder
 assert.notEqual(olderStart, -1, "older-message pagination method must exist");
 assert.notEqual(olderEnd, -1, "older-message pagination method must have a clear boundary");
 const olderBody = activitySource.slice(olderStart, olderEnd);
-const localRevealIndex = olderBody.indexOf("if (renderedStart > 0)");
+const mqttGroupClassification = olderBody.indexOf(
+  "val isMqttGroupThread = activeThread != null &&"
+);
+const localRevealIndex = olderBody.indexOf("if (renderedStart > 0 && !isMqttGroupThread)");
 const networkCooldownIndex = olderBody.indexOf("if (isFacebookHistoryRateLimitActive()");
 const oldestCursorIndex = olderBody.indexOf("val oldest = currentMessages.optJSONObject(0)");
+assert.ok(mqttGroupClassification >= 0,
+  "standard Messenger groups must be identified for MQTT history pagination");
+assert.match(
+  olderBody,
+  /val isMqttGroupThread = activeThread != null &&\\s*isGroupThread\\(activeThread\\) &&\\s*!isE2EEThread\\(threadId, activeThread, activeThreadType\\)/,
+  "MQTT group history routing must explicitly exclude E2EE conversations"
+);
 assert.ok(localRevealIndex >= 0 && localRevealIndex < networkCooldownIndex,
-  "cached older messages must remain revealable before checking the network cooldown");
+  "cached-window reveal must remain available to non-MQTT conversations, while MQTT groups fetch older history");
 assert.ok(networkCooldownIndex >= 0 && networkCooldownIndex < oldestCursorIndex,
   "the cooldown must stop only the network-backed older-page request before its cursor/spinner setup");
 assert.match(
