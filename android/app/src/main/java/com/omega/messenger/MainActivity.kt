@@ -127,6 +127,7 @@ open class MainActivity : Activity() {
     private var foreground = true
     private var polling = false
     private var threadItems = JSONArray()
+    private var threadVisibleLimit = 0
     private var threadLoadError: String? = null
     private val notificationEvents = mutableListOf<JSONObject>()
     private val foregroundNotifiedEvents = LinkedHashSet<String>()
@@ -1709,6 +1710,7 @@ open class MainActivity : Activity() {
         saveConversationPosition()
         currentScreen = "chats"
         currentFolder = folder
+        if (folder != previousFolder || previousScreen == "loading") threadVisibleLimit = 0
         threadLoadError = null
         threadNextCursor = null
         threadHasMore = false
@@ -1984,6 +1986,7 @@ open class MainActivity : Activity() {
         // as the user scrolls instead of building a huge inbox view on first open.
         val cachedThreads = ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray()
         val initialPageSize = calculateThreadPageSize()
+        if (threadVisibleLimit <= 0) threadVisibleLimit = initialPageSize
         threadItems = JSONArray()
         for (index in 0 until minOf(cachedThreads.length(), initialPageSize)) {
             cachedThreads.optJSONObject(index)?.let { threadItems.put(JSONObject(it.toString())) }
@@ -2009,8 +2012,9 @@ open class MainActivity : Activity() {
         val windowHeightPx = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val windowHeightDp = (windowHeightPx / density).toInt()
         val visibleEstimate = ((windowHeightDp - 170).coerceAtLeast(280) / 70f).toInt().coerceAtLeast(1)
-        val prefetch = maxOf(4, (visibleEstimate * 0.55f).toInt())
-        return (visibleEstimate + prefetch).coerceIn(10, 24)
+        // Match Messenger: fetch only the rows that fit this app window.
+        // The next page is requested from the conversation-list scroll position.
+        return visibleEstimate.coerceIn(6, 24)
     }
 
     private fun refreshThreads(onComplete: (() -> Unit)? = null) {
@@ -2055,6 +2059,7 @@ open class MainActivity : Activity() {
                         if (sessionUserId == requestedUser && currentScreen == "chats" &&
                             currentFolder == requestedFolder && threadItems.length() == 0) {
                             threadItems = cachedForUi
+                            threadHasMore = threadHasMore || cachedForUi.length() > threadVisibleLimit
                             renderThreadRows()
                         }
                     }
@@ -2140,6 +2145,8 @@ open class MainActivity : Activity() {
                             threadNextCursor = serverCursor ?: if (serverHasMore) fallbackCursor else null
                             threadHasMore = serverHasMore && threadNextCursor != null
                         }
+                        // Keep local-sync E2EE rows cached, but reveal them page by page.
+                        threadHasMore = threadHasMore || threadItems.length() > threadVisibleLimit
                         AppDebugLog.record(
                             "INFO", "INBOX",
                             "Pagination ready: rows=${fetched.length()}, retained=${threadItems.length()}, " +
@@ -2195,6 +2202,7 @@ open class MainActivity : Activity() {
                 val merged = mergeE2EEThreads(threadItems, encrypted)
                 if (merged.toString() == threadItems.toString()) return@post
                 threadItems = merged
+                threadHasMore = threadHasMore || merged.length() > threadVisibleLimit
                 renderThreadRows()
                 val snapshot = JSONArray(merged.toString())
                 threadIo.execute {
@@ -2662,13 +2670,29 @@ open class MainActivity : Activity() {
     }
 
     private fun loadMoreThreads() {
-        val cursor = threadNextCursor ?: threadCursorFromRows(threadItems) ?: return
         if (!threadHasMore || threadLoadMoreInFlight || sessionUserId.isBlank() || currentScreen != "chats") return
+        val pageLimit = calculateThreadPageSize()
+
+        // Reveal already-cached local-sync E2EE conversations before requesting
+        // another server page. The first screen never inflates the entire cache.
+        if (threadItems.length() > threadVisibleLimit) {
+            threadVisibleLimit = minOf(threadItems.length(), threadVisibleLimit + pageLimit)
+            threadHasMore = threadItems.length() > threadVisibleLimit || threadNextCursor != null
+            renderThreadRows()
+            return
+        }
+
+        val cursor = threadNextCursor ?: threadCursorFromRows(threadItems)
+        if (cursor == null) {
+            threadHasMore = false
+            renderThreadRows()
+            return
+        }
         val requestedUser = sessionUserId
         val requestedFolder = currentFolder
         val requestGeneration = threadListGeneration
         val existing = JSONArray(threadItems.toString())
-        val pageLimit = calculateThreadPageSize()
+        val targetVisibleLimit = (threadVisibleLimit + pageLimit).coerceAtMost(10_000)
         threadLoadMoreInFlight = true
         renderThreadRows()
         threadIo.execute {
@@ -2695,19 +2719,18 @@ open class MainActivity : Activity() {
                 if (items.length() > 0) ThreadCache.save(this, requestedUser, requestedFolder, items)
                 val nextCursor = result.optLong("nextCursor").takeIf { it > 0L }
                     ?: threadCursorFromRows(older)
-                // Keep paging when the bridge returned its full page cap. The cursor must
-                // advance, so duplicate-only pages cannot create an endless request loop.
-                val canContinue = (result.optBoolean("hasMore", false) || older.length() >= pageLimit) &&
+                val canContinue = result.optBoolean("hasMore", false) &&
                     nextCursor != null && nextCursor != cursor && older.length() > 0
                 AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
-                    "Older inbox page: received=${older.length()}, added=$added, pages=${result.optInt("pages", 0)}, " +
+                    "Older conversation page: received=${older.length()}, added=$added, pages=${result.optInt("pages", 0)}, " +
                         "cursorAdvanced=${nextCursor != null && nextCursor != cursor}, hasMore=${canContinue}")
                 handler.post {
                     if (threadListGeneration == requestGeneration && sessionUserId == requestedUser &&
                         currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
+                        threadVisibleLimit = targetVisibleLimit
                         threadNextCursor = if (canContinue) nextCursor else null
-                        threadHasMore = canContinue
+                        threadHasMore = canContinue || items.length() > threadVisibleLimit
                         threadLoadMoreInFlight = false
                         renderThreadRows()
                         if (requestedFolder == "INBOX") enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
@@ -2812,7 +2835,11 @@ open class MainActivity : Activity() {
         val query = searchQuery.lowercase()
         var shown = 0
         val source = if (query.isNotEmpty() && remoteSearchResults != null) remoteSearchResults!! else threadItems
+        val renderLimit = if (query.isEmpty() && remoteSearchResults == null) {
+            threadVisibleLimit.takeIf { it > 0 } ?: calculateThreadPageSize()
+        } else Int.MAX_VALUE
         for (index in 0 until source.length()) {
+            if (shown >= renderLimit) break
             val thread = source.optJSONObject(index) ?: continue
             val id = thread.optString("threadID")
             if (id.isBlank() || id == "null") continue
@@ -2892,8 +2919,10 @@ open class MainActivity : Activity() {
             val view = threadListScroll
             if (view != null) {
                 view.scrollTo(0, previousScrollY.coerceAtMost((container.height - view.height).coerceAtLeast(0)))
-                if (query.isEmpty() && remoteSearchResults == null && threadHasMore && !threadLoadMoreInFlight &&
-                    container.height <= view.height + dp(180)) loadMoreThreads()
+                if (query.isEmpty() && remoteSearchResults == null && shown < renderLimit &&
+                    threadHasMore && !threadLoadMoreInFlight && container.height <= view.height + dp(180)) {
+                    loadMoreThreads()
+                }
             }
         }
     }
@@ -3486,7 +3515,8 @@ open class MainActivity : Activity() {
                 val messages = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
                 AppDebugLog.record(
                     "INFO", "MESSAGES",
-                    "History page: received=${messages.length()}, hasMore=${result.optBoolean("hasMore", false)}, " +
+                    "History page: received=${messages.length()}, pages=${result.optInt("pages", 1)}, " +
+                        "hasMore=${result.optBoolean("hasMore", false)}, " +
                         "oldestTimestamp=${messages.optJSONObject(0)?.let { messageTimestampMillis(it) } ?: 0L}"
                 )
                 for (messageIndex in 0 until messages.length()) {
@@ -3715,7 +3745,8 @@ open class MainActivity : Activity() {
                 val older = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
                 AppDebugLog.record(
                     "INFO", "MESSAGES",
-                    "Older history page: received=${older.length()}, hasMore=${result.optBoolean("hasMore", false)}, " +
+                    "Older history page: received=${older.length()}, pages=${result.optInt("pages", 1)}, " +
+                        "hasMore=${result.optBoolean("hasMore", false)}, " +
                         "oldestTimestamp=${older.optJSONObject(0)?.let { messageTimestampMillis(it) } ?: 0L}"
                 )
                 handler.post {
@@ -8639,9 +8670,18 @@ open class MainActivity : Activity() {
         val participants = findThread(threadId)?.optJSONArray("participants") ?: JSONArray()
         for (index in 0 until archived.length()) {
             val source = archived.optJSONObject(index) ?: continue
-            val messageId = source.optString("id").trim()
+            val senderId = source.optString("senderId").ifBlank { source.optString("senderID") }.trim()
+            val rawMessageId = source.optString("id").ifBlank { source.optString("messageId") }
+                .ifBlank { source.optString("messageID") }.ifBlank { source.optString("stanzaId") }.trim()
+            val attachments = source.optJSONArray("attachments") ?: JSONArray()
+            val body = source.optString("text").ifBlank { source.optString("body") }
+            val timestamp = messageTimestampMillis(source) ?: 0L
+            val messageId = rawMessageId.ifBlank {
+                if (senderId.isNotBlank() && (body.isNotBlank() || attachments.length() > 0)) {
+                    "archive:$senderId:$timestamp:${body.hashCode()}:${attachments.toString().hashCode()}"
+                } else ""
+            }
             if (messageId.isBlank()) continue
-            val senderId = source.optString("senderId").trim()
             val sender = (0 until participants.length()).asSequence()
                 .mapNotNull { participants.optJSONObject(it) }
                 .firstOrNull { participantId(it) == senderId }
@@ -8654,8 +8694,6 @@ open class MainActivity : Activity() {
                     .asSequence().map { key -> it.optString(key).trim() }
                     .firstOrNull { url -> url.startsWith("https://", true) || url.startsWith("http://", true) }
             }.orEmpty()
-            val body = source.optString("text").ifBlank { source.optString("body") }
-            val attachments = source.optJSONArray("attachments") ?: JSONArray()
             if (body.isBlank() && attachments.length() == 0) continue
             val item = JSONObject()
                 .put("messageID", messageId)
@@ -8680,7 +8718,7 @@ open class MainActivity : Activity() {
             }
             converted.put(item)
         }
-        return Pair(converted, page.optBoolean("hasMoreBefore", false))
+        return Pair(converted, page.optBoolean("hasMoreBefore", page.optBoolean("hasMore", false)))
     }
 
     private fun maybeLoadE2EEHistory(threadId: String, force: Boolean = false) {
@@ -8724,7 +8762,8 @@ open class MainActivity : Activity() {
                     AppDebugLog.record(
                         if (renderedCount > 0) "INFO" else "WARN",
                         "E2EE",
-                        "Decrypted history page: received=$archiveCount rendered=$renderedCount decodeErrors=$decodeErrors"
+                        "Decrypted history page: group=$groupHistory received=$archiveCount rendered=$renderedCount " +
+                            "decodeErrors=$decodeErrors hasMoreBefore=$hasMoreBefore"
                     )
                     val cleanCurrent = JSONArray()
                     for (index in 0 until currentMessages.length()) {
