@@ -18,13 +18,13 @@ const body = source
 const activityPath = path.join(__dirname, "..", "android", "app", "src", "main", "java", "com", "omega", "messenger", "MainActivity.kt");
 const activitySource = fs.readFileSync(activityPath, "utf8");
 const refreshStart = activitySource.indexOf("private fun refreshMessages(");
-const refreshEnd = activitySource.indexOf("\\n    private fun finishMessageRefresh(", refreshStart);
+const refreshEnd = activitySource.indexOf("\n    private fun finishMessageRefresh(", refreshStart);
 assert.notEqual(refreshStart, -1, "conversation refresh method must exist");
 assert.notEqual(refreshEnd, -1, "conversation refresh method must have a clear boundary");
 const refreshBody = activitySource.slice(refreshStart, refreshEnd);
 assert.match(
   refreshBody,
-  /isFacebookHistoryRateLimitActive\\(\\)\\s*&&\\s*!isE2EEThread\\(threadId, activeThread, activeThreadType\\)/,
+  /isFacebookHistoryRateLimitActive\(\)\s*&&\s*!isE2EEThread\(threadId, activeThread, activeThreadType\)/,
   "account-wide Facebook history cooldown must block FCA refreshes for direct and group chats, without blocking E2EE"
 );
 assert.ok(
@@ -35,7 +35,7 @@ assert.doesNotMatch(activitySource, /isNormalGroupConversation/,
   "normal group chats must not bypass the account-wide Facebook history cooldown");
 
 const olderStart = activitySource.indexOf("private fun loadOlderMessages(");
-const olderEnd = activitySource.indexOf("\\n    private fun normalizeMessageOrder(", olderStart);
+const olderEnd = activitySource.indexOf("\n    private fun normalizeMessageOrder(", olderStart);
 assert.notEqual(olderStart, -1, "older-message pagination method must exist");
 assert.notEqual(olderEnd, -1, "older-message pagination method must have a clear boundary");
 const olderBody = activitySource.slice(olderStart, olderEnd);
@@ -48,7 +48,7 @@ assert.ok(networkCooldownIndex >= 0 && networkCooldownIndex < oldestCursorIndex,
   "the cooldown must stop only the network-backed older-page request before its cursor/spinner setup");
 assert.match(
   olderBody,
-  /isFacebookHistoryRateLimitActive\\(\\)\\s*&&\\s*!isE2EEThread\\(threadId, activeThread, activeThreadType\\)/,
+  /isFacebookHistoryRateLimitActive\(\)\s*&&\s*!isE2EEThread\(threadId, activeThread, activeThreadType\)/,
   "E2EE archive pagination must remain independent from FCA history throttling"
 );
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
