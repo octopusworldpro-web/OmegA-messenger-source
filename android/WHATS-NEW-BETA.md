@@ -2,35 +2,17 @@
 
 - **[FIX] Restore proven history paths:** return normal Messenger groups to the 0.1.7 FCA/MQTT paging flow and E2EE conversations to the 0.1.8 encrypted archive-history flow; keep the two transports separate.
 
-- **[FIX] Conversation history rate-limit handling:** enforce Facebook's account-wide `1675004` cooldown across ordinary direct and group history requests; keep already-cached older pages scrollable and leave the separate E2EE archive pagination available while FCA history is paused.
 
 - **[FIX] Messenger group history requests:** match the GraphQL batch form used by the working EryXen FCA implementation and retain Facebook's operation-level errors for accurate diagnostics.
-- **[FIX] E2EE history scroll anchoring:** when encrypted archive or cached history is merged, preserve the visible message's screen position; remain at the latest message only when already at the bottom.
 
-- **[FIX] Older history pagination recovery:** Continue paging when FCA or Messenger returns a full 30-message or 50-message page even if its `hasMore` flag is missing or incorrectly false; stop when the next page is empty or contains no new messages.
 
-- **[FIX] Reply preview persistence:** keep cached reply/quote metadata when a refreshed server message omits those fields, so a correct preview does not disappear after a server refresh.
-- **[FIX] Message identity during history merge:** prefer messageID/messageId/id aliases before sender-and-timestamp fallback to avoid splitting one message into duplicate records.
 - **[FIX] Reply target lookup:** index FCA and GraphQL message ID aliases so replies resolve to the matching original message across payload variants.
 
-- **[FIX] Missing Friend List conversations:** query Messenger thread metadata before treating an unlisted person as a new chat; recover existing conversations into the Inbox cache and load their real history. A genuinely new chat now opens as an empty conversation without invalid GraphQL/Mercury history requests.
 - **[FIX] Debug log usability and privacy:** open and refresh at the newest log entries, preserve original subsystem tags, redact exception headers, and add one-tap Copy / Copy to end / Copy all selection actions.
 - **[FIX] Message text selection:** enable native text selection inside message bubbles with one-tap Copy to end and Copy all actions while retaining mention links and bubble-level message actions.
-- **[FIX] Pagination diagnostics:** record returned row counts, cursor advancement, oldest message timestamp, and explicit older-history availability for easier diagnosis.
-- **[FIX] Inbox refresh continuity:** preserve already-loaded older conversation pages across first-page refreshes, keep the valid pagination cursor, merge participant names/photos without replacing known identities, and deduplicate hybrid E2EE/server thread IDs.
-- **[FIX] Friend-list E2EE conversation lookup:** resolve a person's profile ID against Messenger's native encrypted direct-thread cache and its server/JID mapping before opening history; adopt the native thread if local-sync discovers it after the conversation opens. Do not force encryption when Messenger has not classified the conversation as E2EE.
-- **[FIX] Conversation history boundary:** show the older-messages control only when cached messages remain outside the render window or the history source confirms an older page; empty/new conversations no longer display a false older-history indicator.
-- **[FIX] E2EE empty-history handling:** show a proper empty-conversation state when an encrypted chat has no messages, and expose a retry state when an archive page contains messages that could not be decrypted.
-- **[FIX] Message timestamp consistency:** prefer precise millisecond timestamp fields, normalize seconds/milliseconds and ISO timestamps through one accessor for ordering, date dividers, bubble times, paging and read watermarks, and never substitute the current time for a missing server timestamp.
-- **[FIX] History request recovery:** retry one bounded transient/transport history failure, clean up the older-page spinner container correctly, and release completion callbacks after failed page requests.
-- **[IMPROVEMENT] Cache-first inbox paging:** render only the first adaptive page from the encrypted inbox snapshot; reveal older pages through cursor-based scrolling instead of inflating the entire cached list at startup.
-- **[IMPROVEMENT] Adaptive inbox paging:** calculate each conversation page from the available app-window height with an additional prefetch buffer; load subsequent pages near the bottom without a fixed 10/12/24-row assumption.
 - **[UI] Background battery guide:** add a styled English setup dialog in Menu explaining how to set App battery usage to Unrestricted and opening Android App info.
-- **[IMPROVEMENT] Conversation cache hot path:** reuse the existing in-memory snapshot when reopening a chat and skip a redundant deep copy when the renderer receives the same array, avoiding full-history JSON serialization on the navigation path.
 - **[IMPROVEMENT] Instant conversation navigation:** retain the inbox view tree while a chat is open and restore it on Back without rebuilding the inbox; render large cached histories in 40-message windows and reveal older cached messages before requesting another network page.
 - **[IMPROVEMENT] Instant conversation navigation:** retain the inbox view tree while a chat is open and restore it on Back without rebuilding the inbox; render large cached histories in 40-message chunks and reveal older cached messages before requesting another network page.
-- **[FIX] E2EE inbox preview freshness:** replace stale conversation-list snippets when a newer decrypted message arrives, allow duplicate message events to repair a stale preview, normalize timestamp units, and prevent delayed encrypted snapshots from restoring older text.
-- **[FIX] E2EE realtime inbox previews:** route decrypted Messenger events through the same incoming-message merge path as FCA/MQTT so the visible inbox row, timestamp, encrypted message cache, and conversation history update together; match hybrid E2EE IDs to server thread keys and keep delayed events from moving previews backwards.
 - **[IMPROVEMENT] Background sync recovery:** add a network- and battery-constrained WorkManager health check; preserve the event cursor only for the matching live bridge-stream epoch, and show a user-tappable reconnect notice if Android has stopped the service. The existing foreground service retains Android's `START_STICKY` recovery path; the worker does not bypass background foreground-service launch restrictions, send messages, or mark conversations read.
 - **[IMPROVEMENT] Adaptive background history sync:** add per-folder and per-conversation exponential retry backoff, pause history prefetch in Battery Saver or below 15% battery unless charging, require a validated network, and reduce each metered-network batch to two conversations while keeping round-robin fairness.
 - **[FIX] Event cursor recovery:** persist event progress only after the full event batch is handled and reset the cursor whenever the embedded Node event stream is recreated, preventing a stale process-local cursor from skipping new events.
@@ -79,8 +61,6 @@ This file is the running record of user-visible changes made after the latest ve
 ## Next Beta release notes
 
 - **[FIX] Conversation-list pagination:** request one adaptive screen-fit page at a time; keep cached E2EE conversations available but reveal them only as the user scrolls, rather than rendering the full Inbox.
-- **[FIX] Direct and group message history:** collect multiple short server-capped FCA history pages until the requested message window is full, deduplicate messages, and continue older-page loading only while the timestamp cursor advances.
-- **[FIX] E2EE group history parsing:** accept Messenger archive message-ID variants and log group/direct history routing, decrypted row counts, and older-page availability.
 - **[IMPROVEMENT] Conversation responsiveness:** skip inbox refresh requests while a conversation is open and cancel queued off-screen refreshes before they occupy the shared message I/O executor.
 - **[IMPROVEMENT] Reaction responsiveness:** apply verified MQTT reactions locally and avoid fetching the full message history again when the target message is already loaded.
 - **[IMPROVEMENT] Profile lookup efficiency:** deduplicate participant profile lookups and add a retry cooldown so missing profiles are not requested repeatedly on every inbox refresh.
