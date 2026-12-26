@@ -6,8 +6,8 @@ This is the step-by-step procedure for preparing, building, publishing, and veri
 
 | Goal | Workflow | Result |
 |---|---|---|
-| Test a build without updating users | Push a watched source path to `main` | Beta APK in Actions artifacts only |
-| Publish a Beta update | Manually run `android-apk.yml` with `publish=true`, or push a watched-path commit containing `[beta-release]` | Beta GitHub Release + `latest-beta.json` |
+| Publish a Beta update (default) | Push any watched source path to `main`, or manually run `android-apk.yml` with the default `publish=true` | Beta GitHub Release + `latest-beta.json` |
+| Build-only test (explicit opt-out) | Manually run `android-apk.yml` and set `publish=false` | Beta APK in Actions artifacts only; no public update |
 | Publish a Stable update | Push a watched-path commit whose HEAD message contains `[stable-release]` | Stable GitHub Release + `latest-stable.json` |
 | Stable fallback | Run `android-release.yml` manually with the requested semantic version, or push its supported `vX.Y.Z` tag | Stable GitHub Release + `latest-stable.json` |
 
@@ -25,17 +25,16 @@ Do not confuse a successful build or Actions artifact with a published update. T
    - `latest-beta.json`
    - `latest-stable.json`
 4. Check required GitHub Actions secrets. Never print, copy into logs, or commit secret values.
-5. Confirm the user has asked to publish that channel before starting a public release. A build-only request means build only.
+5. A watched `main` push is authorization for the repository's configured automatic Beta publishing path. Stable still requires the explicit `[stable-release]` marker and user approval. A manual Beta run defaults to publishing; set `publish=false` only when a build-only artifact is explicitly intended.
 
-## 3. Build-only Beta (no public update)
+## 3. Build-only Beta (explicit opt-out only)
 
-1. Make the approved source change on `main`.
-2. Push a change under a path watched by `android-apk.yml` (`android/**`, `src/**`, package files, `scripts/**`, or the listed workflow files).
-3. Open GitHub Actions → **OmegA Messenger Android APK** and inspect the run.
-4. Wait for build, signing, APK verification, and artifact upload to pass.
-5. Download/test the artifact named like `omega-messenger-beta-0.1.9-beta.N`.
+1. Open GitHub Actions → **OmegA Messenger Android APK** → Run workflow on `main`.
+2. Set `publish=false` explicitly. The input defaults to `true`.
+3. Wait for build, signing, APK verification, and artifact upload to pass.
+4. Download/test the artifact named like `omega-messenger-beta-0.1.9-beta.N`.
 
-This path does not create a public release or update `latest-beta.json`.
+A build-only run does not create a public release or update `latest-beta.json`. Ordinary watched-path pushes must never use this opt-out path.
 
 ## 4. Publish Beta (make Check Update deliver it)
 
@@ -44,11 +43,11 @@ This path does not create a public release or update `latest-beta.json`.
    - Stable `0.1.8` → Beta `0.1.9-beta.N`
    - Stable `0.1.9` → Beta `0.1.10-beta.N`
    The Stable release does **not** need to be advanced to the next target before publishing Beta.
-3. Publish using either route:
-   - GitHub Actions → **OmegA Messenger Android APK** → Run workflow on `main`; set `publish` to `true`.
-   - Or push a watched-path commit to `main` whose HEAD commit message contains `[beta-release]` (example: `[beta-release] Publish OmegA Messenger Beta`). This is an explicit public-publish marker; an ordinary push remains build-only.
-4. The workflow uses the Actions run number for `N`, publishes tag `beta-X.Y.(Z+1)-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
-6. Verify the public Beta release and manifest as described in section 6.
+3. Any watched-path push to `main` automatically selects Beta and publishes it after APK verification. No `[beta-release]` commit marker is required.
+4. A manual run on `main` also publishes by default. Set `publish=false` only for an intentional build-only run.
+5. The workflow uses the Actions run number for `N`, publishes tag `beta-X.Y.(Z+1)-beta.N` with asset `omega-messenger-beta.apk`, and updates `latest-beta.json`.
+6. A required post-publish verification step checks the release tag/type, APK asset, and manifest version, code, URL, timestamp and SHA-256. Any mismatch fails the workflow.
+7. Verify the public Beta release and manifest as described in section 6.
 
 Required Beta secrets: `BETA_ACCESS_PASSWORD`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_SIGNING_PASSWORD`, `RELEASES_REPO_TOKEN`.
 
