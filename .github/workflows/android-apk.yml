@@ -317,7 +317,7 @@ jobs:
             [FIX] Timestamp consistency: use precise millisecond fields and normalize seconds, milliseconds and ISO timestamps for message ordering, date dividers, bubble times, paging and read watermarks; never invent the current time for missing server timestamps.
             [FIX] History request recovery: retry one bounded transient/transport failure, remove the older-page spinner host correctly and release callbacks after failed requests.
             [IMPROVEMENT] Conversation cache hot path: reuse the existing in-memory snapshot when reopening a chat and skip redundant deep copies of the same array, avoiding full-history JSON serialization on the navigation path.
-            [IMPROVEMENT] Adaptive inbox paging: calculate page size from app-window height plus a prefetch buffer; load the next page near the bottom.
+            [FIX] Conversation-list paging: request one screen-fit page at a time, keep cached E2EE conversations available, and reveal them only as the user scrolls.
             [IMPROVEMENT] Cache-first inbox paging: paint only the first adaptive page from the encrypted cache and reveal older pages on scroll.
             [UI] Background battery guide: add an English Unrestricted battery-usage guide in Menu with a shortcut to Android App info.
             [UX] Faster return from Menu, People and Notifications: preserve and restore the existing inbox view tree and scroll position instead of rebuilding the conversation list.
@@ -377,7 +377,8 @@ jobs:
             [FIX] Unsend recovery: resolve nested Messenger thread keys in background unsend events and preserve the original cached message when the server returns an unsend tombstone.
             [FIX] Conversation history and replies: reconcile memory with encrypted disk history after reopen, persist fetched reply targets and all E2EE reply metadata variants, and retain previously loaded pages.
             [FIX] Conversation avatars: propagate each sender's resolved profile photo across that sender's bubbles and persist the resolved avatar metadata.
-            [FIX] Inbox pagination cursor: inspect all supported timestamp fields so a non-numeric field cannot block next-page loading.
+            [FIX] Direct and group message history: collect multiple short server-capped FCA history pages until the requested message window is full; deduplicate messages and keep older-page cursor loading active.
+            [FIX] E2EE group history parsing: accept Messenger archive message-ID variants and record group/direct route, decrypted row counts and older-page availability.
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-beta.apk
 
       - name: Publish Beta update manifest
