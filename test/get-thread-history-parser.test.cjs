@@ -186,7 +186,38 @@ async function assertHistoryGraphQLBatchContract() {
   assert.equal(query.doc_id, "1498317363570230");
   assert.equal(query.query_params.id, "987654321");
   assert.equal(query.query_params.message_limit, 30);
-  assert.equal(query.query_params.before, null, "first page must preserve the EryXen FCA null cursor contract");
+  assert.equal(Object.hasOwn(query.query_params, "before"), false,
+    "first page must omit the before cursor, matching the working Stable request contract");
+
+  const rateLimitCalls = [];
+  const rateLimitedHistory = createGetThreadHistoryQuery({
+    defaultFuncs: {
+      async post(_url, _jar, form) {
+        rateLimitCalls.push(JSON.parse(form.queries).o0.doc_id);
+        return {
+          status: 200,
+          data: [
+            { o0: { errors: [{ message: "Rate limit exceeded", code: 1675004 }] } },
+            { successful_results: 0, error_results: 1, failed_results: 0 }
+          ],
+          config: { method: "POST", url: "https://www.facebook.com/api/graphqlbatch/" }
+        };
+      }
+    },
+    ctx: { jar: {}, userID: "1001" }
+  });
+  await assert.rejects(
+    rateLimitedHistory("group-987", 30, null),
+    /1675004|Rate limit exceeded/
+  );
+  assert.deepEqual(rateLimitCalls, ["1498317363570230"],
+    "Facebook rate limits must not trigger alternate GraphQL or Mercury fallback requests");
+  await assert.rejects(
+    rateLimitedHistory("group-987", 30, null),
+    /rate limit cooldown is active/
+  );
+  assert.equal(rateLimitCalls.length, 1,
+    "subsequent history requests must respect the account-level rate-limit cooldown");
 }
 
 assertHistoryGraphQLBatchContract().then(() => {
