@@ -44,7 +44,7 @@ object ReplyMetadata {
             for (key in arrayOf("messageId", "message_id", "id")) {
                 val alias = metadata?.optString(key).orEmpty().trim()
                 if (alias.isNotBlank() && alias != "null" && alias != currentId) {
-                    byId.putIfAbsent(alias, target)
+                    if (!byId.containsKey(alias)) byId[alias] = target
                 }
             }
         }
