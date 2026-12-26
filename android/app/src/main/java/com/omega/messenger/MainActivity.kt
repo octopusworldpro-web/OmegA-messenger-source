@@ -3562,7 +3562,7 @@ open class MainActivity : Activity() {
                         val previousHasMoreMessages = hasMoreMessages
                         currentMessages = mergedMessages
                         if (messages.length() > 0) {
-                            hasMoreMessages = result.optBoolean("hasMore", false) || messages.length() >= 30
+                            hasMoreMessages = result.optBoolean("hasMore", false) || messages.length() >= 30 || currentMessages.length() > messages.length()
                         } else if (currentMessages.length() == 0) {
                             hasMoreMessages = false
                             oldestMessagesButton?.visibility = View.GONE
