@@ -2700,7 +2700,8 @@ open class MainActivity : Activity() {
                 val canContinue = (result.optBoolean("hasMore", false) || older.length() >= pageLimit) &&
                     nextCursor != null && nextCursor != cursor && older.length() > 0
                 AppDebugLog.record(if (added > 0) "INFO" else "WARN", "INBOX",
-                    "Older inbox page: received=${older.length()}, added=$added, hasMore=${canContinue}")
+                    "Older inbox page: received=${older.length()}, added=$added, pages=${result.optInt("pages", 0)}, " +
+                        "cursorAdvanced=${nextCursor != null && nextCursor != cursor}, hasMore=${canContinue}")
                 handler.post {
                     if (threadListGeneration == requestGeneration && sessionUserId == requestedUser &&
                         currentScreen == "chats" && currentFolder == requestedFolder) {
@@ -3312,6 +3313,97 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun resolveUnlistedConversation(threadId: String, requestId: Int) {
+        io.execute {
+            try {
+                val response = FcaBridgeClient.call(
+                    "threadMuteStatus",
+                    JSONObject().put("threadIds", JSONArray().put(threadId)),
+                    45_000
+                )
+                val info = response.optJSONObject("threads")?.optJSONObject(threadId)
+                handler.post {
+                    val stillCurrent = threadId == selectedThreadId &&
+                        requestId == messageRefreshRequestId && currentScreen == "conversation"
+                    if (!stillCurrent) {
+                        finishMessageRefresh(threadId)
+                        return@post
+                    }
+                    if (info == null) {
+                        // A genuine new friend conversation has no server thread yet.
+                        // Do not ask history endpoints to load a thread that does not exist.
+                        selectedThreadIsNewConversation = true
+                        hasMoreMessages = false
+                        currentMessages = JSONArray()
+                        messageMemoryCache[threadId] = JSONArray()
+                        messageListContainer?.removeAllViews()
+                        messageListContainer?.addView(label("No messages yet", 13, muted, false).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(dp(8), dp(24), dp(8), dp(24))
+                        })
+                        AppDebugLog.record("INFO", "MESSAGES", "Friend conversation lookup confirmed no existing server thread; history request skipped")
+                        finishMessageRefresh(threadId)
+                        return@post
+                    }
+
+                    val row = JSONObject(info.toString())
+                    val resolvedId = info.optString("threadID").takeIf { it.isNotBlank() && it != "null" } ?: threadId
+                    row.put("threadID", resolvedId)
+                    row.put("threadType", info.optInt("threadType", if (info.optBoolean("isGroup", false)) 2 else 1))
+                    row.put("isGroup", info.optBoolean("isGroup", false))
+                    val participants = JSONArray()
+                    val people = info.optJSONArray("userInfo") ?: JSONArray()
+                    for (index in 0 until people.length()) {
+                        val person = people.optJSONObject(index) ?: continue
+                        val id = person.optString("id").ifBlank { person.optString("userID") }
+                        if (id.isBlank() || id == "null") continue
+                        val photo = person.optString("thumbSrc").ifBlank { person.optString("profileUrl") }
+                        participants.put(JSONObject()
+                            .put("userID", id)
+                            .put("id", id)
+                            .put("name", person.optString("name").ifBlank { person.optString("firstName") })
+                            .put("profilePicture", photo)
+                            .put("thumbSrc", photo))
+                    }
+                    if (participants.length() > 0) row.put("participants", participants)
+                    val resolvedName = info.optString("name").takeIf { it.isNotBlank() && it != "null" }
+                        ?: info.optString("threadName").takeIf { it.isNotBlank() && it != "null" }
+                    if (resolvedName != null) row.put("name", resolvedName)
+                    threadItems = mergeThreadPages(threadItems, JSONArray().put(row))
+                    selectedThreadIsNewConversation = false
+                    if (resolvedName != null) selectedThreadName = resolvedName
+                    if (resolvedId != threadId) selectedThreadId = resolvedId
+
+                    val snapshot = JSONArray(threadItems.toString())
+                    val accountId = sessionUserId
+                    threadIo.execute {
+                        try { ThreadCache.save(this, accountId, "INBOX", snapshot) }
+                        catch (error: Exception) {
+                            AppDebugLog.record("WARN", "INBOX", "Recovered friend conversation cache save failed: " + safeMessage(error).take(120))
+                        }
+                    }
+                    AppDebugLog.record("INFO", "INBOX", "Recovered an unlisted friend conversation from server thread metadata")
+                    finishMessageRefresh(threadId)
+                    refreshMessages(resolvedId)
+                }
+            } catch (error: Exception) {
+                handler.post {
+                    if (threadId == selectedThreadId && requestId == messageRefreshRequestId &&
+                        currentScreen == "conversation") {
+                        messageListContainer?.removeAllViews()
+                        messageListContainer?.addView(label("Couldn't check this conversation. Tap to retry.", 13, muted, false).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(dp(8), dp(20), dp(8), dp(20))
+                            setOnClickListener { refreshMessages(threadId) }
+                        })
+                        AppDebugLog.record("WARN", "MESSAGES", "Unlisted friend conversation lookup failed: " + safeMessage(error).take(160))
+                    }
+                    finishMessageRefresh(threadId)
+                }
+            }
+        }
+    }
+
     private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId) { onComplete?.invoke(); return }
         if (messageRefreshInFlightThreadId.isNotBlank()) {
@@ -3357,6 +3449,10 @@ open class MainActivity : Activity() {
             }
             return
         }
+        if (selectedThreadIsNewConversation) {
+            resolveUnlistedConversation(threadId, requestId)
+            return
+        }
         io.execute {
             try {
                 var historyResult: JSONObject? = null
@@ -3388,6 +3484,11 @@ open class MainActivity : Activity() {
                 }
                 val result = historyResult ?: throw (historyError ?: IOException("Message history returned no response"))
                 val messages = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
+                AppDebugLog.record(
+                    "INFO", "MESSAGES",
+                    "History page: received=${messages.length()}, hasMore=${result.optBoolean("hasMore", false)}, " +
+                        "oldestTimestamp=${messages.optJSONObject(0)?.let { messageTimestampMillis(it) } ?: 0L}"
+                )
                 for (messageIndex in 0 until messages.length()) {
                     val item = messages.optJSONObject(messageIndex) ?: continue
                     val attachments = item.optJSONArray("attachments") ?: JSONArray()
@@ -3410,7 +3511,7 @@ open class MainActivity : Activity() {
                         val previousHasMoreMessages = hasMoreMessages
                         currentMessages = mergedMessages
                         if (messages.length() > 0) {
-                            hasMoreMessages = result.optBoolean("hasMore", false) || messages.length() >= 30
+                            hasMoreMessages = result.optBoolean("hasMore", false)
                         } else if (currentMessages.length() == 0) {
                             hasMoreMessages = false
                             oldestMessagesButton?.visibility = View.GONE
@@ -3612,6 +3713,11 @@ open class MainActivity : Activity() {
             try {
                 val result = FcaBridgeClient.call("messages", JSONObject().put("threadId", threadId).put("limit", 30).put("before", before))
                 val older = normalizeMessageOrder(result.optJSONArray("messages") ?: JSONArray())
+                AppDebugLog.record(
+                    "INFO", "MESSAGES",
+                    "Older history page: received=${older.length()}, hasMore=${result.optBoolean("hasMore", false)}, " +
+                        "oldestTimestamp=${older.optJSONObject(0)?.let { messageTimestampMillis(it) } ?: 0L}"
+                )
                 handler.post {
                     if (threadId != selectedThreadId) return@post
                     loadingOlderMessages = false
@@ -3623,7 +3729,7 @@ open class MainActivity : Activity() {
                         return@post
                     }
                     val merged = mergeMessages(older, currentMessages)
-                    hasMoreMessages = (result.optBoolean("hasMore", false) || older.length() >= 30) &&
+                    hasMoreMessages = result.optBoolean("hasMore", false) &&
                         merged.length() > currentMessages.length()
                     currentMessages = merged
                     try { MessageCache.save(this, sessionUserId, threadId, merged) }
@@ -4465,6 +4571,7 @@ open class MainActivity : Activity() {
             val meta = label(metaText, 9, if (deleted) muted else if (mine) Color.rgb(225, 240, 255) else muted, false)
             bubble.addView(meta.apply { gravity = Gravity.END; setPadding(0, dp(5), 0, 0) })
             fun attachMessageLongPress(target: View) {
+                if (target is TextView && target.isTextSelectable) return
                 target.isLongClickable = true
                 target.setOnLongClickListener {
                     if (selectionMode) toggleMessageSelection(message.optString("messageID"))
@@ -4757,6 +4864,42 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun installSelectableTextActions(target: TextView, preserveLinks: Boolean = false) {
+        target.setTextIsSelectable(true)
+        if (preserveLinks) target.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        target.customSelectionActionModeCallback = object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                menu.add(0, 1, 0, "Copy")
+                menu.add(0, 2, 1, "Copy to end")
+                menu.add(0, 3, 2, "Copy all")
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = true
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                val length = target.text.length
+                val start = minOf(target.selectionStart, target.selectionEnd).coerceAtLeast(0)
+                val end = maxOf(target.selectionStart, target.selectionEnd).coerceIn(0, length)
+                val selected = when (item.itemId) {
+                    1 -> if (end > start) target.text.subSequence(start, end).toString() else ""
+                    2 -> if (target.selectionStart >= 0 || target.selectionEnd >= 0)
+                        target.text.subSequence(start.coerceAtMost(length), length).toString() else ""
+                    3 -> target.text.toString()
+                    else -> return false
+                }
+                if (selected.isEmpty()) return false
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Selected text", selected))
+                mode.finish()
+                toast("Copied")
+                return true
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) = Unit
+        }
+    }
+
     private fun messageBodyView(body: String, mentionValue: Any?, mine: Boolean, singleEmoji: Boolean = false): TextView {
         val styled = SpannableStringBuilder(body)
         val entries = mutableListOf<Pair<String, String>>()
@@ -4842,9 +4985,9 @@ open class MainActivity : Activity() {
             textSize = if (singleEmoji) 43f else 15f
             gravity = Gravity.START
             setTextColor(if (mine || themeMode == "DARK") Color.WHITE else ink)
-            movementMethod = android.text.method.LinkMovementMethod.getInstance()
             highlightColor = Color.TRANSPARENT
             includeFontPadding = true
+            this@MainActivity.installSelectableTextActions(this, preserveLinks = true)
         }
     }
 
@@ -9417,12 +9560,16 @@ open class MainActivity : Activity() {
         }
         val logText = label("", 11, ink, false).apply {
             typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
             setPadding(dp(12), dp(10), dp(12), dp(16))
         }
+        installSelectableTextActions(logText)
+        val scroll = ScrollView(this)
+        scroll.addView(logText)
         fun refresh() {
             val content = AppDebugLog.read(this)
             logText.text = if (content.isBlank()) "No diagnostic entries yet. Reproduce the issue, then refresh." else content
+            // Always open and refresh at the newest entries, not the oldest lines at the top.
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
         smallAction("Refresh") { refresh() }
         smallAction("Copy") {
@@ -9463,8 +9610,6 @@ open class MainActivity : Activity() {
             setMargins(dp(4), 0, dp(4), 0)
         })
         root.addView(actions)
-        val scroll = ScrollView(this)
-        scroll.addView(logText)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         refresh()
     }

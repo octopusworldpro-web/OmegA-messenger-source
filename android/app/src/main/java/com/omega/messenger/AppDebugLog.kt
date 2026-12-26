@@ -215,14 +215,14 @@ object AppDebugLog {
         synchronized(lock) {
             try {
                 val file = appContext?.let { logFile(it) } ?: return
-                file.appendText(header + "\n" + details.trimEnd() + "\n", Charsets.UTF_8)
+                file.appendText(redact(header) + "\n" + details.trimEnd() + "\n", Charsets.UTF_8)
                 trim(file)
             } catch (_: Exception) { }
         }
     }
 
     fun read(context: Context): String = synchronized(lock) {
-        try { logFile(context).takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty().replace(Regex("(?i)FCA"), "Messaging") }
+        try { logFile(context).takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty() }
         catch (_: Exception) { "Unable to read diagnostic log." }
     }
 

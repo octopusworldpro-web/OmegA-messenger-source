@@ -339,8 +339,11 @@ async function handle(method, payload) {
           last && last.lastMessageTimestamp,
           last && last.lastMessageTime
         ].map((value) => Number(value)).find((value) => Number.isSafeInteger(value) && value > 0) || null;
-        if (rows.length < pageLimit || !Number.isSafeInteger(nextBefore) ||
-            nextBefore <= 0 || nextBefore === before) {
+        // A short page is not proof that the inbox ended: Messenger may cap
+        // a cursor page below the requested limit. Keep walking while the
+        // server gives us a strictly older cursor; an empty page ends paging.
+        if (!Number.isSafeInteger(nextBefore) || nextBefore <= 0 ||
+            (before != null && nextBefore >= before)) {
           hasMore = false;
           nextCursor = null;
           break;
@@ -410,7 +413,10 @@ async function handle(method, payload) {
       if (!threadId) throw new Error('threadId is required');
       const limit = Math.min(100, Math.max(1, Number(payload.limit) || 40));
       const timestamp = payload.before == null ? null : Number(payload.before);
-      const messages = await api.getThreadHistory(threadId, limit, timestamp);
+      // Fetch one extra row so Android can distinguish a genuinely exhausted
+      // history from a server-capped short page. The extra row is trimmed after
+      // ordering, keeping the newest window for the requested cursor.
+      const messages = await api.getThreadHistory(threadId, Math.min(101, limit + 1), timestamp);
       const rows = Array.isArray(messages) ? messages : [];
       const senderIds = [...new Set(rows.map((message) => String(message && message.senderID || '')).filter(Boolean))];
       const now = Date.now();
@@ -442,7 +448,20 @@ async function handle(method, payload) {
         if (!message.senderName) message.senderName = cached.name || 'Facebook user';
         if (!message.senderPhoto) message.senderPhoto = cached.photo;
       }
-      return { messages: safeValue(rows) };
+      const timestampOf = (message) => {
+        for (const key of ['timestampMs', 'timestamp_ms', 'timestamp_precise', 'timestamp', 'sentAt', 'createdAt']) {
+          const value = Number(message && message[key]);
+          if (Number.isFinite(value) && value > 0) return value < 1_000_000_000_000 ? value * 1000 : value;
+        }
+        return 0;
+      };
+      const orderedRows = rows.slice().sort((left, right) => {
+        const a = timestampOf(left), b = timestampOf(right);
+        return a && b ? a - b : 0;
+      });
+      const hasMore = orderedRows.length > limit;
+      const pageRows = hasMore ? orderedRows.slice(-limit) : orderedRows;
+      return { messages: safeValue(pageRows), hasMore };
     }
 
     case 'send': {
