@@ -313,29 +313,44 @@ async function handle(method, payload) {
       const allowedFolders = new Set(['INBOX', 'ARCHIVED', 'PENDING', 'OTHER']);
       if (!allowedFolders.has(folder)) throw new Error('Unsupported conversation folder');
       const requestedBefore = Number(payload.before);
-      const before = Number.isSafeInteger(requestedBefore) && requestedBefore > 0 ? requestedBefore : null;
-
-      // One adaptive page per request. Android requests another page only as
-      // the user scrolls; this endpoint never walks the entire conversation list.
-      const page = await api.getThreadList(limit, before, [folder]);
-      const rows = Array.isArray(page) ? page : [];
-      const last = rows[rows.length - 1];
-      const nextBefore = [
-        last && last.timestamp,
-        last && last.updatedTime,
-        last && last.updated_time_precise,
-        last && last.lastMessageTimestamp,
-        last && last.lastMessageTime
-      ].map((value) => Number(value)).find((value) => Number.isSafeInteger(value) && value > 0) || null;
-      const hasMore = rows.length > 0 && nextBefore != null &&
-        (before == null || nextBefore < before);
-      return {
-        folder,
-        threads: safeValue(rows),
-        pages: rows.length > 0 ? 1 : 0,
-        nextCursor: hasMore ? nextBefore : null,
-        hasMore
-      };
+      let before = Number.isSafeInteger(requestedBefore) && requestedBefore > 0 ? requestedBefore : null;
+      let nextCursor = null;
+      let hasMore = false;
+      const rowsById = new Map();
+      let pages = 0;
+      // A 200-row batch needs up to nine 24-row Messenger pages.
+      while (rowsById.size < limit && pages < 9) {
+        // Messenger's thread-list endpoint currently caps a page at 24 rows.
+        // Requesting 100 makes a short page look like the end of the inbox.
+        const pageLimit = Math.min(24, limit - rowsById.size);
+        const page = await api.getThreadList(pageLimit, before, [folder]);
+        pages += 1;
+        const rows = Array.isArray(page) ? page : [];
+        if (!rows.length) { hasMore = false; nextCursor = null; break; }
+        for (const thread of rows) {
+          const id = String(thread && (thread.threadID || thread.threadId || thread.id) || '').trim();
+          if (id && id !== 'null' && !rowsById.has(id)) rowsById.set(id, thread);
+        }
+        const last = rows[rows.length - 1];
+        const nextBefore = [
+          last && last.timestamp,
+          last && last.updatedTime,
+          last && last.updated_time_precise,
+          last && last.lastMessageTimestamp,
+          last && last.lastMessageTime
+        ].map((value) => Number(value)).find((value) => Number.isSafeInteger(value) && value > 0) || null;
+        if (rows.length < pageLimit || !Number.isSafeInteger(nextBefore) ||
+            nextBefore <= 0 || nextBefore === before) {
+          hasMore = false;
+          nextCursor = null;
+          break;
+        }
+        before = nextBefore;
+        nextCursor = nextBefore;
+        hasMore = true;
+      }
+      // Keep the original participant payload intact for the Android UI.
+      return { folder, threads: safeValue([...rowsById.values()]), pages, nextCursor, hasMore };
     }
 
     case 'userInfo': {
@@ -397,10 +412,6 @@ async function handle(method, payload) {
       const timestamp = payload.before == null ? null : Number(payload.before);
       const messages = await api.getThreadHistory(threadId, limit, timestamp);
       const rows = Array.isArray(messages) ? messages : [];
-      // Keep history pagination scroll-driven. Facebook may return a short
-      // page even when older messages exist, so any non-empty page permits
-      // Android to request the next cursor when the user scrolls upward.
-      // Android stops when the next page is empty or adds no new message IDs.
       const senderIds = [...new Set(rows.map((message) => String(message && message.senderID || '')).filter(Boolean))];
       const now = Date.now();
       const missingSenderIds = senderIds.filter((id) => {
@@ -431,19 +442,7 @@ async function handle(method, payload) {
         if (!message.senderName) message.senderName = cached.name || 'Facebook user';
         if (!message.senderPhoto) message.senderPhoto = cached.photo;
       }
-      const timestampOf = (message) => {
-        for (const key of ['timestampMs', 'timestamp_ms', 'timestamp_precise', 'timestamp', 'sentAt', 'createdAt']) {
-          const value = Number(message && message[key]);
-          if (Number.isFinite(value) && value > 0) return value < 1_000_000_000_000 ? value * 1000 : value;
-        }
-        return 0;
-      };
-      const orderedRows = rows.slice().sort((left, right) => {
-        const a = timestampOf(left), b = timestampOf(right);
-        return a && b ? a - b : 0;
-      });
-      const hasMore = orderedRows.length > 0;
-      return { messages: safeValue(orderedRows), hasMore, pages: hasMore ? 1 : 0 };
+      return { messages: safeValue(rows) };
     }
 
     case 'send': {
