@@ -82,10 +82,10 @@ assert.doesNotMatch(encryptedSendBody, /newEncryptedDirectConversation|encrypted
 const renderBody = method(activitySource, "renderMessages");
 assert.doesNotMatch(renderBody, /isStandardMqttGroup/,
   "normal groups must not use the later full-history renderer override");
-assert.match(renderBody, /val renderStartIndex = if \(scrollToBottom\)/,
-  "the stable render-window behavior must be restored");
-assert.match(renderBody, /val renderEndIndex = minOf\(messages\.length\(\), renderStartIndex \+ renderWindowSize\)/,
-  "the renderer must preserve the stable bounded-window pagination contract");
+assert.doesNotMatch(renderBody, /messageRenderStartIndices|messageRenderWindowSizes|renderStartIndex|renderEndIndex/,
+  "the 0.1.7 renderer must not use the later local-window/full-history bypass");
+assert.match(renderBody, /for \\(index in 0 until messages\\.length\\(\\)\\)/,
+  "the original renderer must display the complete merged FCA history and let network pagination append older pages");
 
 assert.doesNotMatch(historySource, /historyRateLimitedUntil|HISTORY_RATE_LIMIT_COOLDOWN_MS/,
   "FCA history requests must not be silently blocked by the later account-wide cooldown");
