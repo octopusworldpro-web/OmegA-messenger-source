@@ -3802,13 +3802,36 @@ open class MainActivity : Activity() {
                 val senderKey = item.optString("senderID").ifBlank { item.optString("senderId") }
                 val timestampKey = messageTimestampMillis(item)?.toString()
                     ?: item.optString("timestamp").ifBlank { item.optString("timestampMs") }
-                val id = item.optString("messageID").ifBlank {
+                // Prefer canonical message ID aliases before a synthetic sender/time key.
+                // Previously sender:timestamp won whenever messageID was absent, even when
+                // messageId/id existed, splitting one message during cache/server merging.
+                val canonicalId = ReplyMetadata.messageId(item)
+                val id = canonicalId.ifBlank {
                     if (senderKey.isNotBlank() && timestampKey.isNotBlank()) "$senderKey:$timestampKey"
-                    else item.optString("messageId").ifBlank { item.optString("id") }
+                    else "anonymous:" + item.toString().hashCode()
                 }
                 val existing = byId[id]
                 var incoming = JSONObject(item.toString())
-                if (existing != null && isViewOnceMessage(existing)) incoming.put("isViewOnce", true)
+                if (existing != null) {
+                    if (isViewOnceMessage(existing)) incoming.put("isViewOnce", true)
+                    // Server refreshes can omit quote fields retained in the local cache.
+                    // Preserve them so a reply preview does not vanish after initial render.
+                    val replyFields = arrayOf(
+                        "replyMetadata", "reply_metadata", "messageReply", "message_reply",
+                        "replyTo", "replyToMessage", "repliedToMessage", "replyMessage",
+                        "replyMessageId", "reply_message_id", "reply_to_message",
+                        "replied_to_message", "quotedMessage", "quoted_message"
+                    )
+                    for (field in replyFields) {
+                        val newValue = incoming.opt(field)
+                        val oldValue = existing.opt(field)
+                        val newMissing = newValue == null || newValue == JSONObject.NULL ||
+                            (newValue is String && newValue.isBlank())
+                        val oldPresent = oldValue != null && oldValue != JSONObject.NULL &&
+                            !(oldValue is String && oldValue.isBlank())
+                        if (newMissing && oldPresent) incoming.put(field, oldValue)
+                    }
+                }
                 if (existing?.optBoolean("isDeleted", false) == true ||
                     existing?.optBoolean("isUnsent", false) == true ||
                     item.optBoolean("isDeleted", false) || item.optBoolean("isUnsent", false)) {
