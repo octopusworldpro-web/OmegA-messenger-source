@@ -108,3 +108,4 @@ This file is the running record of user-visible changes made after the latest ve
 - **[FIX] Reply detection after refresh:** Keep cached reply/quote metadata when refreshed server rows omit those fields, so an initially correct reply preview does not disappear after synchronization.
 - **[FIX] Canonical message identity:** Prefer Facebook/FCA message ID aliases before creating fallback sender/timestamp keys, preventing one message from splitting into duplicate cache entries.
 - **[FIX] Reply target resolution:** Index supported message ID aliases and nested message-metadata IDs so replies can resolve their original message across FCA and GraphQL payload variants.
+- **[FIX] Group and E2EE history continuity:** Keep the latest loaded messages visible when older history pages are prepended, expanding the rendered message window instead of replacing or clipping the live tail.
