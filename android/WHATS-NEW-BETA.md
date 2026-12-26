@@ -1,3 +1,9 @@
+## Next Beta release notes
+
+- **[FIX] Reply preview persistence:** keep cached reply/quote metadata when a refreshed server message omits those fields, so a correct preview does not disappear after refresh.
+- **[FIX] Message identity during history merge:** prefer messageID/messageId/id aliases before sender-and-timestamp fallback to avoid splitting one message into duplicate records.
+- **[FIX] Reply target lookup:** index FCA and GraphQL message ID aliases so replies resolve to the matching original message across payload variants.
+
 - **[FIX] Missing Friend List conversations:** query Messenger thread metadata before treating an unlisted person as a new chat; recover existing conversations into the Inbox cache and load their real history. A genuinely new chat now opens as an empty conversation without invalid GraphQL/Mercury history requests.
 - **[FIX] Debug log usability and privacy:** open and refresh at the newest log entries, preserve original subsystem tags, redact exception headers, and add one-tap Copy / Copy to end / Copy all selection actions.
 - **[FIX] Message text selection:** enable native text selection inside message bubbles with one-tap Copy to end and Copy all actions while retaining mention links and bubble-level message actions.
