@@ -179,6 +179,10 @@ open class MainActivity : Activity() {
     private var messageRefreshRequestId = 0
     private var messageRefreshInFlightThreadId = ""
     private var messageRefreshQueuedThreadId = ""
+    // Facebook 1675004 is an account/session history throttle. Keep retries out
+    // of the event-driven refresh queue instead of hammering the same endpoint.
+    private var facebookHistoryRateLimitUntilElapsedMs = 0L
+    private var facebookHistoryRateLimitBackoffMs = 60_000L
     private val messageRefreshCallbacks = mutableListOf<() -> Unit>()
     private var lastConversationRefreshAt = 0L
     private var conversationRefreshInProgress = false
@@ -3454,8 +3458,40 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun isFacebookHistoryRateLimitError(error: Throwable): Boolean {
+        val detail = safeMessage(error)
+        return detail.contains("1675004") ||
+            detail.contains("rate limit", ignoreCase = true) ||
+            detail.contains("too many requests", ignoreCase = true) ||
+            detail.contains("throttl", ignoreCase = true)
+    }
+
+    private fun isFacebookHistoryRateLimitActive(): Boolean =
+        android.os.SystemClock.elapsedRealtime() < facebookHistoryRateLimitUntilElapsedMs
+
+    private fun recordFacebookHistoryRateLimit(error: Throwable) {
+        if (!isFacebookHistoryRateLimitError(error)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val remaining = (facebookHistoryRateLimitUntilElapsedMs - now).coerceAtLeast(0L)
+        val delay = if (remaining > 0L) remaining else facebookHistoryRateLimitBackoffMs
+        facebookHistoryRateLimitUntilElapsedMs = now + delay
+        facebookHistoryRateLimitBackoffMs = (delay * 2L).coerceAtMost(15L * 60L * 1000L)
+        // A queued MQTT refresh must not immediately re-enter the rate-limited API.
+        messageRefreshQueuedThreadId = ""
+        AppDebugLog.record("WARN", "MESSAGES", "Facebook history rate limit; pausing history requests for ${delay / 1000L}s")
+    }
+
+    private fun clearFacebookHistoryRateLimit() {
+        facebookHistoryRateLimitUntilElapsedMs = 0L
+        facebookHistoryRateLimitBackoffMs = 60_000L
+    }
+
     private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId) { onComplete?.invoke(); return }
+        if (isFacebookHistoryRateLimitActive()) {
+            onComplete?.invoke()
+            return
+        }
         if (messageRefreshInFlightThreadId.isNotBlank()) {
             // Coalesce bursts of MQTT events. Keep only one follow-up fetch per
             // currently selected conversation; never let overlapping responses
@@ -3557,6 +3593,7 @@ open class MainActivity : Activity() {
                     val stillCurrent = threadId == selectedThreadId &&
                         requestId == messageRefreshRequestId && currentScreen == "conversation"
                     if (stillCurrent && !(messages.length() == 0 && currentMessages.length() > 0)) {
+                        clearFacebookHistoryRateLimit()
                         val mergedMessages = mergeMessages(currentMessages, messages)
                         val messagesChanged = mergedMessages.toString() != currentMessages.toString()
                         val previousHasMoreMessages = hasMoreMessages
@@ -3596,11 +3633,21 @@ open class MainActivity : Activity() {
             } catch (error: Exception) {
                 AppDebugLog.record("ERROR", "MESSAGES", "History load failed after retry: " + safeMessage(error))
                 handler.post {
+                    val rateLimited = isFacebookHistoryRateLimitError(error)
+                    if (rateLimited) recordFacebookHistoryRateLimit(error)
                     if (threadId == selectedThreadId && currentMessages.length() == 0) {
                         messageListContainer?.removeAllViews()
-                        messageListContainer?.addView(label("Could not load messages. Tap to retry.", 13, muted, false)
-                            .apply { setPadding(dp(8), dp(20), dp(8), dp(20)); setOnClickListener { refreshMessages(threadId) } })
-                        toast("Could not load messages: ${safeMessage(error)}")
+                        val message = if (rateLimited) {
+                            "Facebook is temporarily limiting message history. Try again after a short pause."
+                        } else {
+                            "Could not load messages. Tap to retry."
+                        }
+                        messageListContainer?.addView(label(message, 13, muted, false)
+                            .apply {
+                                setPadding(dp(8), dp(20), dp(8), dp(20))
+                                if (!rateLimited) setOnClickListener { refreshMessages(threadId) }
+                            })
+                        if (!rateLimited) toast("Could not load messages: ${safeMessage(error)}")
                     }
                     finishMessageRefresh(threadId)
                 }
@@ -3641,6 +3688,10 @@ open class MainActivity : Activity() {
 
     private fun loadOlderMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId || !hasMoreMessages || currentMessages.length() == 0) {
+            onComplete?.invoke()
+            return
+        }
+        if (isFacebookHistoryRateLimitActive()) {
             onComplete?.invoke()
             return
         }
@@ -3784,6 +3835,7 @@ open class MainActivity : Activity() {
                         onComplete?.invoke()
                         return@post
                     }
+                    clearFacebookHistoryRateLimit()
                     val merged = mergeMessages(older, currentMessages)
                     val newlyAdded = (merged.length() - currentMessages.length()).coerceAtLeast(0)
                     messageRenderWindowSizes[threadId] = (messageRenderWindowSizes[threadId] ?: messageRenderWindowSize) + newlyAdded
@@ -3803,7 +3855,11 @@ open class MainActivity : Activity() {
                 handler.post {
                     loadingOlderMessages = false
                     container.removeView(indicatorHost)
-                    if (threadId == selectedThreadId) toast("Older messages failed: ${safeMessage(error)}")
+                    val rateLimited = isFacebookHistoryRateLimitError(error)
+                    if (rateLimited) recordFacebookHistoryRateLimit(error)
+                    if (threadId == selectedThreadId && !rateLimited) {
+                        toast("Older messages failed: ${safeMessage(error)}")
+                    }
                     onComplete?.invoke()
                 }
             }
