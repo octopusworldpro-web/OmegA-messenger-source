@@ -770,11 +770,9 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
         ctx,
         form: {
           av: ctx.userID,
-          // Match Messenger's GraphQL batch request contract used by the
-          // supported thread fetchers: identify the batch and request JSON.
-          method: "GET",
-          response_format: "json",
-          batch_name: "MessengerGraphQLThreadHistoryFetcher",
+          // Keep the exact GraphQL batch form used by the working EryXen
+          // FCA implementation. Extra top-level batch metadata is not part
+          // of this endpoint's accepted request contract.
           queries: JSON.stringify({
             o0: {
               doc_id: docId,
@@ -783,7 +781,7 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
                 message_limit: amount,
                 load_messages: 1,
                 load_read_receipts: loadReadReceipts,
-                ...(timestamp == null ? {} : { before: timestamp })
+                before: timestamp
               }
             }
           })
@@ -799,16 +797,17 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
         const hasBatchStatus = tail?.error_results != null || tail?.successful_results != null ||
           tail?.failed_results != null;
         if (!tail || errorCount > 0 || failedCount > 0 || !hasBatchStatus) {
-          const summary = tail && typeof tail === "object"
-            ? JSON.stringify({
-              successful_results: tail.successful_results,
-              error_results: tail.error_results,
-              failed_results: tail.failed_results,
-              error: tail.error,
-              errors: tail.errors
-            })
-            : String(tail);
-          throw new Error("getThreadHistory: GraphQL batch reported an error (" + summary.slice(0, 320) + ")");
+          const operation = resData[0]?.o0 || resData[0] || {};
+          const operationErrors = operation?.errors ?? operation?.error ?? null;
+          const summary = JSON.stringify({
+            operationErrors,
+            successful_results: tail?.successful_results,
+            error_results: tail?.error_results,
+            failed_results: tail?.failed_results,
+            tailError: tail?.error,
+            tailErrors: tail?.errors
+          });
+          throw new Error("getThreadHistory: GraphQL batch reported an error (" + summary.slice(0, 900) + ")");
         }
         return formatMessagesGraphQLResponse(resData[0], String(threadID));
       });

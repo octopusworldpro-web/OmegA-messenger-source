@@ -179,14 +179,14 @@ async function assertHistoryGraphQLBatchContract() {
   });
   const rows = await getThreadHistory("987654321", 30, null);
   assert.equal(rows.length, 1, "history query should parse the batch message row");
-  assert.equal(capturedForm.method, "GET", "history batch must declare Messenger's GraphQL method");
-  assert.equal(capturedForm.response_format, "json", "history batch must request JSON");
-  assert.equal(capturedForm.batch_name, "MessengerGraphQLThreadHistoryFetcher");
+  assert.equal(Object.hasOwn(capturedForm, "method"), false, "history batch must not send unsupported top-level method metadata");
+  assert.equal(Object.hasOwn(capturedForm, "response_format"), false, "history batch must not send unsupported response metadata");
+  assert.equal(Object.hasOwn(capturedForm, "batch_name"), false, "history batch must not send unsupported batch metadata");
   const query = JSON.parse(capturedForm.queries).o0;
   assert.equal(query.doc_id, "1498317363570230");
   assert.equal(query.query_params.id, "987654321");
   assert.equal(query.query_params.message_limit, 30);
-  assert.equal(Object.hasOwn(query.query_params, "before"), false, "first page must not send a null cursor");
+  assert.equal(query.query_params.before, null, "first page must preserve the EryXen FCA null cursor contract");
 }
 
 assertHistoryGraphQLBatchContract().then(() => {
