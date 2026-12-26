@@ -51,6 +51,16 @@ assert.match(
   /isFacebookHistoryRateLimitActive\(\)\s*&&\s*!isE2EEThread\(threadId, activeThread, activeThreadType\)/,
   "E2EE archive pagination must remain independent from FCA history throttling"
 );
+assert.match(
+  olderBody,
+  /olderHistoryRetryThreadId != threadId[\s\S]*handler\.postDelayed\(retry, remainingMs \+ 250L\)/,
+  "a manual older-history tap during Facebook cooldown must queue one retry after the cooldown"
+);
+assert.match(
+  olderBody,
+  /Older messages will retry in about/,
+  "the user must receive visible feedback instead of a silent no-op during cooldown"
+);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const runMessagesHandler = new AsyncFunction(
   "payload",
