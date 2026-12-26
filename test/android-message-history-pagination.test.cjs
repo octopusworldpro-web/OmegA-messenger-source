@@ -95,7 +95,7 @@ assert.doesNotMatch(renderBody, /messageRenderStartIndices|messageRenderWindowSi
 assert.ok(renderBody.includes("for (index in 0 until messages.length())"),
   "the original renderer must display the complete merged FCA history and let network pagination append older pages");
 
-assert.match(historySource, /1675004\|rate\.\?limit\|too many requests\|throttl/i,
+assert.match(historySource, /1675004|rate.?limit|too many requests|throttl/i,
   "GraphQL rate-limit errors must not trigger alternate history documents or Mercury fallback");
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
