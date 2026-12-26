@@ -2986,9 +2986,13 @@ open class MainActivity : Activity() {
             ?: ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
                 .getInt("scroll_$threadId", -1).takeIf { it >= 0 }
         val inMemorySnapshot = messageMemoryCache[threadId]
+        val openingThread = findThread(threadId)
+        val openingThreadType = openingThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
         currentScreen = "conversation"
         selectedThreadId = threadId
-        selectedThreadIsNewConversation = newConversation && findThread(threadId) == null
+        selectedThreadIsNewConversation = newConversation && openingThread == null
         conversationStatusLabel = null
         conversationPresenceDot = null
         if (isChatHeadWindow) {
@@ -3000,7 +3004,9 @@ open class MainActivity : Activity() {
         // Reuse the in-memory snapshot immediately; disk and network refreshes stay in the background.
         currentMessages = inMemorySnapshot ?: JSONArray()
         loadingOlderMessages = false
-        hasMoreMessages = false
+        // Match Stable pagination for ordinary chats; encrypted history owns its
+        // separate archive cursor and must not inherit the FCA older-page state.
+        hasMoreMessages = !isE2EEThread(threadId, openingThread, openingThreadType)
         oldestMessagesButton = null
         messageRefreshRequestId++
         selectionMode = false
@@ -3008,9 +3014,9 @@ open class MainActivity : Activity() {
         root.animate().cancel()
         root.removeAllViews()
         root.alpha = 1f
-        val thread = findThread(threadId)
+        val thread = openingThread
         val participants = thread?.optJSONArray("participants") ?: JSONArray()
-        val currentThreadType = thread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
+        val currentThreadType = openingThreadType
         val uniqueMentionIds = mutableSetOf<String>()
         mentionMembers = (0 until participants.length()).mapNotNull { participants.optJSONObject(it) }
             .filter { member ->
@@ -3469,6 +3475,12 @@ open class MainActivity : Activity() {
     private fun isFacebookHistoryRateLimitActive(): Boolean =
         android.os.SystemClock.elapsedRealtime() < facebookHistoryRateLimitUntilElapsedMs
 
+    private fun isNormalGroupConversation(threadId: String): Boolean {
+        val thread = findThread(threadId) ?: return false
+        val threadType = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+        return isGroupThread(thread) && !isE2EEThread(threadId, thread, threadType)
+    }
+
     private fun recordFacebookHistoryRateLimit(error: Throwable) {
         if (!isFacebookHistoryRateLimitError(error)) return
         val now = android.os.SystemClock.elapsedRealtime()
@@ -3488,7 +3500,9 @@ open class MainActivity : Activity() {
 
     private fun refreshMessages(threadId: String, onComplete: (() -> Unit)? = null) {
         if (threadId != selectedThreadId) { onComplete?.invoke(); return }
-        if (isFacebookHistoryRateLimitActive()) {
+        // Keep the Beta cooldown for direct chats, but do not let it suppress
+        // normal group history refreshes after a previous thread was throttled.
+        if (isFacebookHistoryRateLimitActive() && !isNormalGroupConversation(threadId)) {
             onComplete?.invoke()
             return
         }
@@ -3691,7 +3705,9 @@ open class MainActivity : Activity() {
             onComplete?.invoke()
             return
         }
-        if (isFacebookHistoryRateLimitActive()) {
+        // Group pagination must remain reachable even if a different history
+        // request previously activated the account-level cooldown.
+        if (isFacebookHistoryRateLimitActive() && !isNormalGroupConversation(threadId)) {
             onComplete?.invoke()
             return
         }
