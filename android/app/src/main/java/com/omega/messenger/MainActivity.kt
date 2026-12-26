@@ -245,7 +245,7 @@ open class MainActivity : Activity() {
                     }
                     val incoming = response.optJSONArray("events") ?: JSONArray()
                     val muteStateChanged = if (incoming.length() > 0) {
-                        NotificationMuteSync.refreshFromRealtime(
+                        NotificationMuteSync.refresh(
                             this@MainActivity,
                             sessionUserId,
                             NotificationMuteSync.threadIds(incoming)
