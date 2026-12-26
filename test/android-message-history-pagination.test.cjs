@@ -55,6 +55,30 @@ assert.match(olderBody, /FcaBridgeClient\.call\("messages", JSONObject\(\)\.put\
 assert.doesNotMatch(olderBody, /isMqttGroupThread|isFacebookHistoryRateLimitActive|renderedStart/,
   "the group route must use the same proven 0.1.7 paging flow instead of a special bypass");
 
+const e2eeParserBody = method(activitySource, "parseE2EEHistoryPage");
+assert.match(e2eeParserBody, /source\.optString\("id"\)\.trim\(\)/,
+  "E2EE archive parsing must retain the Stable 0.1.8 message-ID contract");
+assert.match(e2eeParserBody, /page\.optBoolean\("hasMoreBefore", false\)/,
+  "E2EE archive pagination must use Messenger's hasMoreBefore cursor flag");
+assert.doesNotMatch(e2eeParserBody, /source\.optString\("messageId"|source\.optString\("messageID"|source\.optString\("stanzaId"/,
+  "E2EE archive parsing must remain on the verified Stable 0.1.8 parser");
+
+const e2eeFirstPageBody = method(activitySource, "maybeLoadE2EEHistory");
+assert.match(e2eeFirstPageBody, /E2EEBridgeManager\.fetchHistory\(sessionUserId, threadId, serverThreadKey, groupHistory, 0L, 50\)/,
+  "E2EE first-page history must use the separate 0.1.8 archive transport");
+
+const e2eeEventBody = method(activitySource, "handleE2EEEvent");
+assert.match(e2eeEventBody, /applyIncomingMessageEvent\(message\)/,
+  "decrypted events must follow the Stable 0.1.8 active-conversation path");
+assert.match(e2eeEventBody, /MessageCache\.upsert/,
+  "inactive E2EE messages must continue to persist through the encrypted message cache");
+
+const encryptedSendBody = method(activitySource, "sendCurrentMessage");
+assert.match(encryptedSendBody, /sendEncryptedTextBlocking\(threadId/,
+  "encrypted sends must use the Stable 0.1.8 thread routing");
+assert.doesNotMatch(encryptedSendBody, /newEncryptedDirectConversation|encryptedSendThreadId/,
+  "new direct-chat routing must not replace the verified 0.1.8 E2EE path");
+
 const renderBody = method(activitySource, "renderMessages");
 assert.doesNotMatch(renderBody, /isStandardMqttGroup/,
   "normal groups must not use the later full-history renderer override");
