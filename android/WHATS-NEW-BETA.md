@@ -1,6 +1,6 @@
 ## Next Beta release notes
 
-- **[FIX] Reply preview persistence:** keep cached reply/quote metadata when a refreshed server message omits those fields, so a correct preview does not disappear after refresh.
+- **[FIX] Reply preview persistence:** keep cached reply/quote metadata when a refreshed server message omits those fields, so a correct preview does not disappear after a server refresh.
 - **[FIX] Message identity during history merge:** prefer messageID/messageId/id aliases before sender-and-timestamp fallback to avoid splitting one message into duplicate records.
 - **[FIX] Reply target lookup:** index FCA and GraphQL message ID aliases so replies resolve to the matching original message across payload variants.
 
