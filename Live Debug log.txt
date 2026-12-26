@@ -1,156 +1,294 @@
-2026-12-26 16:59:29.998 [INFO] [FCA] Request succeeded: threadMuteStatus (502 ms)
-2026-12-26 16:59:32.473 [INFO] [PRESENCE] MQTT presence received: user=61594060330258 status=2
-2026-12-26 16:59:32.474 [INFO] [PRESENCE] MQTT presence received: user=100088383161120 status=2
-2026-12-26 16:59:32.474 [INFO] [PRESENCE] MQTT presence received: user=100066684834644 status=2
-2026-12-26 16:59:32.475 [INFO] [PRESENCE] MQTT presence received: user=100088577444475 status=2
-2026-12-26 16:59:32.476 [INFO] [PRESENCE] MQTT presence received: user=61564347411510 status=2
-2026-12-26 16:59:32.477 [INFO] [PRESENCE] MQTT presence received: user=100087197883616 status=2
-2026-12-26 16:59:32.477 [INFO] [PRESENCE] MQTT presence received: user=61590657242003 status=2
-2026-12-26 16:59:32.478 [INFO] [PRESENCE] MQTT presence received: user=61594323255374 status=2
-2026-12-26 16:59:32.479 [INFO] [PRESENCE] MQTT presence received: user=100088743661709 status=2
-2026-12-26 16:59:32.480 [INFO] [PRESENCE] MQTT presence received: user=100024873962592 status=2
-2026-12-26 16:59:32.481 [INFO] [PRESENCE] MQTT presence received: user=61565641022713 status=2
-2026-12-26 16:59:32.481 [INFO] [PRESENCE] MQTT presence received: user=61579185117338 status=0
-2026-12-26 16:59:32.482 [INFO] [PRESENCE] MQTT presence received: user=61595085504261 status=2
-2026-12-26 16:59:32.483 [INFO] [PRESENCE] MQTT presence received: user=100048956661642 status=2
-2026-12-26 16:59:32.484 [INFO] [PRESENCE] MQTT presence received: user=100072050122569 status=2
-2026-12-26 16:59:32.484 [INFO] [PRESENCE] MQTT presence received: user=100024529943165 status=2
-2026-12-26 16:59:32.485 [INFO] [PRESENCE] MQTT presence received: user=100019305827760 status=2
-2026-12-26 16:59:32.486 [INFO] [PRESENCE] MQTT presence received: user=100084001934013 status=0
-2026-12-26 16:59:32.487 [INFO] [PRESENCE] MQTT presence received: user=100039688204370 status=2
-2026-12-26 16:59:32.492 [INFO] [NOTIFICATIONS] Suppressed muted message without a matching mention
-2026-12-26 16:59:32.493 [INFO] [FCA] Request started: events
-2026-12-26 16:59:32.495 [INFO] [FCA] Request succeeded: events (2 ms)
-2026-12-26 16:59:32.496 [INFO] [FCA] Request started: events
-2026-12-26 16:59:35.828 [INFO] [READ_RECEIPT] Read receipt received: thread=2230673957532375, reader=61567252116107
-2026-12-26 16:59:36.543 [INFO] [READ_RECEIPT] Read receipt received: thread=1080376687794965, reader=61567252116107
-2026-12-26 16:59:39.175 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.177 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.179 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.180 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.181 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.182 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.184 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.185 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.186 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.187 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.189 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.190 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.191 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.192 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.193 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.194 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.195 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.196 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.197 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.198 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.199 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.200 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.201 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.202 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.203 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.204 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.205 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.207 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.208 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.209 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.210 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.211 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.212 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.213 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.214 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.215 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.216 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.217 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.218 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.219 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.220 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.221 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.223 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.224 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.225 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.226 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.227 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:39.228 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 16:59:43.615 [INFO] [FCA] Request succeeded: events (11119 ms)
-2026-12-26 16:59:43.617 [INFO] [FCA] Request started: events
-2026-12-26 16:59:46.112 [INFO] [FCA] Request succeeded: events (2495 ms)
-2026-12-26 16:59:46.115 [INFO] [FCA] Request started: events
-2026-12-26 16:59:50.238 [WARN] [CRASH] Previous app process ended unexpectedly; separate report saved.
-2026-12-26 16:59:50.324 [INFO] [APP] OmegA Messenger launched
-2026-12-26 16:59:50.369 [INFO] [UPDATES] Checking beta update manifest
-2026-12-26 16:59:51.011 [INFO] [UPDATES] Found beta version 0.1.9-beta.292 (code=1798282535); publishedAt=1798282616000
-2026-12-26 16:59:54.035 [INFO] [UPDATES] Automatic beta update check started
-2026-12-26 16:59:54.082 [WARN] [CRASH] Previous app process ended unexpectedly; separate report saved.
-2026-12-26 16:59:54.037 [INFO] [UPDATES] Checking beta update manifest
-2026-12-26 16:59:54.085 [INFO] [Runtime] Node runtime startup requested
-2026-12-26 16:59:54.139 [INFO] [UPDATES] Found beta version 0.1.9-beta.292 (code=1798282535); publishedAt=1798282616000
-2026-12-26 16:59:54.975 [INFO] [FCA] Request started: health
-2026-12-26 16:59:54.986 [INFO] [FCA] Request succeeded: health (10 ms)
-2026-12-26 16:59:54.988 [INFO] [Runtime] FCA bridge connected; Embedded Node.js v24.22.1 (mobile 24.22.1-0) • SQLite: available • Node Signal crypto: disabled (Android E2EE uses the Go bridge) • FCA bridge connected
-2026-12-26 16:59:55.014 [INFO] [FCA] Request started: sessionStatus
-2026-12-26 16:59:55.018 [INFO] [FCA] Request succeeded: sessionStatus (4 ms)
-2026-12-26 16:59:55.019 [INFO] [FCA] Request started: login
-2026-12-26 16:59:59.205 [INFO] [FCA] Request succeeded: login (4186 ms)
-2026-12-26 17:00:00.105 [INFO] [FCA] Request started: events
-2026-12-26 17:00:00.595 [INFO] [FCA] Request started: threads
-2026-12-26 17:00:01.784 [INFO] [FCA] Request succeeded: events (1681 ms)
-2026-12-26 17:00:01.791 [INFO] [FCA] Request started: events
-2026-12-26 17:00:02.162 [INFO] [E2EE] Messenger local-sync initial cache: threads=16, encrypted=15; older pages scheduled in background
-2026-12-26 17:00:02.165 [INFO] [INBOX] Initial encrypted inbox cache available: threads=16, encrypted=15
-2026-12-26 17:00:03.457 [INFO] [FCA] Request succeeded: threads (2863 ms)
-2026-12-26 17:00:03.459 [INFO] [FCA] Request started: threadMuteSnapshot
-2026-12-26 17:00:04.176 [INFO] [FCA] Request succeeded: events (2385 ms)
-2026-12-26 17:00:04.178 [INFO] [PRESENCE] MQTT presence received: user=61594060330258 status=2
-2026-12-26 17:00:04.180 [INFO] [FCA] Request started: events
-2026-12-26 17:00:04.184 [INFO] [FCA] Request succeeded: events (4 ms)
-2026-12-26 17:00:04.186 [INFO] [PRESENCE] MQTT presence received: user=61564347411510 status=2
-2026-12-26 17:00:04.187 [INFO] [PRESENCE] MQTT presence received: user=100087197883616 status=2
-2026-12-26 17:00:04.188 [INFO] [PRESENCE] MQTT presence received: user=61590657242003 status=2
-2026-12-26 17:00:04.189 [INFO] [PRESENCE] MQTT presence received: user=61594323255374 status=2
-2026-12-26 17:00:04.190 [INFO] [PRESENCE] MQTT presence received: user=61590316141799 status=2
-2026-12-26 17:00:04.190 [INFO] [PRESENCE] MQTT presence received: user=61590810914767 status=2
-2026-12-26 17:00:04.191 [INFO] [PRESENCE] MQTT presence received: user=61572032782549 status=2
-2026-12-26 17:00:04.192 [INFO] [PRESENCE] MQTT presence received: user=100085926363774 status=2
-2026-12-26 17:00:04.193 [INFO] [PRESENCE] MQTT presence received: user=61579185117338 status=0
-2026-12-26 17:00:04.194 [INFO] [PRESENCE] MQTT presence received: user=100065590940242 status=2
-2026-12-26 17:00:04.194 [INFO] [PRESENCE] MQTT presence received: user=100041709377924 status=2
-2026-12-26 17:00:04.195 [INFO] [PRESENCE] MQTT presence received: user=100040230425517 status=2
-2026-12-26 17:00:04.196 [INFO] [PRESENCE] MQTT presence received: user=100072050122569 status=2
-2026-12-26 17:00:04.197 [INFO] [PRESENCE] MQTT presence received: user=100024529943165 status=2
-2026-12-26 17:00:04.197 [INFO] [PRESENCE] MQTT presence received: user=100019305827760 status=0
-2026-12-26 17:00:04.198 [INFO] [PRESENCE] MQTT presence received: user=100084001934013 status=0
-2026-12-26 17:00:04.199 [INFO] [PRESENCE] MQTT presence received: user=100007403411471 status=2
-2026-12-26 17:00:04.200 [INFO] [PRESENCE] MQTT presence received: user=100039688204370 status=2
-2026-12-26 17:00:04.200 [INFO] [PRESENCE] MQTT presence received: user=100088211285180 status=2
-2026-12-26 17:00:04.203 [INFO] [FCA] Request started: events
-2026-12-26 17:00:04.541 [WARN] [E2EE] Secure transport is reconnecting in the background; device state remains active
-2026-12-26 17:00:06.087 [INFO] [E2EE] Encrypted transport reconnected
-2026-12-26 17:00:06.090 [INFO] [E2EE] Encrypted transport ready
-2026-12-26 17:00:07.003 [INFO] [FCA] Request succeeded: threadMuteSnapshot (3544 ms)
-2026-12-26 17:00:08.919 [INFO] [NOTIFICATIONS] Refreshed Messenger mute metadata for 20 inbox conversations
-2026-12-26 17:00:09.218 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:00:09.220 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:00:09.665 [INFO] [INBOX] Pagination ready: rows=11, retained=41, pages=1, hasMore=true, cursor=true
-2026-12-26 17:00:09.874 [INFO] [FCA] Request started: userInfo
-2026-12-26 17:00:09.896 [INFO] [FCA] Request succeeded: userInfo (22 ms)
-2026-12-26 17:00:09.902 [INFO] [INBOX] Resolved inbox participant profiles (updated=9, lookedUp=6)
-2026-12-26 17:00:12.681 [INFO] [FCA] Request started: threads
-2026-12-26 17:00:15.924 [INFO] [FCA] Request succeeded: threads (3243 ms)
-2026-12-26 17:00:16.204 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:00:16.206 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:00:16.613 [INFO] [INBOX] Pagination ready: rows=11, retained=41, pages=1, hasMore=true, cursor=true
-2026-12-26 17:00:22.199 [INFO] [FCA] Request started: threads
-2026-12-26 17:00:24.210 [INFO] [FCA] Request succeeded: events (20006 ms)
-2026-12-26 17:00:24.212 [INFO] [FCA] Request started: events
-2026-12-26 17:00:25.905 [INFO] [FCA] Request succeeded: threads (3705 ms)
-2026-12-26 17:00:26.189 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:00:26.190 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:00:26.585 [INFO] [INBOX] Pagination ready: rows=11, retained=41, pages=1, hasMore=true, cursor=true
-2026-12-26 17:00:28.870 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:28.870 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
-2026-12-26 17:00:31.419 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:14:37.685 [INFO] [FCA] Request succeeded: events (787 ms)
+2026-12-26 17:14:37.687 [INFO] [FCA] Request started: events
+2026-12-26 17:14:40.071 [INFO] [FCA] Request succeeded: events (2384 ms)
+2026-12-26 17:14:40.073 [INFO] [FCA] Request started: events
+2026-12-26 17:14:40.564 [INFO] [FCA] Request succeeded: events (491 ms)
+2026-12-26 17:14:40.566 [INFO] [FCA] Request started: events
+2026-12-26 17:14:42.311 [INFO] [FCA] Request succeeded: events (1744 ms)
+2026-12-26 17:14:42.784 [INFO] [FCA] Request started: events
+2026-12-26 17:14:42.811 [INFO] [FCA] Request succeeded: events (27 ms)
+2026-12-26 17:14:42.815 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:14:43.245 [INFO] [FCA] Request succeeded: threadMuteStatus (430 ms)
+2026-12-26 17:14:45.551 [INFO] [NOTIFICATIONS] Suppressed muted message without a matching mention
+2026-12-26 17:14:45.552 [INFO] [FCA] Request started: events
+2026-12-26 17:14:45.556 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:14:45.558 [INFO] [FCA] Request started: events
+2026-12-26 17:14:46.197 [INFO] [PRESENCE] MQTT presence received: user=61594060330258 status=2
+2026-12-26 17:14:46.198 [INFO] [PRESENCE] MQTT presence received: user=61564347411510 status=2
+2026-12-26 17:14:46.199 [INFO] [PRESENCE] MQTT presence received: user=100087197883616 status=2
+2026-12-26 17:14:46.200 [INFO] [PRESENCE] MQTT presence received: user=61590657242003 status=2
+2026-12-26 17:14:46.200 [INFO] [PRESENCE] MQTT presence received: user=61594323255374 status=2
+2026-12-26 17:14:46.201 [INFO] [PRESENCE] MQTT presence received: user=61590316141799 status=2
+2026-12-26 17:14:46.202 [INFO] [PRESENCE] MQTT presence received: user=61590810914767 status=2
+2026-12-26 17:14:46.203 [INFO] [PRESENCE] MQTT presence received: user=61572032782549 status=2
+2026-12-26 17:14:46.203 [INFO] [PRESENCE] MQTT presence received: user=100085926363774 status=2
+2026-12-26 17:14:46.204 [INFO] [PRESENCE] MQTT presence received: user=61579185117338 status=0
+2026-12-26 17:14:46.205 [INFO] [PRESENCE] MQTT presence received: user=100065590940242 status=2
+2026-12-26 17:14:46.206 [INFO] [PRESENCE] MQTT presence received: user=100041709377924 status=2
+2026-12-26 17:14:46.207 [INFO] [PRESENCE] MQTT presence received: user=100040230425517 status=2
+2026-12-26 17:14:46.208 [INFO] [PRESENCE] MQTT presence received: user=100072050122569 status=2
+2026-12-26 17:14:46.209 [INFO] [PRESENCE] MQTT presence received: user=100024529943165 status=2
+2026-12-26 17:14:46.210 [INFO] [PRESENCE] MQTT presence received: user=100019305827760 status=0
+2026-12-26 17:14:46.210 [INFO] [PRESENCE] MQTT presence received: user=100084001934013 status=0
+2026-12-26 17:14:46.211 [INFO] [PRESENCE] MQTT presence received: user=100007403411471 status=2
+2026-12-26 17:14:46.212 [INFO] [PRESENCE] MQTT presence received: user=100039688204370 status=2
+2026-12-26 17:14:46.212 [INFO] [PRESENCE] MQTT presence received: user=100088211285180 status=2
+2026-12-26 17:14:46.317 [INFO] [READ_RECEIPT] Read receipt received: thread=1820383725731127, reader=61594060330258
+2026-12-26 17:14:46.873 [INFO] [READ_RECEIPT] Read receipt received: thread=1820383725731127, reader=61594060330258
+2026-12-26 17:14:48.179 [INFO] [FCA] Request succeeded: events (2620 ms)
+2026-12-26 17:14:48.180 [INFO] [FCA] Request started: events
+2026-12-26 17:14:48.603 [INFO] [FCA] Request succeeded: events (423 ms)
+2026-12-26 17:14:48.605 [INFO] [FCA] Request started: events
+2026-12-26 17:14:50.699 [INFO] [FCA] Request succeeded: events (2095 ms)
+2026-12-26 17:14:50.702 [INFO] [FCA] Request started: events
+2026-12-26 17:14:51.222 [INFO] [FCA] Request succeeded: events (520 ms)
+2026-12-26 17:14:51.225 [INFO] [FCA] Request started: events
+2026-12-26 17:14:53.358 [INFO] [FCA] Request succeeded: events (2133 ms)
+2026-12-26 17:14:53.360 [INFO] [FCA] Request started: events
+2026-12-26 17:14:54.463 [INFO] [FCA] Request succeeded: events (1103 ms)
+2026-12-26 17:14:54.466 [INFO] [FCA] Request started: events
+2026-12-26 17:14:55.566 [INFO] [FCA] Request succeeded: events (1099 ms)
+2026-12-26 17:14:55.567 [INFO] [FCA] Request started: events
+2026-12-26 17:14:58.848 [INFO] [FCA] Request succeeded: events (3281 ms)
+2026-12-26 17:14:58.850 [INFO] [FCA] Request started: events
+2026-12-26 17:14:58.949 [INFO] [READ_RECEIPT] Read receipt received: thread=1820383725731127, reader=61594060330258
+2026-12-26 17:15:00.600 [INFO] [FCA] Request succeeded: events (1749 ms)
+2026-12-26 17:15:00.604 [INFO] [FCA] Request started: events
+2026-12-26 17:15:00.611 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.613 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.614 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.615 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.616 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.617 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.618 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.619 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.620 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.621 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.622 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.623 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.624 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.625 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.626 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.627 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.628 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.629 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.630 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.631 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.632 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.634 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.635 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.636 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.637 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.638 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.638 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.640 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.641 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.642 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.642 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.644 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.645 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.646 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.647 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.648 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.649 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.650 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.651 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.652 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.653 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.654 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.655 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.656 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.657 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.658 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.659 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.660 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.662 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.663 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.664 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.665 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.666 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.667 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.668 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.669 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.670 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.671 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.672 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.673 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.674 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.675 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.676 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.677 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.678 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.679 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.681 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.682 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.682 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.684 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.685 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.686 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.687 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.688 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.689 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.690 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.691 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.692 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:00.742 [INFO] [FCA] Request succeeded: events (137 ms)
+2026-12-26 17:15:00.748 [INFO] [FCA] Request started: events
+2026-12-26 17:15:01.939 [INFO] [FCA] Request succeeded: events (1193 ms)
+2026-12-26 17:15:01.942 [INFO] [FCA] Request started: events
+2026-12-26 17:15:02.876 [INFO] [FCA] Request succeeded: events (935 ms)
+2026-12-26 17:15:02.878 [INFO] [FCA] Request started: events
+2026-12-26 17:15:03.451 [INFO] [FCA] Request succeeded: events (573 ms)
+2026-12-26 17:15:03.454 [INFO] [FCA] Request started: events
+2026-12-26 17:15:04.198 [INFO] [FCA] Request succeeded: events (745 ms)
+2026-12-26 17:15:06.387 [WARN] [CRASH] Previous app process ended unexpectedly; separate report saved.
+2026-12-26 17:15:06.458 [INFO] [APP] OmegA Messenger launched
+2026-12-26 17:15:06.494 [INFO] [UPDATES] Checking beta update manifest
+2026-12-26 17:15:06.937 [INFO] [UPDATES] Found beta version 0.1.9-beta.294 (code=1798283511); publishedAt=1798283585000
+2026-12-26 17:15:09.885 [INFO] [UPDATES] Automatic beta update check started
+2026-12-26 17:15:09.936 [WARN] [CRASH] Previous app process ended unexpectedly; separate report saved.
+2026-12-26 17:15:09.888 [INFO] [UPDATES] Checking beta update manifest
+2026-12-26 17:15:09.939 [INFO] [Runtime] Node runtime startup requested
+2026-12-26 17:15:10.002 [INFO] [UPDATES] Found beta version 0.1.9-beta.294 (code=1798283511); publishedAt=1798283585000
+2026-12-26 17:15:10.864 [INFO] [FCA] Request started: health
+2026-12-26 17:15:10.880 [INFO] [FCA] Request succeeded: health (15 ms)
+2026-12-26 17:15:10.882 [INFO] [Runtime] FCA bridge connected; Embedded Node.js v24.22.1 (mobile 24.22.1-0) • SQLite: available • Node Signal crypto: disabled (Android E2EE uses the Go bridge) • FCA bridge connected
+2026-12-26 17:15:10.912 [INFO] [FCA] Request started: sessionStatus
+2026-12-26 17:15:10.916 [INFO] [FCA] Request succeeded: sessionStatus (4 ms)
+2026-12-26 17:15:10.917 [INFO] [FCA] Request started: login
+2026-12-26 17:15:14.733 [INFO] [FCA] Request succeeded: login (3815 ms)
+2026-12-26 17:15:15.679 [INFO] [FCA] Request started: events
+2026-12-26 17:15:16.281 [INFO] [FCA] Request started: threads
+2026-12-26 17:15:17.513 [INFO] [FCA] Request succeeded: events (1833 ms)
+2026-12-26 17:15:17.517 [INFO] [FCA] Request started: events
+2026-12-26 17:15:17.702 [INFO] [FCA] Request succeeded: events (185 ms)
+2026-12-26 17:15:17.705 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:18.018 [INFO] [E2EE] Messenger local-sync initial cache: threads=16, encrypted=15; older pages scheduled in background
+2026-12-26 17:15:18.021 [INFO] [INBOX] Initial encrypted inbox cache available: threads=16, encrypted=15
+2026-12-26 17:15:18.101 [INFO] [FCA] Request succeeded: threadMuteStatus (396 ms)
+2026-12-26 17:15:18.898 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:18.900 [INFO] [FCA] Request started: events
+2026-12-26 17:15:18.904 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:15:18.912 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:19.068 [INFO] [FCA] Request succeeded: threads (2787 ms)
+2026-12-26 17:15:19.070 [INFO] [FCA] Request started: threadMuteSnapshot
+2026-12-26 17:15:19.473 [INFO] [FCA] Request succeeded: threadMuteStatus (562 ms)
+2026-12-26 17:15:20.048 [INFO] [PRESENCE] MQTT presence received: user=61594060330258 status=2
+2026-12-26 17:15:20.050 [INFO] [PRESENCE] MQTT presence received: user=61598110881860 status=2
+2026-12-26 17:15:20.050 [INFO] [PRESENCE] MQTT presence received: user=100088577444475 status=2
+2026-12-26 17:15:20.051 [INFO] [PRESENCE] MQTT presence received: user=61593741136716 status=2
+2026-12-26 17:15:20.052 [INFO] [PRESENCE] MQTT presence received: user=100087197883616 status=2
+2026-12-26 17:15:20.053 [INFO] [PRESENCE] MQTT presence received: user=61590657242003 status=2
+2026-12-26 17:15:20.054 [INFO] [PRESENCE] MQTT presence received: user=61594323255374 status=2
+2026-12-26 17:15:20.054 [INFO] [PRESENCE] MQTT presence received: user=61590316141799 status=2
+2026-12-26 17:15:20.055 [INFO] [PRESENCE] MQTT presence received: user=100004491751498 status=2
+2026-12-26 17:15:20.056 [INFO] [PRESENCE] MQTT presence received: user=100085926363774 status=2
+2026-12-26 17:15:20.057 [INFO] [PRESENCE] MQTT presence received: user=61579185117338 status=0
+2026-12-26 17:15:20.058 [INFO] [PRESENCE] MQTT presence received: user=100065590940242 status=2
+2026-12-26 17:15:20.059 [INFO] [PRESENCE] MQTT presence received: user=100072050122569 status=2
+2026-12-26 17:15:20.060 [INFO] [PRESENCE] MQTT presence received: user=100024529943165 status=2
+2026-12-26 17:15:20.061 [INFO] [PRESENCE] MQTT presence received: user=100067493149813 status=2
+2026-12-26 17:15:20.062 [INFO] [PRESENCE] MQTT presence received: user=100019305827760 status=0
+2026-12-26 17:15:20.062 [INFO] [PRESENCE] MQTT presence received: user=100084001934013 status=0
+2026-12-26 17:15:20.063 [INFO] [PRESENCE] MQTT presence received: user=100069020426227 status=2
+2026-12-26 17:15:20.064 [INFO] [PRESENCE] MQTT presence received: user=100039688204370 status=2
+2026-12-26 17:15:20.065 [INFO] [PRESENCE] MQTT presence received: user=100052990612594 status=2
+2026-12-26 17:15:20.066 [INFO] [PRESENCE] MQTT presence received: user=61590432346892 status=2
+2026-12-26 17:15:20.067 [INFO] [FCA] Request started: events
+2026-12-26 17:15:20.582 [WARN] [E2EE] Secure transport is reconnecting in the background; device state remains active
+2026-12-26 17:15:22.325 [INFO] [FCA] Request succeeded: threadMuteSnapshot (3254 ms)
+2026-12-26 17:15:22.556 [INFO] [E2EE] Encrypted transport reconnected
+2026-12-26 17:15:22.560 [INFO] [E2EE] Encrypted transport ready
+2026-12-26 17:15:24.019 [INFO] [FCA] Request succeeded: events (3951 ms)
+2026-12-26 17:15:24.022 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:24.314 [INFO] [NOTIFICATIONS] Refreshed Messenger mute metadata for 20 inbox conversations
+2026-12-26 17:15:24.447 [INFO] [FCA] Request succeeded: threadMuteStatus (426 ms)
+2026-12-26 17:15:24.640 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:15:24.642 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:15:25.127 [INFO] [INBOX] Pagination ready: rows=11, retained=42, pages=1, hasMore=true, cursor=true
+2026-12-26 17:15:25.348 [INFO] [FCA] Request started: userInfo
+2026-12-26 17:15:25.587 [INFO] [FCA] Request started: events
+2026-12-26 17:15:25.592 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:15:25.595 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:25.853 [INFO] [FCA] Request succeeded: userInfo (505 ms)
+2026-12-26 17:15:25.859 [INFO] [INBOX] Resolved inbox participant profiles (updated=9, lookedUp=6)
+2026-12-26 17:15:26.089 [INFO] [FCA] Request succeeded: threadMuteStatus (495 ms)
+2026-12-26 17:15:26.816 [INFO] [FCA] Request started: events
+2026-12-26 17:15:27.772 [INFO] [FCA] Request succeeded: events (956 ms)
+2026-12-26 17:15:27.774 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:28.163 [INFO] [FCA] Request succeeded: threadMuteStatus (389 ms)
+2026-12-26 17:15:28.258 [INFO] [FCA] Request started: threads
+2026-12-26 17:15:28.675 [INFO] [FCA] Request started: events
+2026-12-26 17:15:28.677 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:28.679 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:29.076 [INFO] [FCA] Request succeeded: threadMuteStatus (396 ms)
+2026-12-26 17:15:29.586 [INFO] [E2EE] Encrypted history routing: threadType=7 encrypted=true group=false restored=true connected=true
+2026-12-26 17:15:29.588 [INFO] [E2EE] Encrypted history routing: threadType=7 encrypted=true group=false restored=true connected=true
+2026-12-26 17:15:29.606 [INFO] [FCA] Request started: events
+2026-12-26 17:15:30.028 [INFO] [FCA] Request succeeded: events (421 ms)
+2026-12-26 17:15:30.030 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:30.489 [INFO] [FCA] Request succeeded: threadMuteStatus (459 ms)
+2026-12-26 17:15:30.702 [INFO] [E2EE] Decrypted history page: group=false received=5 rendered=5 decodeErrors=0 hasMoreBefore=false
+2026-12-26 17:15:31.004 [INFO] [READ_RECEIPT] Messenger watermark read receipt sent
+2026-12-26 17:15:31.006 [INFO] [READ_RECEIPT] Encrypted Messenger read watermark confirmed
+2026-12-26 17:15:31.021 [INFO] [FCA] Request started: events
+2026-12-26 17:15:31.303 [INFO] [FCA] Request succeeded: threads (3045 ms)
+2026-12-26 17:15:31.610 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:15:31.612 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:15:33.363 [INFO] [FCA] Request succeeded: events (2341 ms)
+2026-12-26 17:15:33.365 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:33.772 [INFO] [FCA] Request succeeded: threadMuteStatus (407 ms)
+2026-12-26 17:15:34.392 [INFO] [FCA] Request started: events
+2026-12-26 17:15:34.394 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:34.396 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:35.008 [INFO] [FCA] Request succeeded: threadMuteStatus (611 ms)
+2026-12-26 17:15:35.869 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:35.870 [INFO] [FCA] Request started: events
+2026-12-26 17:15:35.874 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:15:35.876 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:36.534 [INFO] [FCA] Request succeeded: threadMuteStatus (657 ms)
+2026-12-26 17:15:37.706 [INFO] [FCA] Request started: events
+2026-12-26 17:15:37.709 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:37.711 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:38.171 [INFO] [FCA] Request succeeded: threadMuteStatus (460 ms)
+2026-12-26 17:15:38.753 [INFO] [FCA] Request started: events
+2026-12-26 17:15:38.755 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:38.757 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:39.126 [INFO] [FCA] Request succeeded: threadMuteStatus (369 ms)
+2026-12-26 17:15:39.765 [INFO] [FCA] Request started: events
+2026-12-26 17:15:39.768 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:39.770 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:40.127 [INFO] [FCA] Request succeeded: threadMuteStatus (357 ms)
+2026-12-26 17:15:40.980 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:40.981 [INFO] [FCA] Request started: events
+2026-12-26 17:15:40.985 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:40.986 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:41.392 [INFO] [FCA] Request succeeded: threadMuteStatus (406 ms)
+2026-12-26 17:15:42.746 [INFO] [FCA] Request started: events
+2026-12-26 17:15:42.749 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:42.751 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:43.174 [INFO] [FCA] Request succeeded: threadMuteStatus (422 ms)
+2026-12-26 17:15:43.449 [INFO] [FCA] Request started: threads
+2026-12-26 17:15:43.890 [INFO] [FCA] Request started: events
+2026-12-26 17:15:43.893 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:43.895 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:44.713 [INFO] [FCA] Request succeeded: threadMuteStatus (819 ms)
+2026-12-26 17:15:45.611 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:15:45.614 [INFO] [FCA] Request started: events
+2026-12-26 17:15:46.185 [INFO] [FCA] Request succeeded: threads (2735 ms)
+2026-12-26 17:15:46.497 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:15:46.499 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:15:46.548 [INFO] [FCA] Request succeeded: events (934 ms)
+2026-12-26 17:15:46.550 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:46.952 [INFO] [INBOX] Pagination ready: rows=11, retained=42, pages=1, hasMore=true, cursor=true
+2026-12-26 17:15:46.976 [INFO] [FCA] Request succeeded: threadMuteStatus (426 ms)
+2026-12-26 17:15:48.059 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
+2026-12-26 17:15:48.092 [INFO] [FCA] Request started: events
+2026-12-26 17:15:48.108 [INFO] [FCA] Request started: messages
+2026-12-26 17:15:48.701 [INFO] [FCA] Request succeeded: events (609 ms)
+2026-12-26 17:15:48.704 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:48.704 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results\":1})"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results\":1})"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -159,9 +297,11 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:32.327 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:34.049 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:15:48.709 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results\":1})"}
+2026-12-26 17:15:49.070 [INFO] [FCA] Request succeeded: threadMuteStatus (366 ms)
+2026-12-26 17:15:49.517 [INFO] [FCA] Request started: messages
+2026-12-26 17:15:49.521 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -170,13 +310,13 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:34.059 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:00:34.061 [ERROR] [UI] User-visible error: Could not load messages: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:00:37.199 [INFO] [FCA] Request started: threads
-2026-12-26 17:00:37.584 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
-2026-12-26 17:00:37.603 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:39.711 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:15:49.524 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:15:49.946 [INFO] [FCA] Request started: events
+2026-12-26 17:15:49.949 [INFO] [FCA] Request succeeded: events (2 ms)
+2026-12-26 17:15:49.950 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:50.156 [INFO] [FCA] Request started: messages
+2026-12-26 17:15:50.163 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -185,13 +325,11 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:39.845 [INFO] [FCA] Request succeeded: threads (2646 ms)
-2026-12-26 17:00:40.129 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:00:40.131 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:00:40.619 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:41.246 [INFO] [FCA] Request started: threads
-2026-12-26 17:00:42.197 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:15:50.166 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:15:50.610 [INFO] [FCA] Request succeeded: threadMuteStatus (660 ms)
+2026-12-26 17:15:50.861 [INFO] [FCA] Request started: messages
+2026-12-26 17:15:50.866 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -200,16 +338,11 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:42.205 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:00:42.603 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:42.604 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
-2026-12-26 17:00:43.536 [INFO] [FCA] Request succeeded: threads (2291 ms)
-2026-12-26 17:00:43.819 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:00:43.821 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:00:44.216 [INFO] [FCA] Request succeeded: events (20004 ms)
-2026-12-26 17:00:44.219 [INFO] [FCA] Request started: events
-2026-12-26 17:00:44.708 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:15:50.869 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:15:51.263 [INFO] [FCA] Request started: events
+2026-12-26 17:15:51.709 [INFO] [FCA] Request started: messages
+2026-12-26 17:15:51.714 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -218,9 +351,46 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:45.617 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:47.692 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:15:51.718 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:15:53.159 [INFO] [FCA] Request succeeded: events (1896 ms)
+2026-12-26 17:15:53.161 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:53.591 [INFO] [FCA] Request succeeded: threadMuteStatus (429 ms)
+2026-12-26 17:15:54.245 [INFO] [FCA] Request started: events
+2026-12-26 17:15:56.473 [INFO] [FCA] Request succeeded: events (2228 ms)
+2026-12-26 17:15:56.476 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:56.946 [INFO] [FCA] Request succeeded: threadMuteStatus (470 ms)
+2026-12-26 17:15:57.597 [INFO] [FCA] Request started: events
+2026-12-26 17:15:57.599 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:15:57.601 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:15:58.045 [INFO] [FCA] Request succeeded: threadMuteStatus (443 ms)
+2026-12-26 17:15:58.660 [INFO] [FCA] Request started: events
+2026-12-26 17:16:00.002 [INFO] [FCA] Request succeeded: events (1342 ms)
+2026-12-26 17:16:00.004 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:00.413 [INFO] [FCA] Request succeeded: threadMuteStatus (408 ms)
+2026-12-26 17:16:01.039 [INFO] [FCA] Request started: events
+2026-12-26 17:16:01.043 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:16:01.045 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:01.474 [INFO] [FCA] Request succeeded: threadMuteStatus (428 ms)
+2026-12-26 17:16:02.115 [INFO] [FCA] Request started: events
+2026-12-26 17:16:02.400 [INFO] [FCA] Request succeeded: events (284 ms)
+2026-12-26 17:16:02.401 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:03.071 [INFO] [FCA] Request succeeded: threadMuteStatus (670 ms)
+2026-12-26 17:16:03.702 [INFO] [FCA] Request started: events
+2026-12-26 17:16:03.706 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:03.708 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:04.184 [INFO] [FCA] Request succeeded: threadMuteStatus (477 ms)
+2026-12-26 17:16:05.075 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:05.076 [INFO] [FCA] Request started: events
+2026-12-26 17:16:05.079 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:05.081 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:05.496 [INFO] [FCA] Request succeeded: threadMuteStatus (414 ms)
+2026-12-26 17:16:06.954 [INFO] [FCA] Request started: events
+2026-12-26 17:16:06.958 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:06.959 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:07.461 [INFO] [FCA] Request succeeded: threadMuteStatus (502 ms)
+2026-12-26 17:16:07.748 [INFO] [FCA] Request started: messages
+2026-12-26 17:16:07.751 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -229,25 +399,33 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:47.700 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:00:50.148 [INFO] [FCA] Request succeeded: events (5929 ms)
-2026-12-26 17:00:50.151 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:00:50.566 [INFO] [FCA] Request succeeded: threadMuteStatus (414 ms)
-2026-12-26 17:00:51.169 [INFO] [FCA] Request started: events
-2026-12-26 17:00:52.400 [INFO] [FCA] Request succeeded: events (1230 ms)
-2026-12-26 17:00:52.402 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:00:52.914 [INFO] [FCA] Request succeeded: threadMuteStatus (512 ms)
-2026-12-26 17:00:53.495 [INFO] [FCA] Request started: events
-2026-12-26 17:00:53.735 [INFO] [FCA] Request started: sessionStatus
-2026-12-26 17:00:53.741 [INFO] [FCA] Request succeeded: sessionStatus (5 ms)
-2026-12-26 17:00:53.745 [INFO] [FCA] Request started: health
-2026-12-26 17:00:53.756 [INFO] [FCA] Request succeeded: health (12 ms)
-2026-12-26 17:00:53.767 [INFO] [E2EE] Background encrypted transport connected
-2026-12-26 17:00:53.782 [INFO] [FCA] Request started: threads
-2026-12-26 17:00:56.352 [INFO] [FCA] Request succeeded: threads (2571 ms)
-2026-12-26 17:00:57.883 [INFO] [FCA] Request started: messages
-2026-12-26 17:00:59.787 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:16:07.754 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:16:08.377 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:08.379 [INFO] [FCA] Request started: events
+2026-12-26 17:16:09.078 [INFO] [FCA] Request succeeded: events (698 ms)
+2026-12-26 17:16:09.080 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:09.510 [INFO] [FCA] Request succeeded: threadMuteStatus (431 ms)
+2026-12-26 17:16:10.195 [INFO] [FCA] Request started: events
+2026-12-26 17:16:10.894 [INFO] [FCA] Request started: threads
+2026-12-26 17:16:12.875 [INFO] [FCA] Request succeeded: events (2679 ms)
+2026-12-26 17:16:12.878 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:13.275 [INFO] [FCA] Request succeeded: threadMuteStatus (397 ms)
+2026-12-26 17:16:13.852 [INFO] [FCA] Request started: events
+2026-12-26 17:16:13.855 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:16:13.857 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:14.012 [INFO] [FCA] Request succeeded: threads (3119 ms)
+2026-12-26 17:16:14.230 [INFO] [FCA] Request succeeded: threadMuteStatus (372 ms)
+2026-12-26 17:16:14.325 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:16:14.327 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:16:14.765 [INFO] [INBOX] Pagination ready: rows=11, retained=42, pages=1, hasMore=true, cursor=true
+2026-12-26 17:16:14.995 [INFO] [FCA] Request started: events
+2026-12-26 17:16:14.998 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:16:14.999 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:15.411 [INFO] [FCA] Request succeeded: threadMuteStatus (412 ms)
+2026-12-26 17:16:16.396 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
+2026-12-26 17:16:16.674 [INFO] [FCA] Request started: messages
+2026-12-26 17:16:16.679 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -256,10 +434,19 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:00:59.984 [INFO] [FCA] Request started: threads
-2026-12-26 17:01:00.699 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:02.234 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:16:16.682 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:16:16.909 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:16.912 [INFO] [FCA] Request started: events
+2026-12-26 17:16:16.915 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:16:16.917 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:17.494 [INFO] [FCA] Request succeeded: threadMuteStatus (578 ms)
+2026-12-26 17:16:18.991 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:18.996 [INFO] [FCA] Request started: events
+2026-12-26 17:16:19.000 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:16:19.002 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:19.056 [INFO] [FCA] Request started: messages
+2026-12-26 17:16:19.059 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -268,11 +455,15 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:02.238 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:01:02.239 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:02.613 [INFO] [FCA] Request succeeded: threads (2629 ms)
-2026-12-26 17:01:04.177 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:16:19.062 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:16:19.399 [INFO] [FCA] Request succeeded: threadMuteStatus (397 ms)
+2026-12-26 17:16:20.720 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
+2026-12-26 17:16:20.741 [INFO] [FCA] Request started: events
+2026-12-26 17:16:20.744 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:20.746 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:20.754 [INFO] [FCA] Request started: messages
+2026-12-26 17:16:20.757 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -281,169 +472,158 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:04.666 [INFO] [BACKGROUND] App task removed; preserving the started background connection
-2026-12-26 17:01:05.081 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:06.647 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
-	at com.omega.messenger.MainActivity.$r8$lambda$zb1MbfZZf4qGOronTr9sjWGOYP8(MainActivity.kt:0)
-	at com.omega.messenger.MainActivity$$ExternalSyntheticLambda380.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:06.658 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:01:07.155 [INFO] [APP] OmegA Messenger launched
-2026-12-26 17:01:07.167 [INFO] [UPDATES] Checking beta update manifest
-2026-12-26 17:01:07.236 [INFO] [UPDATES] Found beta version 0.1.9-beta.292 (code=1798282535); publishedAt=1798282616000
-2026-12-26 17:01:07.247 [INFO] [UPDATES] Automatic beta update check started
-2026-12-26 17:01:07.254 [INFO] [UPDATES] Checking beta update manifest
-2026-12-26 17:01:07.291 [INFO] [UPDATES] Found beta version 0.1.9-beta.292 (code=1798282535); publishedAt=1798282616000
-2026-12-26 17:01:10.456 [INFO] [FCA] Request started: threads
-2026-12-26 17:01:10.466 [INFO] [FCA] Request started: sessionStatus
-2026-12-26 17:01:10.470 [INFO] [FCA] Request succeeded: sessionStatus (5 ms)
-2026-12-26 17:01:10.477 [INFO] [E2EE] Encrypted transport reconnected
-2026-12-26 17:01:10.894 [INFO] [FCA] Request succeeded: threads (437 ms)
-2026-12-26 17:01:11.155 [INFO] [FCA] Request started: threads
-2026-12-26 17:01:11.653 [INFO] [FCA] Request succeeded: threads (499 ms)
-2026-12-26 17:01:11.949 [INFO] [FCA] Request started: threads
-2026-12-26 17:01:13.500 [INFO] [FCA] Request succeeded: events (20005 ms)
-2026-12-26 17:01:13.613 [INFO] [FCA] Request started: events
-2026-12-26 17:01:14.173 [INFO] [E2EE] Friend-list conversation resolved to Messenger's native encrypted thread
-2026-12-26 17:01:14.193 [INFO] [E2EE] Encrypted history routing: threadType=15 encrypted=true group=false restored=true connected=true
-2026-12-26 17:01:14.194 [INFO] [E2EE] Encrypted history routing: threadType=15 encrypted=true group=false restored=true connected=true
-2026-12-26 17:01:14.592 [INFO] [FCA] Request succeeded: threads (2644 ms)
-2026-12-26 17:01:14.612 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:14.885 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:01:14.887 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:01:14.888 [INFO] [FCA] Request started: threads
-2026-12-26 17:01:14.981 [INFO] [FCA] Request started: userInfo
-2026-12-26 17:01:14.985 [INFO] [FCA] Request succeeded: userInfo (4 ms)
-2026-12-26 17:01:14.990 [INFO] [INBOX] Resolved inbox participant profiles (updated=9, lookedUp=6)
-2026-12-26 17:01:15.066 [INFO] [E2EE] Decrypted history page: group=false received=50 rendered=50 decodeErrors=0 hasMoreBefore=true
-2026-12-26 17:01:16.424 [INFO] [FCA] Request succeeded: threads (1536 ms)
-2026-12-26 17:01:16.892 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:16.894 [WARN] [BACKGROUND_SYNC] Conversation history prefetch failed: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:17.708 [INFO] [INBOX] Older conversation page: received=12, added=12, pages=1, cursorAdvanced=true, hasMore=true
-2026-12-26 17:01:17.815 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:19.717 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:19.721 [WARN] [BACKGROUND_SYNC] Conversation history prefetch failed: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:20.073 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:21.931 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:21.934 [WARN] [BACKGROUND_SYNC] Conversation history prefetch failed: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:22.288 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:24.405 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:24.408 [WARN] [BACKGROUND_SYNC] Conversation history prefetch failed: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:24.762 [INFO] [FCA] Request started: messages
-2026-12-26 17:01:26.696 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:26.699 [WARN] [BACKGROUND_SYNC] Conversation history prefetch failed: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.BackgroundMessagingService.prefetchBackgroundCycle(BackgroundMessagingService.kt:554)
-	at com.omega.messenger.BackgroundMessagingService.startBackgroundPrefetchIfNeeded$lambda$27(BackgroundMessagingService.kt:464)
-	at com.omega.messenger.BackgroundMessagingService.$r8$lambda$0zWDieDTgwRVR1w6KzZ_uMr7MA4(BackgroundMessagingService.kt:0)
-	at com.omega.messenger.BackgroundMessagingService$$ExternalSyntheticLambda7.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:01:27.052 [INFO] [BACKGROUND_SYNC] Background history batch processed=0, conversations=148, pageSize=30
-2026-12-26 17:01:33.619 [INFO] [FCA] Request succeeded: events (20005 ms)
-2026-12-26 17:01:33.621 [INFO] [FCA] Request started: events
-2026-12-26 17:01:53.628 [INFO] [FCA] Request succeeded: events (20007 ms)
-2026-12-26 17:01:53.631 [INFO] [FCA] Request started: events
-2026-12-26 17:02:06.025 [WARN] [INBOX] Messenger E2EE background inbox sync attempt 1 failed: proxyerror: wait for initial Messenger E2EE thread range (sync group 95): context deadline exceeded
+2026-12-26 17:16:20.760 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:16:21.456 [INFO] [FCA] Request succeeded: threadMuteStatus (710 ms)
+2026-12-26 17:16:21.543 [INFO] [FCA] Request started: threads
+2026-12-26 17:16:22.068 [INFO] [FCA] Request started: events
+2026-12-26 17:16:22.072 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:22.073 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:22.617 [INFO] [FCA] Request succeeded: threadMuteStatus (541 ms)
+2026-12-26 17:16:23.527 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:23.528 [INFO] [FCA] Request started: events
+2026-12-26 17:16:23.638 [INFO] [FCA] Request succeeded: events (109 ms)
+2026-12-26 17:16:23.640 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:23.980 [INFO] [FCA] Request succeeded: threadMuteStatus (340 ms)
+2026-12-26 17:16:24.719 [INFO] [FCA] Request succeeded: threads (3175 ms)
+2026-12-26 17:16:24.869 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:24.871 [INFO] [FCA] Request started: events
+2026-12-26 17:16:24.874 [INFO] [FCA] Request succeeded: events (2 ms)
+2026-12-26 17:16:24.877 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:25.024 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:16:25.026 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:16:25.268 [INFO] [FCA] Request succeeded: threadMuteStatus (391 ms)
+2026-12-26 17:16:25.447 [INFO] [INBOX] Pagination ready: rows=11, retained=42, pages=1, hasMore=true, cursor=true
+2026-12-26 17:16:27.827 [INFO] [E2EE] Friend-list conversation resolved to Messenger's native encrypted thread
+2026-12-26 17:16:27.853 [INFO] [FCA] Request started: events
+2026-12-26 17:16:27.863 [INFO] [FCA] Request succeeded: events (9 ms)
+2026-12-26 17:16:27.866 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:28.435 [INFO] [FCA] Request succeeded: threadMuteStatus (569 ms)
+2026-12-26 17:16:28.912 [INFO] [E2EE] Encrypted history routing: threadType=15 encrypted=true group=false restored=true connected=true
+2026-12-26 17:16:28.914 [INFO] [E2EE] Encrypted history routing: threadType=15 encrypted=true group=false restored=true connected=true
+2026-12-26 17:16:29.723 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:29.724 [INFO] [FCA] Request started: events
+2026-12-26 17:16:30.063 [INFO] [E2EE] Decrypted history page: group=false received=50 rendered=49 decodeErrors=0 hasMoreBefore=true
+2026-12-26 17:16:30.086 [INFO] [FCA] Request succeeded: events (361 ms)
+2026-12-26 17:16:30.087 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:30.458 [INFO] [FCA] Request succeeded: threadMuteStatus (371 ms)
+2026-12-26 17:16:30.535 [INFO] [READ_RECEIPT] Messenger watermark read receipt sent
+2026-12-26 17:16:30.536 [INFO] [READ_RECEIPT] Encrypted Messenger read watermark confirmed
+2026-12-26 17:16:31.148 [INFO] [FCA] Request started: events
+2026-12-26 17:16:32.847 [INFO] [FCA] Request succeeded: events (1700 ms)
+2026-12-26 17:16:32.850 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:33.229 [INFO] [FCA] Request succeeded: threadMuteStatus (379 ms)
+2026-12-26 17:16:33.810 [INFO] [FCA] Request started: events
+2026-12-26 17:16:33.812 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:33.814 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:34.285 [INFO] [FCA] Request succeeded: threadMuteStatus (470 ms)
+2026-12-26 17:16:35.128 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:35.131 [INFO] [FCA] Request started: events
+2026-12-26 17:16:35.146 [INFO] [FCA] Request succeeded: events (14 ms)
+2026-12-26 17:16:35.147 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:35.717 [INFO] [FCA] Request succeeded: threadMuteStatus (570 ms)
+2026-12-26 17:16:37.416 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:37.420 [INFO] [FCA] Request started: events
+2026-12-26 17:16:37.427 [INFO] [FCA] Request succeeded: events (10 ms)
+2026-12-26 17:16:37.432 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:37.979 [INFO] [FCA] Request succeeded: threadMuteStatus (548 ms)
+2026-12-26 17:16:40.011 [INFO] [FCA] Request started: events
+2026-12-26 17:16:40.150 [INFO] [FCA] Request succeeded: events (140 ms)
+2026-12-26 17:16:40.152 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:40.529 [INFO] [FCA] Request succeeded: threadMuteStatus (378 ms)
+2026-12-26 17:16:42.754 [INFO] [FCA] Request started: events
+2026-12-26 17:16:42.757 [INFO] [FCA] Request succeeded: events (2 ms)
+2026-12-26 17:16:42.758 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:43.401 [INFO] [FCA] Request succeeded: threadMuteStatus (642 ms)
+2026-12-26 17:16:44.035 [INFO] [FCA] Request started: events
+2026-12-26 17:16:44.038 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:44.039 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:44.529 [INFO] [FCA] Request succeeded: threadMuteStatus (490 ms)
+2026-12-26 17:16:45.336 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:45.337 [INFO] [FCA] Request started: events
+2026-12-26 17:16:48.297 [INFO] [FCA] Request succeeded: events (2959 ms)
+2026-12-26 17:16:48.300 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:48.711 [INFO] [FCA] Request succeeded: threadMuteStatus (411 ms)
+2026-12-26 17:16:49.293 [INFO] [FCA] Request started: events
+2026-12-26 17:16:49.296 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:49.298 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:49.683 [INFO] [FCA] Request succeeded: threadMuteStatus (385 ms)
+2026-12-26 17:16:50.205 [INFO] [FCA] Request started: events
+2026-12-26 17:16:50.208 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:50.210 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:50.569 [INFO] [FCA] Request succeeded: threadMuteStatus (359 ms)
+2026-12-26 17:16:51.415 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:51.417 [INFO] [FCA] Request started: events
+2026-12-26 17:16:54.430 [INFO] [FCA] Request succeeded: events (3013 ms)
+2026-12-26 17:16:54.432 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:54.838 [INFO] [FCA] Request succeeded: threadMuteStatus (406 ms)
+2026-12-26 17:16:55.483 [INFO] [FCA] Request started: events
+2026-12-26 17:16:55.486 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:16:55.487 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:55.940 [INFO] [FCA] Request succeeded: threadMuteStatus (453 ms)
+2026-12-26 17:16:56.831 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:56.833 [INFO] [FCA] Request started: events
+2026-12-26 17:16:57.180 [INFO] [FCA] Request succeeded: events (347 ms)
+2026-12-26 17:16:57.182 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:57.572 [INFO] [FCA] Request succeeded: threadMuteStatus (391 ms)
+2026-12-26 17:16:58.823 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:16:58.826 [INFO] [FCA] Request started: events
+2026-12-26 17:16:58.830 [INFO] [FCA] Request succeeded: events (5 ms)
+2026-12-26 17:16:58.832 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:16:59.289 [INFO] [FCA] Request succeeded: threadMuteStatus (457 ms)
+2026-12-26 17:17:00.683 [INFO] [READ_RECEIPT] Read receipt received: thread=1669958607659154, reader=61591331320438
+2026-12-26 17:17:00.685 [INFO] [FCA] Request started: events
+2026-12-26 17:17:00.688 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:00.690 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:01.323 [INFO] [FCA] Request succeeded: threadMuteStatus (634 ms)
+2026-12-26 17:17:01.807 [INFO] [FCA] Request started: events
+2026-12-26 17:17:01.810 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:01.812 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:02.353 [INFO] [FCA] Request succeeded: threadMuteStatus (542 ms)
+2026-12-26 17:17:02.980 [INFO] [FCA] Request started: events
+2026-12-26 17:17:04.802 [INFO] [FCA] Request succeeded: events (1821 ms)
+2026-12-26 17:17:04.805 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:05.028 [INFO] [FCA] Request succeeded: threadMuteStatus (218 ms)
+2026-12-26 17:17:05.618 [INFO] [FCA] Request started: events
+2026-12-26 17:17:07.417 [INFO] [FCA] Request succeeded: events (1799 ms)
+2026-12-26 17:17:07.419 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:07.978 [INFO] [FCA] Request succeeded: threadMuteStatus (559 ms)
+2026-12-26 17:17:08.595 [INFO] [FCA] Request started: events
+2026-12-26 17:17:08.598 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:08.599 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:09.103 [INFO] [FCA] Request succeeded: threadMuteStatus (503 ms)
+2026-12-26 17:17:09.942 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:17:09.944 [INFO] [FCA] Request started: events
+2026-12-26 17:17:11.119 [INFO] [FCA] Request succeeded: events (1174 ms)
+2026-12-26 17:17:11.122 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:11.561 [INFO] [FCA] Request succeeded: threadMuteStatus (439 ms)
+2026-12-26 17:17:12.166 [INFO] [FCA] Request started: events
+2026-12-26 17:17:14.710 [INFO] [FCA] Request succeeded: events (2543 ms)
+2026-12-26 17:17:14.712 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:15.140 [INFO] [FCA] Request succeeded: threadMuteStatus (427 ms)
+2026-12-26 17:17:15.821 [INFO] [FCA] Request started: events
+2026-12-26 17:17:15.824 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:15.826 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:16.277 [INFO] [FCA] Request succeeded: threadMuteStatus (451 ms)
+2026-12-26 17:17:16.954 [INFO] [FCA] Request started: events
+2026-12-26 17:17:16.957 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:16.958 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:17.311 [INFO] [FCA] Request succeeded: threadMuteStatus (352 ms)
+2026-12-26 17:17:17.942 [INFO] [FCA] Request started: events
+2026-12-26 17:17:17.944 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:17.946 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:18.423 [INFO] [FCA] Request succeeded: threadMuteStatus (477 ms)
+2026-12-26 17:17:19.084 [INFO] [FCA] Request started: events
+2026-12-26 17:17:19.087 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:19.089 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:19.759 [INFO] [FCA] Request succeeded: threadMuteStatus (670 ms)
+2026-12-26 17:17:20.392 [INFO] [FCA] Request started: events
+2026-12-26 17:17:21.080 [INFO] [FCA] Request succeeded: events (688 ms)
+2026-12-26 17:17:21.082 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:21.540 [INFO] [FCA] Request succeeded: threadMuteStatus (457 ms)
+2026-12-26 17:17:22.189 [INFO] [FCA] Request started: events
+2026-12-26 17:17:22.192 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:17:22.194 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:22.404 [WARN] [INBOX] Messenger E2EE background inbox sync attempt 1 failed: proxyerror: wait for initial Messenger E2EE thread range (sync group 95): context deadline exceeded
 go.Universe$proxyerror: wait for initial Messenger E2EE thread range (sync group 95): context deadline exceeded
 	at com.omega.messenger.e2ee.mobile.Bridge.syncInboxThreads(Native Method)
 	at com.omega.messenger.E2EEBridgeManager.syncInboxInBackground$lambda$36(E2EEBridgeManager.kt:449)
@@ -452,51 +632,87 @@ go.Universe$proxyerror: wait for initial Messenger E2EE thread range (sync group
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:10.964 [INFO] [FCA] Request succeeded: events (17333 ms)
-2026-12-26 17:02:10.966 [INFO] [FCA] Request started: threadMuteSnapshot
-2026-12-26 17:02:11.766 [INFO] [FCA] Request started: events
-2026-12-26 17:02:11.771 [INFO] [FCA] Request succeeded: events (4 ms)
-2026-12-26 17:02:11.777 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:12.282 [INFO] [FCA] Request succeeded: threadMuteStatus (505 ms)
-2026-12-26 17:02:12.748 [INFO] [PRESENCE] MQTT presence received: user=61594060330258 status=2
-2026-12-26 17:02:12.750 [INFO] [PRESENCE] MQTT presence received: user=61564347411510 status=2
-2026-12-26 17:02:12.751 [INFO] [PRESENCE] MQTT presence received: user=100087197883616 status=2
-2026-12-26 17:02:12.752 [INFO] [PRESENCE] MQTT presence received: user=61590657242003 status=2
-2026-12-26 17:02:12.753 [INFO] [PRESENCE] MQTT presence received: user=61594323255374 status=2
-2026-12-26 17:02:12.754 [INFO] [PRESENCE] MQTT presence received: user=61590316141799 status=2
-2026-12-26 17:02:12.755 [INFO] [PRESENCE] MQTT presence received: user=61590810914767 status=2
-2026-12-26 17:02:12.756 [INFO] [PRESENCE] MQTT presence received: user=61572032782549 status=2
-2026-12-26 17:02:12.756 [INFO] [PRESENCE] MQTT presence received: user=100085926363774 status=2
-2026-12-26 17:02:12.757 [INFO] [PRESENCE] MQTT presence received: user=61579185117338 status=0
-2026-12-26 17:02:12.758 [INFO] [PRESENCE] MQTT presence received: user=100065590940242 status=2
-2026-12-26 17:02:12.759 [INFO] [PRESENCE] MQTT presence received: user=100041709377924 status=2
-2026-12-26 17:02:12.760 [INFO] [PRESENCE] MQTT presence received: user=100040230425517 status=2
-2026-12-26 17:02:12.761 [INFO] [PRESENCE] MQTT presence received: user=100072050122569 status=2
-2026-12-26 17:02:12.762 [INFO] [PRESENCE] MQTT presence received: user=100024529943165 status=2
-2026-12-26 17:02:12.763 [INFO] [PRESENCE] MQTT presence received: user=100019305827760 status=0
-2026-12-26 17:02:12.764 [INFO] [PRESENCE] MQTT presence received: user=100084001934013 status=0
-2026-12-26 17:02:12.764 [INFO] [PRESENCE] MQTT presence received: user=100007403411471 status=2
-2026-12-26 17:02:12.765 [INFO] [PRESENCE] MQTT presence received: user=100039688204370 status=2
-2026-12-26 17:02:12.766 [INFO] [PRESENCE] MQTT presence received: user=100088211285180 status=2
-2026-12-26 17:02:12.917 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 17:02:12.919 [INFO] [FCA] Request started: events
-2026-12-26 17:02:14.903 [INFO] [FCA] Request succeeded: threadMuteSnapshot (3937 ms)
-2026-12-26 17:02:16.459 [INFO] [NOTIFICATIONS] Refreshed Messenger mute metadata for 20 inbox conversations
-2026-12-26 17:02:19.517 [INFO] [NOTIFICATIONS] Suppressed muted message without a matching mention
-2026-12-26 17:02:29.274 [INFO] [E2EE] Encrypted history routing: threadType=15 encrypted=true group=false restored=true connected=true
-2026-12-26 17:02:30.297 [INFO] [E2EE] Decrypted history page: group=false received=50 rendered=50 decodeErrors=0 hasMoreBefore=true
-2026-12-26 17:02:30.313 [INFO] [FCA] Request succeeded: events (17394 ms)
-2026-12-26 17:02:30.314 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:30.319 [INFO] [FCA] Request succeeded: threadMuteStatus (5 ms)
-2026-12-26 17:02:30.746 [INFO] [READ_RECEIPT] Messenger watermark read receipt sent
-2026-12-26 17:02:31.219 [INFO] [READ_RECEIPT] Read receipt received: thread=1820383725731127, reader=61594060330258
-2026-12-26 17:02:31.221 [INFO] [FCA] Request started: events
-2026-12-26 17:02:31.701 [INFO] [FCA] Request started: threads
-2026-12-26 17:02:32.378 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
-2026-12-26 17:02:32.417 [INFO] [FCA] Request started: messages
-2026-12-26 17:02:33.851 [INFO] [FCA] Request succeeded: threads (2149 ms)
-2026-12-26 17:02:33.978 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:17:22.623 [INFO] [FCA] Request succeeded: threadMuteStatus (428 ms)
+2026-12-26 17:17:23.377 [INFO] [FCA] Request started: events
+2026-12-26 17:17:23.387 [INFO] [FCA] Request succeeded: events (11 ms)
+2026-12-26 17:17:23.399 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:23.888 [INFO] [FCA] Request succeeded: threadMuteStatus (485 ms)
+2026-12-26 17:17:23.925 [INFO] [FCA] Request started: sessionStatus
+2026-12-26 17:17:23.974 [INFO] [FCA] Request succeeded: sessionStatus (49 ms)
+2026-12-26 17:17:23.990 [INFO] [FCA] Request started: health
+2026-12-26 17:17:24.026 [INFO] [FCA] Request succeeded: health (36 ms)
+2026-12-26 17:17:24.051 [INFO] [E2EE] Background encrypted transport connected
+2026-12-26 17:17:24.059 [INFO] [FCA] Request started: events
+2026-12-26 17:17:24.084 [INFO] [FCA] Request started: threads
+2026-12-26 17:17:24.094 [INFO] [FCA] Request succeeded: events (35 ms)
+2026-12-26 17:17:24.103 [INFO] [FCA] Request started: threadMuteSnapshot
+2026-12-26 17:17:26.387 [INFO] [E2EE] Encrypted history routing: threadType=15 encrypted=true group=false restored=true connected=true
+2026-12-26 17:17:26.443 [INFO] [FCA] Request started: events
+2026-12-26 17:17:26.459 [INFO] [FCA] Request succeeded: events (16 ms)
+2026-12-26 17:17:26.461 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:26.907 [INFO] [FCA] Request succeeded: threadMuteStatus (445 ms)
+2026-12-26 17:17:27.402 [INFO] [E2EE] Decrypted history page: group=false received=50 rendered=49 decodeErrors=0 hasMoreBefore=true
+2026-12-26 17:17:27.725 [INFO] [FCA] Request succeeded: threads (3641 ms)
+2026-12-26 17:17:27.795 [INFO] [FCA] Request succeeded: threadMuteSnapshot (3691 ms)
+2026-12-26 17:17:27.900 [INFO] [READ_RECEIPT] Messenger watermark read receipt sent
+2026-12-26 17:17:28.686 [INFO] [FCA] Request started: events
+2026-12-26 17:17:28.992 [INFO] [READ_RECEIPT] Encrypted Messenger read watermark confirmed
+2026-12-26 17:17:29.857 [INFO] [FCA] Request succeeded: events (1171 ms)
+2026-12-26 17:17:29.859 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:30.292 [INFO] [FCA] Request succeeded: threadMuteStatus (433 ms)
+2026-12-26 17:17:30.922 [INFO] [NOTIFICATIONS] Refreshed Messenger mute metadata for 20 inbox conversations
+2026-12-26 17:17:30.923 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:31.396 [INFO] [FCA] Request succeeded: threadMuteStatus (473 ms)
+2026-12-26 17:17:31.460 [INFO] [FCA] Request started: events
+2026-12-26 17:17:31.463 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:31.465 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:31.935 [INFO] [FCA] Request succeeded: threadMuteStatus (469 ms)
+2026-12-26 17:17:32.453 [INFO] [FCA] Request started: events
+2026-12-26 17:17:32.458 [INFO] [FCA] Request succeeded: events (5 ms)
+2026-12-26 17:17:32.460 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:33.639 [INFO] [FCA] Request succeeded: threadMuteStatus (1179 ms)
+2026-12-26 17:17:34.224 [INFO] [FCA] Request started: events
+2026-12-26 17:17:34.228 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:17:34.229 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:34.771 [INFO] [FCA] Request succeeded: threadMuteStatus (542 ms)
+2026-12-26 17:17:35.548 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:17:35.550 [INFO] [FCA] Request started: events
+2026-12-26 17:17:35.554 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:17:35.557 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:35.852 [INFO] [FCA] Request started: threads
+2026-12-26 17:17:36.234 [INFO] [FCA] Request succeeded: threadMuteStatus (677 ms)
+2026-12-26 17:17:37.084 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:17:37.086 [INFO] [FCA] Request started: events
+2026-12-26 17:17:37.976 [INFO] [FCA] Request succeeded: events (891 ms)
+2026-12-26 17:17:37.978 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:38.007 [INFO] [FCA] Request succeeded: threadMuteStatus (28 ms)
+2026-12-26 17:17:38.569 [INFO] [FCA] Request started: events
+2026-12-26 17:17:39.095 [INFO] [FCA] Request started: friends
+2026-12-26 17:17:39.120 [INFO] [FCA] Request succeeded: events (552 ms)
+2026-12-26 17:17:39.122 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:39.260 [INFO] [FCA] Request succeeded: threads (3408 ms)
+2026-12-26 17:17:39.564 [INFO] [FCA] Request succeeded: threadMuteStatus (440 ms)
+2026-12-26 17:17:39.575 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:17:39.577 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:17:39.992 [INFO] [INBOX] Pagination ready: rows=11, retained=42, pages=1, hasMore=true, cursor=true
+2026-12-26 17:17:40.037 [INFO] [FCA] Request succeeded: friends (942 ms)
+2026-12-26 17:17:40.285 [INFO] [READ_RECEIPT] Read receipt received: thread=1820383725731127, reader=61594060330258
+2026-12-26 17:17:40.286 [INFO] [FCA] Request started: events
+2026-12-26 17:17:40.290 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:40.292 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:40.696 [INFO] [FCA] Request succeeded: threadMuteStatus (405 ms)
+2026-12-26 17:17:41.425 [INFO] [FCA] Request started: events
+2026-12-26 17:17:41.429 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:41.430 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:41.636 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
+2026-12-26 17:17:41.783 [INFO] [FCA] Request succeeded: threadMuteStatus (353 ms)
+2026-12-26 17:17:43.033 [INFO] [FCA] Request started: messages
+2026-12-26 17:17:43.405 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:17:43.406 [INFO] [FCA] Request started: events
+2026-12-26 17:17:43.410 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:17:43.412 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:43.410 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results\":1})"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results\":1})"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -505,15 +721,11 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:34.115 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:02:34.116 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:02:34.207 [INFO] [FCA] Request started: userInfo
-2026-12-26 17:02:34.790 [INFO] [FCA] Request succeeded: userInfo (583 ms)
-2026-12-26 17:02:34.795 [INFO] [INBOX] Resolved inbox participant profiles (updated=0, lookedUp=19)
-2026-12-26 17:02:34.882 [INFO] [FCA] Request started: messages
-2026-12-26 17:02:35.013 [INFO] [FCA] Request started: threads
-2026-12-26 17:02:36.331 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
+2026-12-26 17:17:43.415 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results\":1})"}
+2026-12-26 17:17:43.780 [INFO] [FCA] Request succeeded: threadMuteStatus (367 ms)
+2026-12-26 17:17:44.548 [INFO] [FCA] Request started: messages
+2026-12-26 17:17:44.552 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+java.io.IOException: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
 	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
 	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
 	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
@@ -522,84 +734,34 @@ java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Me
 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
 	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:36.335 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:02:37.479 [INFO] [FCA] Request succeeded: events (6259 ms)
-2026-12-26 17:02:37.481 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:37.485 [INFO] [FCA] Request succeeded: threadMuteStatus (5 ms)
-2026-12-26 17:02:37.709 [INFO] [E2EE] Encrypted history routing: threadType=2 encrypted=false group=true restored=true connected=true
-2026-12-26 17:02:37.826 [INFO] [FCA] Request succeeded: threads (2813 ms)
-2026-12-26 17:02:37.871 [INFO] [FCA] Request started: messages
-2026-12-26 17:02:38.078 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:02:38.080 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
-2026-12-26 17:02:38.090 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 17:02:38.091 [INFO] [FCA] Request started: events
-2026-12-26 17:02:39.320 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
-	at com.omega.messenger.MainActivity.$r8$lambda$zb1MbfZZf4qGOronTr9sjWGOYP8(MainActivity.kt:0)
-	at com.omega.messenger.MainActivity$$ExternalSyntheticLambda380.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:40.223 [INFO] [FCA] Request started: messages
-2026-12-26 17:02:41.629 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
-	at com.omega.messenger.MainActivity.$r8$lambda$zb1MbfZZf4qGOronTr9sjWGOYP8(MainActivity.kt:0)
-	at com.omega.messenger.MainActivity$$ExternalSyntheticLambda380.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:41.633 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:02:41.730 [INFO] [FCA] Request started: messages
-2026-12-26 17:02:43.069 [INFO] [FCA] Request succeeded: events (4977 ms)
-2026-12-26 17:02:43.072 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:43.076 [INFO] [FCA] Request succeeded: threadMuteStatus (5 ms)
-2026-12-26 17:02:43.273 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
-	at com.omega.messenger.MainActivity.$r8$lambda$zb1MbfZZf4qGOronTr9sjWGOYP8(MainActivity.kt:0)
-	at com.omega.messenger.MainActivity$$ExternalSyntheticLambda380.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:43.628 [INFO] [FCA] Request started: events
-2026-12-26 17:02:43.631 [INFO] [FCA] Request succeeded: events (3 ms)
-2026-12-26 17:02:43.633 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:43.637 [INFO] [FCA] Request succeeded: threadMuteStatus (4 ms)
-2026-12-26 17:02:44.176 [INFO] [FCA] Request started: messages
-2026-12-26 17:02:44.408 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
-2026-12-26 17:02:44.413 [INFO] [FCA] Request started: events
-2026-12-26 17:02:44.416 [INFO] [FCA] Request succeeded: events (3 ms)
-2026-12-26 17:02:44.418 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:44.425 [INFO] [FCA] Request succeeded: threadMuteStatus (8 ms)
-2026-12-26 17:02:44.746 [INFO] [FCA] Request started: threads
-2026-12-26 17:02:45.189 [INFO] [FCA] Request started: events
-2026-12-26 17:02:45.604 [ERROR] [BRIDGE] Request failed: messages: IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-java.io.IOException: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; Mercury thread history failed for thread_fbids: Facebook returned an error)","cause":{"name":"Error","message":"Mercury thread history failed for thread_fbids: Facebook returned an error"}}
-	at com.omega.messenger.FcaBridgeClient.call(FcaBridgeClient.kt:87)
-	at com.omega.messenger.FcaBridgeClient.call$default(FcaBridgeClient.kt:38)
-	at com.omega.messenger.MainActivity.refreshMessages$lambda$381(MainActivity.kt:3512)
-	at com.omega.messenger.MainActivity.$r8$lambda$zb1MbfZZf4qGOronTr9sjWGOYP8(MainActivity.kt:0)
-	at com.omega.messenger.MainActivity$$ExternalSyntheticLambda380.run(D8$$SyntheticClass:0)
-	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
-	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
-	at java.lang.Thread.run(Thread.java:1571)
-2026-12-26 17:02:45.610 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: GraphQL and Mercury history queries failed (getThreadHistory: GraphQL batch reported an error ({\"operationErrors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"successful_results\":0,\"error_results; getThreadHisto
-2026-12-26 17:02:46.638 [INFO] [FCA] Request succeeded: events (1449 ms)
-2026-12-26 17:02:46.641 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:46.646 [INFO] [FCA] Request succeeded: threadMuteStatus (5 ms)
-2026-12-26 17:02:47.225 [INFO] [FCA] Request started: events
-2026-12-26 17:02:47.780 [INFO] [FCA] Request succeeded: events (556 ms)
-2026-12-26 17:02:47.782 [INFO] [FCA] Request started: threadMuteStatus
-2026-12-26 17:02:47.787 [INFO] [FCA] Request succeeded: threadMuteStatus (4 ms)
-2026-12-26 17:02:48.073 [INFO] [FCA] Request succeeded: threads (3327 ms)
-2026-12-26 17:02:48.294 [INFO] [FCA] Request started: events
-2026-12-26 17:02:48.350 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=30
-2026-12-26 17:02:48.352 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=41 (groups=12, direct=29)
+2026-12-26 17:17:44.554 [ERROR] [MESSAGES] History load failed after retry: {"name":"Error","message":"getThreadHistory: Facebook history rate limit cooldown is active; retry later"}
+2026-12-26 17:17:44.585 [INFO] [READ_RECEIPT] Read receipt received: thread=1820383725731127, reader=61594060330258
+2026-12-26 17:17:44.587 [INFO] [FCA] Request started: events
+2026-12-26 17:17:44.590 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:44.592 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:45.042 [INFO] [FCA] Request succeeded: threadMuteStatus (451 ms)
+2026-12-26 17:17:45.805 [INFO] [FCA] Request started: events
+2026-12-26 17:17:45.808 [INFO] [FCA] Request succeeded: events (4 ms)
+2026-12-26 17:17:45.810 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:45.834 [INFO] [FCA] Request succeeded: threadMuteStatus (25 ms)
+2026-12-26 17:17:46.357 [INFO] [FCA] Request started: threads
+2026-12-26 17:17:46.688 [INFO] [FCA] Request started: events
+2026-12-26 17:17:47.599 [INFO] [FCA] Request succeeded: events (911 ms)
+2026-12-26 17:17:47.600 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:47.619 [INFO] [FCA] Request succeeded: threadMuteStatus (19 ms)
+2026-12-26 17:17:48.085 [INFO] [FCA] Request started: events
+2026-12-26 17:17:48.089 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:48.090 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:48.459 [INFO] [FCA] Request succeeded: threadMuteStatus (368 ms)
+2026-12-26 17:17:49.103 [INFO] [FCA] Request succeeded: threads (2746 ms)
+2026-12-26 17:17:49.247 [INFO] [NOTIFICATIONS] Suppressed muted foreground message without a matching mention
+2026-12-26 17:17:49.249 [INFO] [FCA] Request started: events
+2026-12-26 17:17:49.252 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:49.254 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:49.413 [INFO] [INBOX] Native Messenger local-sync E2EE threads=30; newly merged=31
+2026-12-26 17:17:49.415 [INFO] [INBOX] Facebook returned 11 threads (groups=11, direct=0); merged inbox=42 (groups=12, direct=30)
+2026-12-26 17:17:49.605 [INFO] [FCA] Request succeeded: threadMuteStatus (351 ms)
+2026-12-26 17:17:50.892 [INFO] [FCA] Request started: events
+2026-12-26 17:17:50.895 [INFO] [FCA] Request succeeded: events (3 ms)
+2026-12-26 17:17:50.896 [INFO] [FCA] Request started: threadMuteStatus
+2026-12-26 17:17:50.915 [INFO] [FCA] Request succeeded: threadMuteStatus (18 ms)
