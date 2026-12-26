@@ -1,6 +1,6 @@
 ## Next Beta release notes
 
-- **[FIX] Normal MQTT group history:** restore Stable 0.1.7-style full-history rendering and network-backed older-page pagination for ordinary non-E2EE groups; keep E2EE conversations on the separate Stable 0.1.8 encrypted archive path.
+- **[FIX] Restore proven history paths:** return normal Messenger groups to the 0.1.7 FCA/MQTT paging flow and E2EE conversations to the 0.1.8 encrypted archive-history flow; keep the two transports separate.
 
 - **[FIX] Conversation history rate-limit handling:** enforce Facebook's account-wide `1675004` cooldown across ordinary direct and group history requests; keep already-cached older pages scrollable and leave the separate E2EE archive pagination available while FCA history is paused.
 
