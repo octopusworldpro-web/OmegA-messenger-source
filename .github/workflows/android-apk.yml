@@ -1,13 +1,14 @@
 name: OmegA Messenger Android APK
 
 on:
-  # Pushes build a Beta artifact unless the HEAD commit has an explicit [beta-release] or [stable-release] marker; manual Beta publication requires publish=true.
+  # Every watched main push publishes a verified Beta update unless explicitly marked Stable.
+  # Manual runs publish Beta by default; set publish=false only for an intentional build-only run.
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish Beta after the latest published Stable version is verified"
+        description: "Publish the Beta update after build and verification"
         required: true
-        default: false
+        default: true
         type: boolean
 
   push:
@@ -156,10 +157,10 @@ jobs:
           VERSION_NAME=""
           BUILD_TASK="assembleDebug"
           APK_DIR="android/app/build/outputs/apk/debug"
-          PUBLISH="false"
+          PUBLISH="true"
 
           # A commit containing [stable-release] on main publishes Stable.
-          # workflow_dispatch without that commit marker remains Beta-only.
+          # Every other watched main push publishes Beta; manual runs follow the publish input.
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[stable-release]"* ]]; then
             CHANNEL="stable"
             VERSION_NAME="$STABLE_VERSION"
@@ -202,11 +203,9 @@ jobs:
             IFS=. read -r STABLE_MAJOR STABLE_MINOR STABLE_PATCH <<< "$STABLE_VERSION_PUBLISHED"
             BETA_BASE_VERSION="$STABLE_MAJOR.$STABLE_MINOR.$((10#$STABLE_PATCH + 1))"
             VERSION_NAME="${BETA_BASE_VERSION}-beta.${GITHUB_RUN_NUMBER}"
-            # Explicit public Beta release: workflow_dispatch publish=true or a
-            # watched main-branch commit whose HEAD message contains [beta-release].
-            if { [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-false}" = "true" ]; } ||
-               { [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "${COMMIT_MESSAGE:-}" == *"[beta-release]"* ]]; }; then
-              PUBLISH="true"
+            # All normal main pushes publish Beta. Manual dispatch can opt out explicitly.
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${PUBLISH_REQUESTED:-true}" != "true" ]; then
+              PUBLISH="false"
             fi
           fi
 
@@ -466,6 +465,46 @@ jobs:
           gh api --method PUT "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH" "${ARGS[@]}"
 
 
+
+      - name: Verify published release and updater manifest
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" = "beta" ]; then
+            RELEASE_TAG="beta-$VERSION_NAME"
+            MANIFEST_PATH="latest-beta.json"
+            ASSET="omega-messenger-beta.apk"
+          else
+            RELEASE_TAG="v$VERSION_NAME"
+            MANIFEST_PATH="latest-stable.json"
+            ASSET="omega-messenger-stable.apk"
+          fi
+
+          RELEASE_JSON="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/releases/tags/$RELEASE_TAG")"
+          printf '%s' "$RELEASE_JSON" | jq -e --arg tag "$RELEASE_TAG" --arg asset "$ASSET" --arg channel "$CHANNEL" '
+            .tag_name == $tag and .draft == false and
+            (if $channel == "stable" then .prerelease == false else .prerelease == true end) and
+            any(.assets[]; .name == $asset and .size > 0)
+          ' >/dev/null
+
+          MANIFEST_B64="$(gh api "repos/nirzon-islam/OmegA-Messenger-Releases/contents/$MANIFEST_PATH?ref=main" --jq '.content')"
+          MANIFEST="$(printf '%s' "$MANIFEST_B64" | base64 --decode)"
+          printf '%s' "$MANIFEST" | jq -e             --arg channel "$CHANNEL" --arg version "$VERSION_NAME"             --arg tag "$RELEASE_TAG" --arg sha "$APK_SHA256"             --arg release_url "$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url')"             --arg asset "$ASSET" --argjson code "$VERSION_CODE" '
+              .channel == $channel and .versionName == $version and
+              .versionCode == $code and .tagName == $tag and
+              .releaseUrl == $release_url and
+              (.apkUrl | type == "string" and length > 0) and
+              (.publishedAtMillis | type == "number" and . > 0) and
+              (if $channel == "beta" then .sha256 == ($sha | ascii_downcase) else true end)
+            ' >/dev/null
+          echo "Verified $CHANNEL release $RELEASE_TAG, asset $ASSET, and $MANIFEST_PATH."
 
       - name: Report build-only artifact
         if: steps.version.outputs.publish != 'true'
