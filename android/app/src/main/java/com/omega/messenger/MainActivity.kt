@@ -3546,7 +3546,7 @@ open class MainActivity : Activity() {
                         val previousHasMoreMessages = hasMoreMessages
                         currentMessages = mergedMessages
                         if (messages.length() > 0) {
-                            hasMoreMessages = result.optBoolean("hasMore", false)
+                            hasMoreMessages = result.optBoolean("hasMore", false) || messages.length() >= 30
                         } else if (currentMessages.length() == 0) {
                             hasMoreMessages = false
                             oldestMessagesButton?.visibility = View.GONE
@@ -3717,7 +3717,7 @@ open class MainActivity : Activity() {
                     }
                     try {
                         val (older, hasMoreBefore) = parseE2EEHistoryPage(raw.orEmpty(), threadId)
-                        hasMoreMessages = hasMoreBefore && older.length() > 0
+                        hasMoreMessages = (hasMoreBefore || older.length() >= 50) && older.length() > 0
                         if (older.length() == 0) {
                             hasMoreMessages = false
                             renderMessages(currentMessages, scrollToBottom = false)
@@ -3771,7 +3771,7 @@ open class MainActivity : Activity() {
                     val merged = mergeMessages(older, currentMessages)
                     val newlyAdded = (merged.length() - currentMessages.length()).coerceAtLeast(0)
                     messageRenderWindowSizes[threadId] = (messageRenderWindowSizes[threadId] ?: messageRenderWindowSize) + newlyAdded
-                    hasMoreMessages = result.optBoolean("hasMore", false) &&
+                    hasMoreMessages = (result.optBoolean("hasMore", false) || older.length() >= 30) &&
                         merged.length() > currentMessages.length()
                     currentMessages = merged
                     try { MessageCache.save(this, sessionUserId, threadId, merged) }
@@ -8753,7 +8753,7 @@ open class MainActivity : Activity() {
             }
             converted.put(item)
         }
-        return Pair(converted, page.optBoolean("hasMoreBefore", page.optBoolean("hasMore", false)))
+        return Pair(converted, page.optBoolean("hasMoreBefore", page.optBoolean("hasMore", false)) || archived.length() >= 50)
     }
 
     private fun maybeLoadE2EEHistory(threadId: String, force: Boolean = false) {

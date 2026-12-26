@@ -1,4 +1,5 @@
 ## Next Beta release notes
+- **[FIX] Older history pagination recovery:** Continue paging when FCA or Messenger returns a full 30-message or 50-message page even if its `hasMore` flag is missing or incorrectly false; stop when the next page is empty or contains no new messages.
 
 - **[FIX] Reply preview persistence:** keep cached reply/quote metadata when a refreshed server message omits those fields, so a correct preview does not disappear after a server refresh.
 - **[FIX] Message identity during history merge:** prefer messageID/messageId/id aliases before sender-and-timestamp fallback to avoid splitting one message into duplicate records.
