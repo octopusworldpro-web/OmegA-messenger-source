@@ -3301,6 +3301,12 @@ open class MainActivity : Activity() {
                 }
                 handler.post {
                     if (threadId != selectedThreadId || currentScreen != "conversation" || cached.length() == 0) return@post
+                    val previousContentHeight = messageListContainer?.height ?: 0
+                    val previousScrollY = messageScroll?.scrollY ?: 0
+                    val wasAtBottom = messageScroll?.let { view ->
+                        val child = view.getChildAt(0)
+                        child != null && view.scrollY + view.height >= child.height - dp(48)
+                    } ?: true
                     val merged = mergeMessages(cached, currentMessages)
                     if (merged.toString() != currentMessages.toString()) {
                         val initialStart = (inMemorySnapshot.length() - messageRenderWindowSize).coerceAtLeast(0)
@@ -3310,6 +3316,9 @@ open class MainActivity : Activity() {
                         currentMessages = merged
                         messageMemoryCache[threadId] = merged
                         renderMessages(merged, scrollToBottom = false)
+                        restoreMessageViewportAfterHistoryMerge(
+                            threadId, previousContentHeight, previousScrollY, wasAtBottom
+                        )
                     }
                 }
             }
@@ -4732,6 +4741,28 @@ open class MainActivity : Activity() {
                 ))
             }
             messageScroll?.let { conversationScrollPositions[selectedThreadId] = it.scrollY }
+        }
+    }
+
+    /**
+     * Keep the same visible message anchored when a history/cache page is prepended.
+     * If the reader was already at the newest message, keep the view at the bottom.
+     */
+    private fun restoreMessageViewportAfterHistoryMerge(
+        threadId: String,
+        previousContentHeight: Int,
+        previousScrollY: Int,
+        wasAtBottom: Boolean
+    ) {
+        messageScroll?.post {
+            if (threadId != selectedThreadId || currentScreen != "conversation") return@post
+            val view = messageScroll ?: return@post
+            val contentHeight = view.getChildAt(0)?.height ?: 0
+            val maxScroll = (contentHeight - view.height).coerceAtLeast(0)
+            val addedHeight = (contentHeight - previousContentHeight).coerceAtLeast(0)
+            val target = if (wasAtBottom) maxScroll else previousScrollY + addedHeight
+            view.scrollTo(0, target.coerceIn(0, maxScroll))
+            conversationScrollPositions[threadId] = view.scrollY
         }
     }
 
@@ -8918,6 +8949,12 @@ open class MainActivity : Activity() {
                         }
                         return@post
                     }
+                    val previousContentHeight = messageListContainer?.height ?: 0
+                    val previousScrollY = messageScroll?.scrollY ?: 0
+                    val wasAtBottom = currentMessages.length() == 0 || (messageScroll?.let { view ->
+                        val child = view.getChildAt(0)
+                        child != null && view.scrollY + view.height >= child.height - dp(48)
+                    } ?: true)
                     currentMessages = mergeMessages(cleanCurrent, converted)
                     // The archive page is additional history, not a replacement for the live tail.
                     // Render the full combined first page so its newest messages are not clipped out.
@@ -8925,6 +8962,9 @@ open class MainActivity : Activity() {
                     messageRenderStartIndices[threadId] = 0
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
                     renderMessages(currentMessages, scrollToBottom = false)
+                    restoreMessageViewportAfterHistoryMerge(
+                        threadId, previousContentHeight, previousScrollY, wasAtBottom
+                    )
                     val snapshot = JSONArray(currentMessages.toString())
                     val accountId = sessionUserId
                     io.execute {

@@ -699,10 +699,20 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
           .then(saveCookies(ctx.jar))
           .then(parseAndCheckLogin(ctx as Loose, defaultFuncs as Loose));
         if (!response || response.error) {
-          throw new Error(String(response?.errorDescription || response?.error || "Mercury thread history failed"));
+          const detail = response?.errorDescription || response?.errorSummary ||
+            (response?.error && typeof response.error === "object"
+              ? JSON.stringify(response.error)
+              : response?.error);
+          throw new Error("Mercury thread history failed for " + key + ": " +
+            String(detail || "Facebook returned an error").slice(0, 240));
         }
         if (!response.payload || typeof response.payload !== "object") {
-          lastError = new Error("Mercury thread history returned no payload for " + key);
+          const responseKeys = response && typeof response === "object"
+            ? Object.keys(response).slice(0, 16).join(",")
+            : typeof response;
+          lastError = new Error(
+            "Mercury thread history returned no payload for " + key + " (response keys: " + responseKeys + ")"
+          );
           continue;
         }
         const actions: Loose[] = Array.isArray(response.payload.actions) ? response.payload.actions : [];
@@ -760,6 +770,11 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
         ctx,
         form: {
           av: ctx.userID,
+          // Match Messenger's GraphQL batch request contract used by the
+          // supported thread fetchers: identify the batch and request JSON.
+          method: "GET",
+          response_format: "json",
+          batch_name: "MessengerGraphQLThreadHistoryFetcher",
           queries: JSON.stringify({
             o0: {
               doc_id: docId,
@@ -779,8 +794,21 @@ export function createGetThreadHistoryQuery(deps: GetThreadHistoryQueryDeps) {
           throw new Error("getThreadHistory: invalid GraphQL batch response");
         }
         const tail = resData[resData.length - 1];
-        if (!tail || Number(tail.error_results) > 0 || tail.error_results == null) {
-          throw new Error("getThreadHistory: GraphQL batch reported an error");
+        const errorCount = Number(tail?.error_results ?? 0);
+        const failedCount = Number(tail?.failed_results ?? 0);
+        const hasBatchStatus = tail?.error_results != null || tail?.successful_results != null ||
+          tail?.failed_results != null;
+        if (!tail || errorCount > 0 || failedCount > 0 || !hasBatchStatus) {
+          const summary = tail && typeof tail === "object"
+            ? JSON.stringify({
+              successful_results: tail.successful_results,
+              error_results: tail.error_results,
+              failed_results: tail.failed_results,
+              error: tail.error,
+              errors: tail.errors
+            })
+            : String(tail);
+          throw new Error("getThreadHistory: GraphQL batch reported an error (" + summary.slice(0, 320) + ")");
         }
         return formatMessagesGraphQLResponse(resData[0], String(threadID));
       });

@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { formatMessagesGraphQLResponse, createParseDelta } = require("../dist/cjs.cjs");
+const { formatMessagesGraphQLResponse, createParseDelta, createGetThreadHistoryQuery } = require("../dist/cjs.cjs");
 
 const message = {
   __typename: "UserMessage",
@@ -158,4 +158,40 @@ assert.ok(groupReply, "group reply with an outer thread key should be emitted");
 assert.equal(groupReply.threadID, "987654321");
 assert.equal(groupReply.isGroup, true);
 
-console.log("Thread history, read receipt, and group reply compatibility tests passed");
+async function assertHistoryGraphQLBatchContract() {
+  let capturedForm = null;
+  const getThreadHistory = createGetThreadHistoryQuery({
+    defaultFuncs: {
+      async post(_url, _jar, form) {
+        capturedForm = form;
+        return {
+          status: 200,
+          data: [thread({ nodes: [message] }), {
+            successful_results: 1,
+            error_results: 0,
+            failed_results: 0
+          }],
+          config: { method: "POST", url: "https://www.facebook.com/api/graphqlbatch/" }
+        };
+      }
+    },
+    ctx: { jar: {}, userID: "1001" }
+  });
+  const rows = await getThreadHistory("987654321", 30, null);
+  assert.equal(rows.length, 1, "history query should parse the batch message row");
+  assert.equal(capturedForm.method, "GET", "history batch must declare Messenger's GraphQL method");
+  assert.equal(capturedForm.response_format, "json", "history batch must request JSON");
+  assert.equal(capturedForm.batch_name, "MessengerGraphQLThreadHistoryFetcher");
+  const query = JSON.parse(capturedForm.queries).o0;
+  assert.equal(query.doc_id, "1498317363570230");
+  assert.equal(query.query_params.id, "987654321");
+  assert.equal(query.query_params.message_limit, 30);
+  assert.equal(Object.hasOwn(query.query_params, "before"), false, "first page must not send a null cursor");
+}
+
+assertHistoryGraphQLBatchContract().then(() => {
+  console.log("Thread history, read receipt, and group reply compatibility tests passed");
+}).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
