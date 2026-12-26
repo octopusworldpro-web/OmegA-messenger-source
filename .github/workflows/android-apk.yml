@@ -308,6 +308,9 @@ jobs:
           draft: false
           body: |
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+            [FIX] Reply preview persistence: retain cached reply/quote metadata when a refreshed server message omits those fields, preventing a correct preview from disappearing after refresh.
+            [FIX] Message identity during history merge: prefer messageID/messageId/id aliases before sender-and-timestamp fallback so one message is not split into duplicate records.
+            [FIX] Reply target lookup: index FCA and GraphQL message ID aliases (messageID, messageId, message_id, mid, eventId, stanzaId and metadata IDs) so replies resolve to the matching original message across payload variants.
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
             [FIX] Inbox refresh continuity: preserve older loaded pages and cursor state across first-page refreshes; merge participant identity metadata without replacing known names/photos and deduplicate hybrid E2EE/server thread IDs.
