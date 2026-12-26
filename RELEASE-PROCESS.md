@@ -87,7 +87,7 @@ Only after those checks report that the app's Check Update can see the new versi
 - Current configured Stable target: `0.1.9` (verify the live workflow before each release).
 - Beta line: increment the patch component of the latest published Stable version, then append `-beta.N`; N is the GitHub Actions run number. Example: Stable `0.1.8` → Beta `0.1.9-beta.N`; after Stable `0.1.9`, Beta becomes `0.1.10-beta.N`.
 - Last previously published Stable recorded here: `0.1.8`.
-- Last previously published Beta verified on 2026-12-26: `0.1.9-beta.260`. Re-check the release repository for newer publications before relying on this historical value.
+- Last previously published Beta verified on 2026-12-26: `0.1.9-beta.262`. Re-check the release repository for newer publications before relying on this historical value.
 - Beta and Stable manifests are separate; never write one channel's data into the other manifest.
 - Android releases do not require `NPM_TOKEN`.
 - Do not bump versions just to create an Actions run. Do not overwrite an existing Stable tag.
