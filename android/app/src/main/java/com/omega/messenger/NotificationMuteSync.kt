@@ -52,12 +52,13 @@ object NotificationMuteSync {
      * Fetches a fresh Messenger inbox snapshot periodically, then resolves event threads
      * outside the first page through FCA's thread-info query. Call from a worker thread.
      */
-    fun refresh(context: Context, userId: String, threadIds: Collection<String>) {
-        if (userId.isBlank()) return
+    fun refresh(context: Context, userId: String, threadIds: Collection<String>): Boolean {
+        if (userId.isBlank()) return false
         val requested = threadIds.map { it.trim() }
             .filter { it.isNotBlank() && it != "null" }
             .distinct()
-        if (requested.isEmpty()) return
+        if (requested.isEmpty()) return false
+        var changed = false
         synchronized(lock) {
             val now = System.currentTimeMillis()
             if (now - (lastSnapshotAt[userId] ?: 0L) >= SNAPSHOT_INTERVAL_MS) {
@@ -70,6 +71,7 @@ object NotificationMuteSync {
                     )
                     val rows = response.optJSONArray("threads") ?: JSONArray()
                     mergeSnapshot(context, userId, rows)
+                    if (rows.length() > 0) changed = true
                     AppDebugLog.record("INFO", "NOTIFICATIONS",
                         "Refreshed Messenger mute metadata for ${rows.length()} inbox conversations")
                 } catch (error: Exception) {
@@ -97,6 +99,7 @@ object NotificationMuteSync {
                     for (id in targetRefresh) {
                         val info = rows.optJSONObject(id) ?: continue
                         updateServerThread(context, userId, id, info.opt("muteUntil"), now)
+                        changed = true
                     }
                 } catch (error: Exception) {
                     AppDebugLog.recordException("WARN", "NOTIFICATIONS",
@@ -104,6 +107,7 @@ object NotificationMuteSync {
                 }
             }
         }
+        return changed
     }
 
     /**
