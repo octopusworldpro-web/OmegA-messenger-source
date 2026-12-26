@@ -3948,6 +3948,61 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun ensureNewE2EEConversationRow(threadId: String, lastMessage: JSONObject) {
+        if (threadId.isBlank() || !threadId.matches(Regex("^\\d+$"))) return
+        val existing = findThread(threadId)
+        val row = existing?.let { JSONObject(it.toString()) } ?: JSONObject()
+        val displayName = selectedThreadName.ifBlank {
+            existing?.optString("name").orEmpty().ifBlank { "Messenger conversation" }
+        }
+        val existingParticipants = row.optJSONArray("participants") ?: JSONArray()
+        val participants = if (existingParticipants.length() > 0) {
+            JSONArray(existingParticipants.toString())
+        } else {
+            val participant = JSONObject()
+                .put("userID", threadId)
+                .put("id", threadId)
+                .put("name", displayName)
+            val photo = existing?.optString("profilePicture").orEmpty()
+                .ifBlank { existing?.optString("thumbSrc").orEmpty() }
+                .ifBlank { existing?.optString("imageSrc").orEmpty() }
+            if (photo.isNotBlank() && photo != "null") {
+                participant.put("profilePicture", photo).put("thumbSrc", photo)
+            }
+            JSONArray().put(participant)
+        }
+        val timestamp = messageTimestampMillis(lastMessage) ?: System.currentTimeMillis()
+        val preview = lastMessage.optString("body").ifBlank { "Attachment" }
+            .replace(Regex("\\s+"), " ").take(120)
+        row.put("threadID", threadId)
+            .put("id", threadId)
+            .put("name", displayName)
+            .put("participants", participants)
+            .put("participantIDs", JSONArray().put(threadId))
+            .put("isE2EE", true)
+            .put("isEncrypted", true)
+            .put("isGroup", false)
+            .put("folder", "INBOX")
+            .put("isArchived", false)
+            .put("snippet", preview)
+            .put("timestamp", timestamp)
+            .put("lastMessageTimestamp", timestamp)
+            .put("lastMessage", JSONObject(lastMessage.toString()))
+        val currentSnapshot = JSONArray(threadItems.toString())
+        threadItems = mergeThreadPages(JSONArray().put(row), currentSnapshot)
+        val snapshot = JSONArray(threadItems.toString())
+        val accountId = sessionUserId
+        threadIo.execute {
+            try {
+                ThreadCache.save(this, accountId, "INBOX", snapshot)
+                AppDebugLog.record("INFO", "INBOX", "Persisted first-message E2EE DM in inbox cache")
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "INBOX",
+                    "New E2EE conversation cache save failed: " + safeMessage(error).take(140))
+            }
+        }
+    }
+
     private fun applyIncomingMessageEvent(event: JSONObject, resolvedThreadId: String = ""): Boolean {
         val nested = event.optJSONObject("message")
         val message = JSONObject(event.toString())
@@ -5237,11 +5292,18 @@ open class MainActivity : Activity() {
         val attachmentName = pendingAttachmentName
         val activeThread = findThread(threadId)
         val activeThreadType = activeThread?.let { it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0))) } ?: 0
-        val encryptedThread = isE2EEThread(threadId, activeThread, activeThreadType)
+        // A brand-new Messenger DM may not have a local-sync thread row yet.
+        // It is still a direct E2EE conversation: route it to the peer JID instead
+        // of creating a legacy plaintext Mercury thread on the first message.
+        val newEncryptedDirectConversation = selectedThreadIsNewConversation &&
+            threadId.matches(Regex("^\\d+$"))
+        val encryptedThread = isE2EEThread(threadId, activeThread, activeThreadType) ||
+            newEncryptedDirectConversation
         val isE2EEGroup = isE2EEGroupThread(threadId, activeThread, activeThreadType)
         val effectiveType = effectiveThreadType(threadId, activeThreadType)
         AppDebugLog.record("INFO", "E2EE",
-            "Outgoing message routing: threadType=" + effectiveType + " encrypted=" + encryptedThread + " group=" + isE2EEGroup)
+            "Outgoing message routing: threadType=" + effectiveType + " encrypted=" + encryptedThread +
+                " newDirect=" + newEncryptedDirectConversation + " group=" + isE2EEGroup)
         if (encryptedThread && !E2EEBridgeManager.isConnected(sessionUserId)) {
             toast("Secure messaging is still connecting. Please try sending again shortly.")
             return
@@ -5477,6 +5539,9 @@ open class MainActivity : Activity() {
                             .put("mimeType", encryptedMediaMime)
                     ))
                     handler.post {
+                        if (newEncryptedDirectConversation) {
+                            ensureNewE2EEConversationRow(threadId, localMessage)
+                        }
                         applyIncomingMessageEvent(localMessage)
                         if (hasSeparateEncryptedCaption) {
                             val captionMessageId = sent.optString("captionMessageId")
