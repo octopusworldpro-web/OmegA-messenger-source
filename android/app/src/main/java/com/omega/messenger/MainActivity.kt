@@ -3981,6 +3981,9 @@ open class MainActivity : Activity() {
         val timestamp = messageTimestampMillis(lastMessage) ?: System.currentTimeMillis()
         val preview = lastMessage.optString("body").ifBlank { "Attachment" }
             .replace(Regex("\\s+"), " ").take(120)
+        val e2eePeerId = existing?.optString("e2eePeerId").orEmpty().ifBlank { threadId }
+        val serverThreadKey = existing?.optString("serverThreadKey").orEmpty()
+            .takeUnless { it.isBlank() || it == "null" || it == "0" } ?: e2eePeerId
         row.put("threadID", threadId)
             .put("id", threadId)
             .put("name", displayName)
@@ -3989,8 +3992,8 @@ open class MainActivity : Activity() {
             .put("isE2EE", true)
             .put("isEncrypted", true)
             .put("isGroup", false)
-            .put("serverThreadKey", existing?.optString("e2eePeerId").orEmpty().ifBlank { threadId })
-            .put("e2eePeerId", existing?.optString("e2eePeerId").orEmpty().ifBlank { threadId })
+            .put("serverThreadKey", serverThreadKey)
+            .put("e2eePeerId", e2eePeerId)
             .put("folder", "INBOX")
             .put("isArchived", false)
             .put("snippet", preview)
