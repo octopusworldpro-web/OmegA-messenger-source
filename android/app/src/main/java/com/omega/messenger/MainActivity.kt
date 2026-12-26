@@ -3704,9 +3704,19 @@ open class MainActivity : Activity() {
             handler.postDelayed({ loadOlderMessages(threadId, onComplete) }, 180)
             return
         }
+        val activeThread = findThread(threadId)
+        val activeThreadType = activeThread?.let {
+            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
+        } ?: 0
+        // Standard Messenger groups receive realtime events through MQTT, but
+        // their older history must follow the stable network-pagination path.
+        // Do not consume a tap by only expanding the local render window.
+        val isMqttGroupThread = activeThread != null &&
+            isGroupThread(activeThread) &&
+            !isE2EEThread(threadId, activeThread, activeThreadType)
         val renderedStart = (messageRenderStartIndices[threadId] ?: (currentMessages.length() - messageRenderWindowSize).coerceAtLeast(0))
             .coerceIn(0, currentMessages.length())
-        if (renderedStart > 0) {
+        if (renderedStart > 0 && !isMqttGroupThread) {
             val container = messageListContainer ?: run { onComplete?.invoke(); return }
             val oldHeight = container.height
             val oldScrollY = messageScroll?.scrollY ?: 0
@@ -3723,11 +3733,7 @@ open class MainActivity : Activity() {
             } ?: run { loadingOlderMessages = false; onComplete?.invoke() }
             return
         }
-        val activeThread = findThread(threadId)
-        val activeThreadType = activeThread?.let {
-            it.optInt("threadType", it.optInt("thread_type", it.optInt("type", 0)))
-        } ?: 0
-        // Local cached pages above remain scrollable during cooldown. Only pause
+        // Local cached pages remain scrollable during cooldown. Only pause
         // the network-backed FCA page; encrypted archive paging is independent.
         if (isFacebookHistoryRateLimitActive() &&
             !isE2EEThread(threadId, activeThread, activeThreadType)) {
