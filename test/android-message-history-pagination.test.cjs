@@ -49,7 +49,7 @@ assert.ok(mqttGroupClassification >= 0,
   "standard Messenger groups must be identified for MQTT history pagination");
 assert.match(
   olderBody,
-  /val isMqttGroupThread = activeThread != null &&\\s*isGroupThread\\(activeThread\\) &&\\s*!isE2EEThread\\(threadId, activeThread, activeThreadType\\)/,
+  /val isMqttGroupThread = activeThread != null &&\s*isGroupThread\(activeThread\) &&\s*!isE2EEThread\(threadId, activeThread, activeThreadType\)/,
   "MQTT group history routing must explicitly exclude E2EE conversations"
 );
 assert.ok(localRevealIndex >= 0 && localRevealIndex < networkCooldownIndex,
