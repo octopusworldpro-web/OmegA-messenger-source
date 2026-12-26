@@ -173,6 +173,8 @@ open class MainActivity : Activity() {
     private var cachedChatsScreenChildren: List<View>? = null
     // Large cached histories are rendered in bounded chunks; the full encrypted cache is retained.
     private val messageRenderStartIndices = mutableMapOf<String, Int>()
+    // Grow the rendered window as older pages are prepended so the newest messages remain visible.
+    private val messageRenderWindowSizes = mutableMapOf<String, Int>()
     private val messageRenderWindowSize = 40
     private var messageRefreshRequestId = 0
     private var messageRefreshInFlightThreadId = ""
@@ -3637,7 +3639,9 @@ open class MainActivity : Activity() {
             val oldHeight = container.height
             val oldScrollY = messageScroll?.scrollY ?: 0
             loadingOlderMessages = true
-            messageRenderStartIndices[threadId] = (renderedStart - messageRenderWindowSize).coerceAtLeast(0)
+            val expandedStart = (renderedStart - messageRenderWindowSize).coerceAtLeast(0)
+            messageRenderWindowSizes[threadId] = (messageRenderWindowSizes[threadId] ?: messageRenderWindowSize) + (renderedStart - expandedStart)
+            messageRenderStartIndices[threadId] = expandedStart
             renderMessages(currentMessages, scrollToBottom = false)
             messageScroll?.post {
                 val delta = (container.height - oldHeight).coerceAtLeast(0)
@@ -3721,6 +3725,8 @@ open class MainActivity : Activity() {
                             return@post
                         }
                         val merged = mergeMessages(older, currentMessages)
+                        val newlyAdded = (merged.length() - currentMessages.length()).coerceAtLeast(0)
+                        messageRenderWindowSizes[threadId] = (messageRenderWindowSizes[threadId] ?: messageRenderWindowSize) + newlyAdded
                         currentMessages = merged
                         messageMemoryCache[threadId] = JSONArray(merged.toString())
                         try { MessageCache.save(this, sessionUserId, threadId, merged) }
@@ -3763,6 +3769,8 @@ open class MainActivity : Activity() {
                         return@post
                     }
                     val merged = mergeMessages(older, currentMessages)
+                    val newlyAdded = (merged.length() - currentMessages.length()).coerceAtLeast(0)
+                    messageRenderWindowSizes[threadId] = (messageRenderWindowSizes[threadId] ?: messageRenderWindowSize) + newlyAdded
                     hasMoreMessages = result.optBoolean("hasMore", false) &&
                         merged.length() > currentMessages.length()
                     currentMessages = merged
@@ -4262,7 +4270,8 @@ open class MainActivity : Activity() {
             (messageRenderStartIndices[selectedThreadId] ?: (messages.length() - messageRenderWindowSize).coerceAtLeast(0))
                 .coerceIn(0, messages.length())
         }
-        val renderEndIndex = minOf(messages.length(), renderStartIndex + messageRenderWindowSize)
+        val renderWindowSize = messageRenderWindowSizes[selectedThreadId] ?: messageRenderWindowSize
+        val renderEndIndex = minOf(messages.length(), renderStartIndex + renderWindowSize)
         messageRenderStartIndices[selectedThreadId] = renderStartIndex
         val senderAvatarUrls = linkedMapOf<String, String>()
         fun firstAvatarUrl(source: JSONObject): String =
@@ -8829,6 +8838,10 @@ open class MainActivity : Activity() {
                         return@post
                     }
                     currentMessages = mergeMessages(cleanCurrent, converted)
+                    // The archive page is additional history, not a replacement for the live tail.
+                    // Render the full combined first page so its newest messages are not clipped out.
+                    messageRenderWindowSizes[threadId] = maxOf(messageRenderWindowSizes[threadId] ?: messageRenderWindowSize, currentMessages.length())
+                    messageRenderStartIndices[threadId] = 0
                     messageMemoryCache[threadId] = JSONArray(currentMessages.toString())
                     renderMessages(currentMessages, scrollToBottom = false)
                     val snapshot = JSONArray(currentMessages.toString())
