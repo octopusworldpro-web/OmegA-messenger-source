@@ -105,3 +105,6 @@ This file is the running record of user-visible changes made after the latest ve
 
 - [UX] Faster return from Menu, People and Notifications: preserve and restore the existing inbox view tree and scroll position instead of rebuilding the conversation list.
 - [UI] Messenger-style message date separators: show Today, Yesterday, weekday names for recent days, and full dates for older messages; parse numeric and ISO timestamps consistently.
+- **[FIX] Reply detection after refresh:** Keep cached reply/quote metadata when refreshed server rows omit those fields, so an initially correct reply preview does not disappear after synchronization.
+- **[FIX] Canonical message identity:** Prefer Facebook/FCA message ID aliases before creating fallback sender/timestamp keys, preventing one message from splitting into duplicate cache entries.
+- **[FIX] Reply target resolution:** Index supported message ID aliases and nested message-metadata IDs so replies can resolve their original message across FCA and GraphQL payload variants.
