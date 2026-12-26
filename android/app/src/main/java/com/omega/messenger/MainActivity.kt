@@ -3404,7 +3404,10 @@ open class MainActivity : Activity() {
                         ?: info.optString("threadName").takeIf { it.isNotBlank() && it != "null" }
                     if (resolvedName != null) row.put("name", resolvedName)
                     threadItems = mergeThreadPages(threadItems, JSONArray().put(row))
-                    selectedThreadIsNewConversation = false
+                    // Keep the new-friend intent until the first encrypted send when
+                    // Facebook metadata has only exposed a legacy thread shell.
+                    selectedThreadIsNewConversation = selectedThreadIsNewConversation &&
+                        !isE2EEThread(resolvedId, row, row.optInt("threadType", 0))
                     if (resolvedName != null) selectedThreadName = resolvedName
                     if (resolvedId != threadId) selectedThreadId = resolvedId
 
@@ -3483,7 +3486,7 @@ open class MainActivity : Activity() {
             }
             return
         }
-        if (selectedThreadIsNewConversation) {
+        if (selectedThreadIsNewConversation && findThread(threadId) == null) {
             resolveUnlistedConversation(threadId, requestId)
             return
         }
@@ -3982,6 +3985,8 @@ open class MainActivity : Activity() {
             .put("isE2EE", true)
             .put("isEncrypted", true)
             .put("isGroup", false)
+            .put("serverThreadKey", threadId)
+            .put("e2eePeerId", threadId)
             .put("folder", "INBOX")
             .put("isArchived", false)
             .put("snippet", preview)
