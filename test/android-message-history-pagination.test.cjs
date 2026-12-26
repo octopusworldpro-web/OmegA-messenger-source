@@ -13,7 +13,7 @@ assert.notEqual(end, -1, "messages bridge handler must end before send handler")
 
 const body = source
   .slice(start + "case 'messages': {".length, end)
-  .replace(/\n {4}\\}\s*$/, "");
+  .replace(/\n {4}\}\s*$/, "");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const runMessagesHandler = new AsyncFunction(
   "payload",
