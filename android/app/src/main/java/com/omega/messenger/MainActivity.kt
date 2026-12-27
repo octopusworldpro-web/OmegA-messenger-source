@@ -1330,8 +1330,16 @@ open class MainActivity : Activity() {
                     "offline", "host is unresolved"
                 ).any { message.contains(it) }
                 handler.post {
-                    if (networkUnavailable) showSessionRestoreWaiting(reason)
-                    else showLogin("Session restore failed: $reason")
+                    if (networkUnavailable) {
+                        // The encrypted inbox cache is account-scoped and can be
+                        // rendered without Facebook connectivity. Keep the saved
+                        // session identity and show that local UI instead of a
+                        // full-screen network-wait page.
+                        sessionUserId = stored.userId
+                        showSessionRestoreWaiting(reason)
+                    } else {
+                        showLogin("Session restore failed: $reason")
+                    }
                 }
                 return@execute
             }
@@ -1352,53 +1360,25 @@ open class MainActivity : Activity() {
     }
 
     private fun showSessionRestoreWaiting(reason: String) {
-        currentScreen = "session-restore-waiting"
-        polling = false
-        handler.removeCallbacks(eventPoll)
-        root.animate().cancel()
-        root.removeAllViews()
-        root.addView(header("Restoring saved session", null))
-        root.addView(runtimeStatus)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(28), dp(24), dp(28), dp(24))
+        // Never replace the app with a blocking "waiting for internet" screen.
+        // showChats() paints the last account-encrypted inbox snapshot first;
+        // refreshThreads() can update it when Facebook becomes reachable again.
+        if (currentScreen != "chats" && currentScreen != "conversation") {
+            showChats()
         }
-        content.addView(ProgressBar(this).apply { isIndeterminate = true },
-            LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(22) })
-        content.addView(label("Waiting for internet connection", 20, ink, true).apply {
-            gravity = Gravity.CENTER
-        })
-        content.addView(label(
-            "Your saved Facebook session is safe. OmegA will retry automatically when the connection is available. You do not need to log in again.",
-            14, muted, false
-        ).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(14))
-        })
-        content.addView(label("Last connection error: $reason", 11, muted, false).apply {
-            gravity = Gravity.CENTER
-        })
-        val retry = actionButton("Retry now")
-        retry.setOnClickListener {
-            sessionRestoreRetryTask?.let(handler::removeCallbacks)
-            sessionRestoreRetryTask = null
-            sessionRestoreStarted.set(false)
-            restoreOrShowLogin()
-        }
-        content.addView(retry, LinearLayout.LayoutParams(-1, dp(48)).apply {
-            topMargin = dp(22)
-        })
-        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         sessionRestoreRetryTask?.let(handler::removeCallbacks)
         sessionRestoreRetryTask = Runnable {
-            if (!isFinishing && !isDestroyed && currentScreen == "session-restore-waiting") {
+            if (!isFinishing && !isDestroyed &&
+                (currentScreen == "chats" || currentScreen == "conversation")) {
                 sessionRestoreStarted.set(false)
                 restoreOrShowLogin()
             }
         }
         handler.postDelayed(sessionRestoreRetryTask!!, 10_000L)
-        AppDebugLog.record("WARN", "SESSION", "Saved session retained; waiting to retry network restore")
+        AppDebugLog.record(
+            "WARN", "SESSION",
+            "Saved session retained; local cached inbox remains available; retry scheduled: ${reason.take(180)}"
+        )
     }
 
     private fun showLogin(errorText: String?) {
