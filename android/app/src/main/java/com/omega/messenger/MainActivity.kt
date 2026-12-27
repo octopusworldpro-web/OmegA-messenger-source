@@ -2986,6 +2986,10 @@ open class MainActivity : Activity() {
 
     private fun openConversation(threadId: String, title: String, newConversation: Boolean = false) {
         saveConversationPosition()
+        // Retain the already-rendered inbox hierarchy before replacing the root with
+        // the conversation. Returning from a chat can then reattach these same views
+        // instead of rebuilding the entire inbox and its rows on the UI thread.
+        cacheChatsScreenIfVisible()
         val restoredPosition = conversationScrollPositions[threadId]
             ?: ExternalPreferences.get(this@MainActivity, "omega_conversation_state")
                 .getInt("scroll_$threadId", -1).takeIf { it >= 0 }
