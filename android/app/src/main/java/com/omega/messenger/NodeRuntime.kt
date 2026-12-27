@@ -15,6 +15,8 @@ object NodeRuntime {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile private var lastStatus: String = "Embedded Node.js runtime not started"
+    // Keep the visible Activity subscribed when Android recreates it while Node is already running.
+    @Volatile private var statusListener: ((String) -> Unit)? = null
 
     @Volatile private var librariesLoaded = false
 
@@ -76,8 +78,11 @@ object NodeRuntime {
     private external fun startNode(scriptPath: String, dataDirectory: String): Int
 
     fun start(context: Context, onStatus: (String) -> Unit) {
+        // A second Activity may attach while the process-wide runtime is already booting.
+        // Replace the old Activity callback so future ready/failure updates reach the visible screen.
+        statusListener = onStatus
         if (!started.compareAndSet(false, true)) {
-            onStatus(lastStatus)
+            mainHandler.post { statusListener?.invoke(lastStatus) }
             return
         }
 
@@ -235,7 +240,7 @@ object NodeRuntime {
 
     private fun publish(value: String, callback: (String) -> Unit) {
         lastStatus = value
-        mainHandler.post { callback(value) }
+        mainHandler.post { (statusListener ?: callback).invoke(value) }
     }
 
     private fun publishStartupFailure(value: String, callback: (String) -> Unit) {
