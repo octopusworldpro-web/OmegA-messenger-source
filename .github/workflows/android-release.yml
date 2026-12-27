@@ -11,6 +11,10 @@ on:
         default: "0.1.9"
   # Also allow publishing by pushing a vX.Y.Z tag.
   push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/android-release.yml"
     tags:
       - "v*"
 
@@ -23,6 +27,7 @@ concurrency:
 
 jobs:
   android:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[stable-release]')
     name: Android stable release APK
     runs-on: ubuntu-22.04
     timeout-minutes: 50
@@ -148,7 +153,7 @@ jobs:
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION_NAME="${GITHUB_REF#refs/tags/v}"
           else
-            VERSION_NAME="0.1.8"
+            VERSION_NAME="0.1.9"
           fi
 
           # Stable releases accept strict X.Y.Z versions only.
