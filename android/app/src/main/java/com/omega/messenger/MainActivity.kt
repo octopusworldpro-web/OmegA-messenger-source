@@ -99,6 +99,7 @@ open class MainActivity : Activity() {
     private var threadLoadMoreInFlight = false
     private var threadListGeneration = 0
     private val sessionRestoreStarted = AtomicBoolean(false)
+    @Volatile private var runtimeReady = false
     private var sessionRestoreRetryTask: Runnable? = null
     private var e2eeRestorePromptedForUser = ""
     private var stableExpiryTask: Runnable? = null
@@ -471,7 +472,8 @@ open class MainActivity : Activity() {
             window.setLayout(width, height)
             window.setGravity(Gravity.CENTER)
         }
-        showLoading()
+        // Render the usable local sign-in shell immediately; runtime bootstrap continues off the UI thread.
+        showLogin(null)
         if (isChatHeadWindow) {
             root.alpha = 0f
             root.scaleX = 0.96f
@@ -836,7 +838,10 @@ open class MainActivity : Activity() {
         checkForMessengerUpdateSilently()
         NodeRuntime.start(this) { status ->
             runtimeStatus.text = status.replace("FCA", "Messaging", ignoreCase = true)
-            if (status.contains("FCA bridge connected")) restoreOrShowLogin()
+            if (status.contains("FCA bridge connected")) {
+                runtimeReady = true
+                restoreOrShowLogin()
+            }
             else if (status.contains("failed", ignoreCase = true) ||
                 status.contains("missing", ignoreCase = true) ||
                 status.contains("unavailable", ignoreCase = true) ||
@@ -1409,7 +1414,6 @@ open class MainActivity : Activity() {
         root.alpha = 0.94f
         root.animate().alpha(1f).setDuration(170).start()
         root.addView(header("OmegA Messenger", null))
-        root.addView(runtimeStatus)
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1428,7 +1432,9 @@ open class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(22))
         })
 
-        val facebookSignIn = actionButton("Continue with ID & password")
+        val facebookSignIn = actionButton(if (runtimeReady) "Continue with ID & password" else "Preparing secure messaging…").apply {
+            isEnabled = runtimeReady
+        }
         content.addView(facebookSignIn, LinearLayout.LayoutParams(-1, dp(52)))
         facebookSignIn.setOnClickListener { showFacebookWebLogin() }
 
@@ -1493,7 +1499,7 @@ open class MainActivity : Activity() {
         }
         appStatePanel.addView(status)
 
-        val signIn = actionButton("Connect with AppState")
+        val signIn = actionButton("Connect with AppState").apply { isEnabled = runtimeReady }
         appStatePanel.addView(signIn, LinearLayout.LayoutParams(-1, dp(48)))
         signIn.setOnClickListener {
             val cookieValue = cookieInput.text.toString().trim()
