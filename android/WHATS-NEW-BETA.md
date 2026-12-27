@@ -1,5 +1,9 @@
 ## Next Beta release notes
 
+- **[FIX] Offline app startup:** start the local messaging runtime without waiting for the online release manifest; enforce cached Stable/Beta expiry locks and keep retrying release verification in the background after reconnecting. Beta's per-version access password remains enforced.
+- **[FIX] Incoming message navigation:** while reading older messages, show a compact popup with the sender avatar and message preview only; tapping it jumps to that exact message. New arrivals replace the popup with the latest message, and it clears when returning to the bottom.
+- **[FIX] E2EE inbox identity and previews:** treat generic Messenger/Facebook-user labels as unresolved metadata, use available participant names, and hydrate latest decrypted message previews from the account-encrypted local history cache without blocking inbox rendering.
+
 - **[FIX] Restore proven history paths:** return normal Messenger groups to the 0.1.7 FCA/MQTT paging flow and E2EE conversations to the 0.1.8 encrypted archive-history flow; keep the two transports separate.
 
 - **[FIX] Messenger group history requests:** match the GraphQL batch form used by the working EryXen FCA implementation and retain Facebook's operation-level errors for accurate diagnostics.
