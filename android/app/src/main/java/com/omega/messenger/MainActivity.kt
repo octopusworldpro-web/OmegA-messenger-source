@@ -140,6 +140,8 @@ open class MainActivity : Activity() {
     }
     private var messageListContainer: LinearLayout? = null
     private var messageScroll: ScrollView? = null
+    private var conversationFrame: FrameLayout? = null
+    private var incomingMessagePopup: View? = null
     private var oldestMessagesButton: Button? = null
     private var searchQuery = ""
     private var remoteSearchResults: JSONArray? = null
@@ -3056,6 +3058,8 @@ open class MainActivity : Activity() {
             }
         }
         val conversationFrame = FrameLayout(this)
+        this.conversationFrame = conversationFrame
+        this.incomingMessagePopup = null
         conversationFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         val oldestButton = actionButton("↑").apply {
             contentDescription = "Go to oldest loaded messages"
@@ -3830,6 +3834,62 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun showIncomingMessagePopup(message: JSONObject) {
+        val frame = conversationFrame ?: return
+        val container = messageListContainer ?: return
+        val scroll = messageScroll ?: return
+        if (currentScreen != "conversation" || selectedThreadId != message.optString("threadID")) return
+
+        val messageId = message.optString("messageID")
+        val preview = message.optString("body").ifBlank { message.optString("text") }
+            .replace(Regex("\\s+"), " ").trim().take(100)
+            .ifBlank {
+                val attachments = message.optJSONArray("attachments")
+                if (attachments != null && attachments.length() > 0) "Attachment" else "New message"
+            }
+        val photo = listOf("senderPhoto", "authorPhoto", "profilePicture", "avatarUrl", "photoUrl")
+            .asSequence().map { message.optString(it).trim() }
+            .firstOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty()
+
+        incomingMessagePopup?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
+        val popup = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(15), dp(7))
+            background = rounded(surface, 26)
+            elevation = dp(8).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "New message: $preview. Tap to view."
+        }
+        popup.addView(avatarView(photo, "", 34), LinearLayout.LayoutParams(dp(34), dp(34)))
+        popup.addView(label(preview, 13, ink, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(9), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        popup.setOnClickListener {
+            val target = (0 until container.childCount)
+                .asSequence()
+                .map { container.getChildAt(it) }
+                .firstOrNull { it.tag == "omega_message_$messageId" }
+            if (target != null) {
+                scroll.post {
+                    scroll.smoothScrollTo(0, target.top.coerceAtLeast(0))
+                    conversationScrollPositions[selectedThreadId] = scroll.scrollY
+                }
+            }
+            (popup.parent as? ViewGroup)?.removeView(popup)
+            if (incomingMessagePopup === popup) incomingMessagePopup = null
+        }
+        incomingMessagePopup = popup
+        frame.addView(popup, FrameLayout.LayoutParams(
+            (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(180)),
+            dp(50),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { setMargins(dp(12), 0, dp(12), dp(14)) })
+    }
+
     private fun applyIncomingMessageEvent(event: JSONObject, resolvedThreadId: String = ""): Boolean {
         val nested = event.optJSONObject("message")
         val message = JSONObject(event.toString())
@@ -3916,6 +3976,7 @@ open class MainActivity : Activity() {
                 } ?: true
                 currentMessages = merged
                 renderMessages(merged, scrollToBottom = wasAtBottom)
+                if (!wasAtBottom && senderId != sessionUserId) showIncomingMessagePopup(message)
             }
         }
 
@@ -4498,6 +4559,7 @@ open class MainActivity : Activity() {
                 }
             }
             attachMessageLongPress(bubble)
+            row.tag = "omega_message_" + message.optString("messageID")
             row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
             container.addView(row)
         }
