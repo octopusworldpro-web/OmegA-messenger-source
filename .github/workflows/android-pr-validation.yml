@@ -118,6 +118,18 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Configure temporary PR-only signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -noprompt -keystore android/app/omega-release.jks \
+            -storepass "pr-validation-only" -keypass "pr-validation-only" \
+            -alias omega-messenger -dname "CN=OmegA Messenger PR Validation" \
+            -keyalg RSA -keysize 2048 -validity 2
+
       - name: Compile Android debug APK
         working-directory: android
+        env:
+          ANDROID_SIGNING_PASSWORD: pr-validation-only
+          BETA_ACCESS_PASSWORD: pr-validation-only
         run: gradle --no-daemon assembleDebug
