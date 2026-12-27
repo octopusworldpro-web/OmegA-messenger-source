@@ -463,6 +463,7 @@ open class MainActivity : Activity() {
             setPadding(dp(18), dp(4), dp(18), dp(8))
         }
         setContentView(root)
+        showStartupSplash()
         registerE2EEReceiver()
         if (isChatHeadWindow) {
             window.setBackgroundDrawableResource(android.R.color.transparent)
@@ -834,6 +835,29 @@ open class MainActivity : Activity() {
             .setCancelable(false)
             .setPositiveButton("Close") { _, _ -> finish() }
             .show()
+    }
+
+    private fun showStartupSplash() {
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        splash.addView(ImageView(this).apply {
+            setImageResource(R.drawable.omega_logo_inset)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "OmegA Messenger"
+        }, LinearLayout.LayoutParams(dp(88), dp(88)))
+        splash.addView(label("OmegA Messenger", 21, ink, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(20))
+        })
+        splash.addView(ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateDrawable?.setTint(blue)
+            contentDescription = "Opening Messenger"
+        }, LinearLayout.LayoutParams(dp(30), dp(30)))
+        root.addView(splash, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun preloadCachedInboxBeforeRuntime() {
