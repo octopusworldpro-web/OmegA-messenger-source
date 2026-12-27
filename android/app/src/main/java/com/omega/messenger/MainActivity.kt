@@ -1723,6 +1723,8 @@ open class MainActivity : Activity() {
         val previousScreen = currentScreen
         val previousFolder = currentFolder
         saveConversationPosition()
+        incomingMessagePopup = null
+        conversationFrame = null
         currentScreen = "chats"
         currentFolder = folder
         if (folder != previousFolder || previousScreen == "loading") threadVisibleLimit = 0
