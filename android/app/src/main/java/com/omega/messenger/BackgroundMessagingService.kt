@@ -242,6 +242,9 @@ class BackgroundMessagingService : Service() {
                     consecutiveFailures = 0
                     val responseLatestId = maxOf(latestEventId, response.optLong("latestId", latestEventId))
                     val items = response.optJSONArray("events") ?: JSONArray()
+                    // Keep notification suppression aligned with Facebook even when no
+                    // message arrives; mute/unmute is not guaranteed to emit a message event.
+                    NotificationMuteSync.refreshAll(this@BackgroundMessagingService, userId)
                     if (items.length() > 0) {
                         NotificationMuteSync.refresh(
                             this@BackgroundMessagingService,
