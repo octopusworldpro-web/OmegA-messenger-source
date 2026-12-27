@@ -29,4 +29,38 @@ assert.match(body, /MessengerUpdates\.latest\("stable"\)/,
 assert.match(body, /verifyBetaReleaseBeforeStart\(\)/,
   "Beta startup must retain its separate access and expiry verification path");
 
-console.log("Android offline Stable startup regression test passed");
+
+const betaStart = source.indexOf("private fun verifyBetaReleaseBeforeStart()");
+const betaEnd = source.indexOf("private fun scheduleBetaExpiry(", betaStart);
+assert.notEqual(betaStart, -1, "Beta release startup gate must exist");
+assert.notEqual(betaEnd, -1, "Beta release startup gate must have a clear boundary");
+const betaBody = source.slice(betaStart, betaEnd);
+assert.ok(betaBody.indexOf("requireBetaFirstLaunchPassword(installedCode)") <
+  betaBody.indexOf('MessengerUpdates.latest("beta")'),
+  "Beta's local password verification must not wait for the remote manifest");
+assert.match(betaBody, /beta_locked/);
+assert.match(betaBody, /beta_expiry_at/);
+assert.match(betaBody, /showBetaLockedScreen\(\)/);
+
+const incomingStart = source.indexOf("private fun showIncomingMessagePopup(");
+const incomingEnd = source.indexOf("private fun applyIncomingMessageEvent(", incomingStart);
+assert.notEqual(incomingStart, -1, "Incoming message popup helper must exist");
+assert.notEqual(incomingEnd, -1, "Incoming message popup helper must have a clear boundary");
+const popupBody = source.slice(incomingStart, incomingEnd);
+assert.match(popupBody, /avatarView\(photo, "", 34\)/,
+  "Popup must show avatar without a sender name");
+assert.match(popupBody, /setOnClickListener/,
+  "Popup must be tappable");
+assert.match(popupBody, /smoothScrollTo/,
+  "Tapping popup must navigate to the exact message");
+assert.match(source, /if \(!wasAtBottom && senderId != sessionUserId\) showIncomingMessagePopup\(message\)/,
+  "Popup must appear only for incoming messages while reading older history");
+assert.match(source, /row\.tag = "omega_message_" \+ message\.optString\("messageID"\)/,
+  "Rendered message rows must be addressable by message ID");
+
+assert.match(source, /sourceHasRealPreview/,
+  "E2EE inbox merge must distinguish real previews from generic placeholders");
+assert.match(source, /existingPreviewIsPlaceholder/,
+  "A real E2EE preview must replace generic Messenger placeholders");
+
+console.log("Android offline startup and incoming-message regression tests passed");
