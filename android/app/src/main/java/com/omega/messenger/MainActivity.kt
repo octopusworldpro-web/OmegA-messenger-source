@@ -999,10 +999,39 @@ open class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 info?.versionCode?.toLong() ?: 0L
             }
+
+        // Preserve a previously verified Beta expiry lock, but never make a fresh
+        // network manifest request a prerequisite for opening the local app.
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val cachedLatestCode = prefs.getLong("beta_latest_code", 0L)
+        val cachedDeadline = prefs.getLong("beta_expiry_at", 0L)
+        val cachedServerNow = prefs.getLong("beta_server_now", 0L)
+        val cachedElapsed = prefs.getLong("beta_checked_elapsed", -1L)
+        val cachedWall = prefs.getLong("beta_checked_wall", 0L)
+        val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
+            cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
+        } else {
+            System.currentTimeMillis().coerceAtLeast(cachedWall)
+        }
+        val cachedLocked = prefs.getBoolean("beta_locked", false) ||
+            (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
+        if (cachedLatestCode in 1L..installedCode) {
+            prefs.edit().putBoolean("beta_locked", false).apply()
+        }
+        if (cachedLocked && cachedLatestCode > installedCode) {
+            showBetaLockedScreen()
+            return
+        }
+
+        // The password remains locally verified on every Beta version as before.
+        requireBetaFirstLaunchPassword(installedCode)
+
         io.execute {
             try {
                 val latest = MessengerUpdates.latest("beta")
-                val expiryAt = if (latest.versionCode > installedCode) latest.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L else 0L
+                val expiryAt = if (latest.versionCode > installedCode) {
+                    latest.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L
+                } else 0L
                 val expired = expiryAt > 0L && latest.serverNowMillis >= expiryAt
                 ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
                     .putBoolean("beta_locked", expired)
@@ -1018,37 +1047,11 @@ open class MainActivity : Activity() {
                     else {
                         scheduleBetaExpiry(latest, installedCode)
                         scheduleBetaReleaseMonitor(installedCode)
-                        requireBetaFirstLaunchPassword(installedCode)
                     }
                 }
             } catch (error: Exception) {
-                AppDebugLog.record("WARN", "UPDATES", "Beta release validity check failed: ${safeMessage(error)}")
-                val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-                val cachedLatestCode = prefs.getLong("beta_latest_code", 0L)
-                val cachedDeadline = prefs.getLong("beta_expiry_at", 0L)
-                val cachedServerNow = prefs.getLong("beta_server_now", 0L)
-                val cachedElapsed = prefs.getLong("beta_checked_elapsed", -1L)
-                val cachedWall = prefs.getLong("beta_checked_wall", 0L)
-                val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
-                    cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
-                } else {
-                    System.currentTimeMillis().coerceAtLeast(cachedWall)
-                }
-                val locked = prefs.getBoolean("beta_locked", false) ||
-                    (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
-                if (cachedLatestCode <= installedCode && cachedLatestCode > 0L) {
-                    prefs.edit().putBoolean("beta_locked", false).apply()
-                } else if (locked) {
-                    prefs.edit().putBoolean("beta_locked", true).apply()
-                }
-                handler.post {
-                    if (locked && cachedLatestCode > installedCode) showBetaLockedScreen()
-                    else {
-                        AppDebugLog.record("WARN", "UPDATES", "Beta expiry check unavailable; using cached state: ${safeMessage(error)}")
-                        android.util.Log.w("OmegAUpdates", "Beta expiry check unavailable; continuing with cached state", error)
-                        requireBetaFirstLaunchPassword(installedCode)
-                    }
-                }
+                AppDebugLog.record("WARN", "UPDATES", "Beta release validity refresh failed; local startup already continued: ${safeMessage(error)}")
+                android.util.Log.w("OmegAUpdates", "Beta release validity refresh failed; local startup already continued", error)
             }
         }
     }
