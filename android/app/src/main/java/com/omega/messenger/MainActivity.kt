@@ -249,13 +249,19 @@ open class MainActivity : Activity() {
                         return@execute
                     }
                     val incoming = response.optJSONArray("events") ?: JSONArray()
-                    val muteStateChanged = if (incoming.length() > 0) {
+                    val eventMuteStateChanged = if (incoming.length() > 0) {
                         NotificationMuteSync.refresh(
                             this@MainActivity,
                             sessionUserId,
                             NotificationMuteSync.threadIds(incoming)
                         )
                     } else false
+                    // Mute changes can happen without any message event. Reconcile the
+                    // cached inbox against Facebook on the long-poll cadence instead.
+                    val inboxMuteStateChanged = NotificationMuteSync.refreshAll(
+                        this@MainActivity, sessionUserId
+                    )
+                    val muteStateChanged = eventMuteStateChanged || inboxMuteStateChanged
                     val latest = response.optLong("latestId", latestEventId)
                     handler.post {
                         latestEventId = maxOf(latestEventId, latest)
