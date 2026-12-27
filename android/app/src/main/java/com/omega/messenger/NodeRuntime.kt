@@ -82,6 +82,15 @@ object NodeRuntime {
         }
 
         val appContext = context.applicationContext
+        // Runtime extraction, storage migration and native-library loading can be
+        // expensive on first launch. Never perform them on Android's main thread.
+        Thread({ startOnWorker(appContext, onStatus) }, "omega-runtime-bootstrap").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun startOnWorker(appContext: Context, onStatus: (String) -> Unit) {
         AppDebugLog.initialize(appContext)
         AppDebugLog.record("INFO", "Runtime", "Node runtime startup requested")
         val runtimeDir = try {
