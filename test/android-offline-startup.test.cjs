@@ -62,6 +62,12 @@ assert.match(source, /sourceHasRealPreview/,
   "E2EE inbox merge must distinguish real previews from generic placeholders");
 assert.match(source, /existingPreviewIsPlaceholder/,
   "A real E2EE preview must replace generic Messenger placeholders");
+assert.match(source, /private fun enrichE2EEThreadPreviews\(/,
+  "E2EE inbox rows must hydrate previews from the encrypted local message cache");
+assert.match(source, /MessageCache\.load\(this, userId, threadId\)/,
+  "Preview hydration must use the account-encrypted local history cache");
+assert.match(source, /enrichE2EEThreadPreviews\(requestedUser, requestedFolder, items\)/,
+  "Preview hydration must run after inbox data is rendered");
 const placeholderStart = source.indexOf("private fun isEncryptedPlaceholderName(");
 const placeholderEnd = source.indexOf("private fun participantTitle(", placeholderStart);
 assert.notEqual(placeholderStart, -1);
