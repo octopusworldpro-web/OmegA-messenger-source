@@ -34,11 +34,11 @@ const createEnd = source.indexOf("protected fun routeToChatHeadConversation", cr
 assert.notEqual(createStart, -1);
 assert.notEqual(createEnd, -1);
 const createBody = source.slice(createStart, createEnd);
-assert.doesNotMatch(createBody, /showLogin\\(null\\)/,
+assert.doesNotMatch(createBody, /showLogin\(null\)/,
   "startup must not flash the login page while checking a saved session");
-assert.match(createBody, /setContentView\\(root\\)\\s*showStartupSplash\\(\\)/,
+assert.ok(createBody.includes("setContentView(root)\\n        showStartupSplash()"),
   "the launch window must show a branded surface immediately instead of a blank black root");
-assert.match(source, /private fun showStartupSplash\\(\\)/,
+assert.ok(source.includes("private fun showStartupSplash()"),
   "the startup splash must be a local view and must not depend on network assets");
 assert.match(source, /if \(stored == null\) \{\s*handler\.post \{ showLogin\(null\) \}/,
   "show login only after background session lookup confirms there is no saved session");
