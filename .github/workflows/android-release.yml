@@ -11,10 +11,6 @@ on:
         default: "0.1.9"
   # Also allow publishing by pushing a vX.Y.Z tag.
   push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/android-release.yml"
     tags:
       - "v*"
 
