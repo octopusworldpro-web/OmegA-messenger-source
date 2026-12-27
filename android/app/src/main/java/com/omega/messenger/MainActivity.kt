@@ -1349,6 +1349,7 @@ open class MainActivity : Activity() {
                 sessionRestoreRetryTask = null
                 syncFacebookCookies(response.optString("cookie").ifBlank { stored.cookie })
                 sessionUserId = userId
+                sendBackgroundServiceAction(BackgroundMessagingService.ACTION_FOREGROUND)
                 resumeE2EE(response.optString("cookie").ifBlank { stored.cookie }, userId)
                 latestEventId = 0L
                 notificationEvents.clear()
@@ -1511,6 +1512,7 @@ open class MainActivity : Activity() {
                         cookieInput.setText("")
                         syncFacebookCookies(cookie)
                         sessionUserId = userId
+                        sendBackgroundServiceAction(BackgroundMessagingService.ACTION_FOREGROUND)
                         resumeE2EE(cookie, userId)
                         latestEventId = 0L
                         notificationEvents.clear()
@@ -1684,6 +1686,7 @@ open class MainActivity : Activity() {
                         // native FCA inbox remain signed in to the same account.
                         syncFacebookCookies(savedCookie)
                         sessionUserId = userId
+                        sendBackgroundServiceAction(BackgroundMessagingService.ACTION_FOREGROUND)
                         resumeE2EE(savedCookie, userId)
                         latestEventId = 0L
                         notificationEvents.clear()
