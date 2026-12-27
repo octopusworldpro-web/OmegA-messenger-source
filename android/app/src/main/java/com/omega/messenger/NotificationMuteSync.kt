@@ -264,9 +264,16 @@ object NotificationMuteSync {
                     // Missing metadata is not proof of "unmuted"; keep last verified state.
                     if (!info.has("muteUntil")) continue
                     val muteUntil = info.opt("muteUntil")
+                    val stateChanged = entry.value.any { alias ->
+                        val prior = serverThreads["$userId:$alias"]?.opt("muteUntil")
+                            ?: rowsByDisplayId[alias]?.opt("muteUntil")
+                        val priorKnown = serverThreads["$userId:$alias"]?.has("muteUntil") == true ||
+                            rowsByDisplayId[alias]?.has("muteUntil") == true
+                        !priorKnown || (prior?.toString() ?: "null") != (muteUntil?.toString() ?: "null")
+                    }
                     updateServerThread(context, userId, entry.key, muteUntil, now, entry.value, persistCache = false)
                     entry.value.forEach { alias -> cacheMuteUpdates[alias] = muteUntil }
-                    changed = true
+                    if (stateChanged) changed = true
                 }
             }
             if (cacheMuteUpdates.isNotEmpty()) {
