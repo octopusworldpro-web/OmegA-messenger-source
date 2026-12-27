@@ -263,3 +263,30 @@ assert.match(showChatsBody, /val cachedThreads = preloaded \?: retainedThreads \
   "the first Chats render must use preloaded or in-memory rows without waiting for disk");
 assert.doesNotMatch(showChatsBody, /ThreadCache\.load\(/,
   "Chats navigation must never perform a synchronous encrypted disk-cache read");
+
+
+// Mute state must be reconciled from Facebook independently of message arrivals,
+// including E2EE display IDs that map to numeric serverThreadKey values.
+const muteSyncPath = path.join(
+  __dirname, "..", "android", "app", "src", "main", "java",
+  "com", "omega", "messenger", "NotificationMuteSync.kt"
+);
+const muteSync = fs.readFileSync(muteSyncPath, "utf8");
+assert.match(muteSync, /fun refreshAll\(context: Context, userId: String, visibleRows: JSONArray\? = null\)/,
+  "mute reconciliation must cover the cached inbox without requiring an MQTT message");
+assert.match(muteSync, /row\.optString\("serverThreadKey"\)/,
+  "E2EE mute lookups must use the Facebook server thread key");
+assert.match(muteSync, /updateServerThread\([\s\S]{0,180}entry\.value/,
+  "verified server mute state must be published under the E2EE display ID alias");
+assert.match(muteSync, /if \(!info\.has\("muteUntil"\)\) continue/,
+  "an incomplete Facebook response must not be misread as an unmute");
+assert.match(source, /NotificationMuteSync\.refreshAll\(\s*this@MainActivity, sessionUserId/,
+  "foreground mute state must refresh on the long-poll cadence even with no message events");
+
+const backgroundPath = path.join(
+  __dirname, "..", "android", "app", "src", "main", "java",
+  "com", "omega", "messenger", "BackgroundMessagingService.kt"
+);
+const backgroundSource = fs.readFileSync(backgroundPath, "utf8");
+assert.match(backgroundSource, /NotificationMuteSync\.refreshAll\(this@BackgroundMessagingService, userId\)/,
+  "background notification suppression must reconcile mute state without message arrivals");
