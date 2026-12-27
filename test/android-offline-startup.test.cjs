@@ -242,10 +242,10 @@ assert.match(backBody, /currentScreen == "conversation"[\s\\S]{0,300}else showCh
 
 // Inbox view retention is only valid for the conversation -> inbox transition.
 // Other screens must invalidate the retained hierarchy to avoid stale View reuse.
-const showChatsStart = source.indexOf("private fun showChats(");
-const showChatsEnd = source.indexOf("\n    private fun ", showChatsStart + 20);
-const showChatsBody = source.slice(showChatsStart, showChatsEnd);
-assert.ok(showChatsBody.includes('previousScreen == "conversation") cachedChatsScreenChildren'),
+const retainedChatsStart = source.indexOf("private fun showChats(");
+const retainedChatsEnd = source.indexOf("\n    private fun ", retainedChatsStart + 20);
+const retainedChatsBody = source.slice(retainedChatsStart, retainedChatsEnd);
+assert.ok(retainedChatsBody.includes('previousScreen == "conversation") cachedChatsScreenChildren'),
   "cached inbox views may only be restored from a conversation");
 for (const screenFunction of ["private fun showPeople()", "private fun showNotifications()", "private fun showSettings()"]) {
   const start = source.indexOf(screenFunction);
@@ -257,11 +257,11 @@ for (const screenFunction of ["private fun showPeople()", "private fun showNotif
 
  
 // Returning to Chats must not decrypt/read the inbox cache on the Android main thread.
-assert.match(showChatsBody, /val retainedThreads = if \(folder == previousFolder && threadItems\.length\(\) > 0\)/,
+assert.match(retainedChatsBody, /val retainedThreads = if \(folder == previousFolder && threadItems\.length\(\) > 0\)/,
   "Chats navigation must retain the current in-memory inbox snapshot");
-assert.match(showChatsBody, /val cachedThreads = preloaded \?: retainedThreads \?: JSONArray\(\)/,
+assert.match(retainedChatsBody, /val cachedThreads = preloaded \?: retainedThreads \?: JSONArray\(\)/,
   "the first Chats render must use preloaded or in-memory rows without waiting for disk");
-assert.doesNotMatch(showChatsBody, /ThreadCache\.load\(/,
+assert.doesNotMatch(retainedChatsBody, /ThreadCache\.load\(/,
   "Chats navigation must never perform a synchronous encrypted disk-cache read");
 
 
