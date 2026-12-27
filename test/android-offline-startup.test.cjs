@@ -12,6 +12,20 @@ const nodeRuntimePath = path.join(
   "com", "omega", "messenger", "NodeRuntime.kt"
 );
 const nodeRuntime = fs.readFileSync(nodeRuntimePath, "utf8");
+const updatesPath = path.join(
+  __dirname, "..", "android", "app", "src", "main", "java",
+  "com", "omega", "messenger", "MessengerUpdates.kt"
+);
+const updatesSource = fs.readFileSync(updatesPath, "utf8");
+assert.match(updatesSource, /omega_check=\$\{System\.currentTimeMillis\(\)\}/,
+  "every update check must bypass stale CDN manifest responses");
+assert.match(updatesSource, /connection\.useCaches = false/,
+  "manifest requests must disable URLConnection caching");
+assert.match(updatesSource, /Cache-Control", "no-cache, no-store, max-age=0"/,
+  "manifest requests must explicitly forbid cached responses");
+assert.match(updatesSource, /Pragma", "no-cache"/,
+  "manifest requests must send legacy no-cache directive");
+
 
 // Startup must render a usable local screen instead of leaving the user on the
 // full-screen runtime bootstrap page. Login actions stay disabled until ready.
