@@ -54,6 +54,34 @@ assert.match(nodeRuntime, /Thread\(\{ startOnWorker\(appContext, onStatus\) \}/,
 assert.match(nodeRuntime, /private fun startOnWorker\(appContext: Context, onStatus: \(String\) -> Unit\)/,
   "runtime bootstrap work must be isolated from the UI-thread entry point");
 
+// A saved account's encrypted inbox must paint while the native runtime
+// starts, rather than waiting for FCA bridge readiness.
+const runtimeStart = source.indexOf("private fun startMessengerRuntime()");
+const prewarmStart = source.indexOf("private fun preloadCachedInboxBeforeRuntime()");
+assert.notEqual(prewarmStart, -1, "cached inbox prewarm must exist");
+const runtimeEnd = source.indexOf("\n    private fun ", runtimeStart + 20);
+const runtimeBody = source.slice(runtimeStart, runtimeEnd);
+assert.ok(runtimeBody.indexOf("preloadCachedInboxBeforeRuntime()") <
+  runtimeBody.indexOf("NodeRuntime.start(this)"),
+  "cached inbox prewarm must start before the native runtime");
+const prewarmEnd = source.indexOf("\n    private fun startMessengerRuntime()", prewarmStart);
+const prewarmBody = source.slice(prewarmStart, prewarmEnd);
+assert.match(prewarmBody, /SessionVault\.load\(this@MainActivity\)/,
+  "prewarm must resolve the locally saved account without waiting for FCA");
+assert.match(prewarmBody, /ThreadCache\.load\(this@MainActivity, stored\.userId, "INBOX"\)/,
+  "prewarm must read the account-encrypted inbox snapshot");
+assert.match(prewarmBody, /showChats\(refreshRemote = false\)/,
+  "cached inbox must render without a premature network refresh");
+const showChatsStart = source.indexOf("private fun showChats(");
+const showChatsEnd = source.indexOf("\n    private fun scheduleEventDrivenInboxRefresh", showChatsStart);
+const showChatsBody = source.slice(showChatsStart, showChatsEnd);
+assert.match(showChatsBody, /startupCachedThreadsUserId == sessionUserId/,
+  "initial inbox rendering must use the preloaded snapshot");
+assert.match(showChatsBody, /if \(refreshRemote\) refreshThreads\(onThreadsLoaded\)/,
+  "normal network refresh must remain enabled after session validation");
+assert.match(source, /"chats" -> refreshThreads\(\)/,
+  "session validation must refresh an already visible cached inbox without rebuilding it");
+
 // A transient Facebook DNS/network failure must keep the local cached inbox
 // visible, retain the account identity, and retry session restoration quietly.
 const restoreStart = source.indexOf("private fun restoreOrShowLogin()");
