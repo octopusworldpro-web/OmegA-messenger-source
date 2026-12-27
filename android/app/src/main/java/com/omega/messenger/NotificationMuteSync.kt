@@ -15,6 +15,7 @@ object NotificationMuteSync {
     private val lock = Any()
     private val lastSnapshotAt = ConcurrentHashMap<String, Long>()
     private val lastTargetAt = ConcurrentHashMap<String, Long>()
+    private val lastInboxRefreshAt = ConcurrentHashMap<String, Long>()
     private val serverThreads = ConcurrentHashMap<String, JSONObject>()
 
     fun threadIds(items: JSONArray): List<String> {
@@ -206,6 +207,72 @@ object NotificationMuteSync {
         } catch (error: Exception) {
             AppDebugLog.recordException("WARN", "NOTIFICATIONS",
                 "Could not verify Messenger mute state after update", error)
+            false
+        }
+    }
+
+    /**
+     * Reconcile cached inbox conversations against Facebook's live thread-info endpoint.
+     * E2EE display IDs resolve through serverThreadKey and are updated as aliases.
+     * Must be called from a worker thread; this interval does not depend on message events.
+     */
+    fun refreshAll(context: Context, userId: String, visibleRows: JSONArray? = null): Boolean {
+        if (userId.isBlank()) return false
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            val last = lastInboxRefreshAt[userId] ?: 0L
+            if (now - last < 30_000L) return false
+            lastInboxRefreshAt[userId] = now
+        }
+
+        return try {
+            val cached = ThreadCache.load(context, userId, "INBOX") ?: JSONArray()
+            val rowsByDisplayId = LinkedHashMap<String, JSONObject>()
+            for (source in listOf(cached, visibleRows ?: JSONArray())) {
+                for (index in 0 until source.length()) {
+                    val row = source.optJSONObject(index) ?: continue
+                    val displayId = row.optString("threadID")
+                        .ifBlank { row.optString("threadId") }
+                        .ifBlank { row.optString("id") }
+                    if (displayId.isBlank() || displayId == "null") continue
+                    rowsByDisplayId[displayId] = JSONObject(row.toString())
+                }
+            }
+
+            val aliasesByServerId = LinkedHashMap<String, LinkedHashSet<String>>()
+            for ((displayId, row) in rowsByDisplayId) {
+                val explicitServerId = row.optString("serverThreadKey").trim()
+                val serverId = explicitServerId.takeIf { it.matches(Regex("\\d{1,30}")) }
+                    ?: displayId.takeIf { it.matches(Regex("\\d{1,30}")) }
+                    ?: continue
+                aliasesByServerId.getOrPut(serverId) { linkedSetOf(serverId) }.add(displayId)
+            }
+            if (aliasesByServerId.isEmpty()) return false
+
+            var changed = false
+            val entries = aliasesByServerId.entries.toList().take(80)
+            for (batch in entries.chunked(40)) {
+                val response = FcaBridgeClient.call(
+                    "threadMuteStatus",
+                    JSONObject().put("threadIds", JSONArray(batch.map { it.key })),
+                    20_000
+                )
+                val serverRows = response.optJSONObject("threads") ?: JSONObject()
+                for (entry in batch) {
+                    val info = serverRows.optJSONObject(entry.key) ?: continue
+                    // Missing metadata is not proof of "unmuted"; keep last verified state.
+                    if (!info.has("muteUntil")) continue
+                    updateServerThread(context, userId, entry.key, info.opt("muteUntil"), now, entry.value)
+                    changed = true
+                }
+            }
+            AppDebugLog.record("INFO", "NOTIFICATIONS",
+                "Reconciled Facebook mute state for \${entries.size} inbox conversations")
+            changed
+        } catch (error: Exception) {
+            synchronized(lock) { lastInboxRefreshAt.remove(userId) }
+            AppDebugLog.recordException("WARN", "NOTIFICATIONS",
+                "Facebook inbox mute reconciliation failed; retaining last verified state", error)
             false
         }
     }
