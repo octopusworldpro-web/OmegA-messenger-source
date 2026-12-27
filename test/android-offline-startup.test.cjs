@@ -36,6 +36,10 @@ assert.notEqual(createEnd, -1);
 const createBody = source.slice(createStart, createEnd);
 assert.doesNotMatch(createBody, /showLogin\\(null\\)/,
   "startup must not flash the login page while checking a saved session");
+assert.match(createBody, /setContentView\\(root\\)\\s*showStartupSplash\\(\\)/,
+  "the launch window must show a branded surface immediately instead of a blank black root");
+assert.match(source, /private fun showStartupSplash\\(\\)/,
+  "the startup splash must be a local view and must not depend on network assets");
 assert.match(source, /if \(stored == null\) \{\s*handler\.post \{ showLogin\(null\) \}/,
   "show login only after background session lookup confirms there is no saved session");
 const loginStart = source.indexOf("private fun showLogin(errorText: String?)");
