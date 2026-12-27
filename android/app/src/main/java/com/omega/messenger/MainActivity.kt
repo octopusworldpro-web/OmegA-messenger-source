@@ -2463,7 +2463,7 @@ open class MainActivity : Activity() {
                 }
                 if (!changed) return@post
                 threadItems = updated
-                renderThreadRows()
+                if (currentScreen == "chats") renderThreadRows()
                 val accountId = userId
                 val folderKey = folder
                 val snapshotToSave = JSONArray(updated.toString())
