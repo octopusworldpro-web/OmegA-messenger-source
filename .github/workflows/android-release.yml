@@ -245,13 +245,10 @@ jobs:
             OOMEGA_VERSION_CODE: ${{ steps.version.outputs.version_code }}
             OOMEGA_APK_SHA256: ${{ steps.verify.outputs.apk_sha256 }}
 
-            [FIX] Verify Mute/Unmute against Messenger server state, including E2EE conversations resolved through their server thread keys.
-            [FIX] Reconcile MQTT mute-state changes immediately and refresh the visible inbox without waiting for another message.
-            [FIX] Keep mute-aware notifications synchronized with Messenger settings, including encrypted conversations and eligible self-mentions.
-            [FIX] Improve inbox loading, pagination, message history persistence, reply context, and offline reconnect recovery.
-            [FIX] Improve E2EE inbox discovery, session restoration, encrypted local history, and secure storage handling.
-            [FIX] Stabilize Chat Heads, floating conversations, attachment rendering, and APK download recovery.
-            [SAFETY] Keep Android use user-controlled; disable bot scheduling, humanizer behavior, auto-login and remote control, and stop on Facebook security checkpoints.
+            [উন্নতি] বার্তা ও কথোপকথন লোডিং আরও মসৃণ করা হয়েছে।
+            [সংশোধন] E2EE, নোটিফিকেশন ও সেশন পুনরুদ্ধারের উন্নতি।
+            [উন্নতি] স্থিতিশীলতা ও পারফরম্যান্সের বিভিন্ন সমস্যা সমাধান।
+
           files: ${{ steps.version.outputs.apk_dir }}/omega-messenger-stable.apk
 
       - name: Publish Stable update manifest
