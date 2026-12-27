@@ -27,10 +27,17 @@ assert.match(updatesSource, /Pragma", "no-cache"/,
   "manifest requests must send legacy no-cache directive");
 
 
-// Startup must render a usable local screen instead of leaving the user on the
-// full-screen runtime bootstrap page. Login actions stay disabled until ready.
-assert.match(source, /showLogin\(null\)\s*if \(isChatHeadWindow\)/,
-  "the local sign-in shell must be shown before runtime startup");
+// Existing saved sessions must be checked silently in the background. Do not
+// render the sign-in page until runtime readiness confirms no saved session.
+const createStart = source.indexOf("override fun onCreate(savedInstanceState: Bundle?)");
+const createEnd = source.indexOf("protected fun routeToChatHeadConversation", createStart);
+assert.notEqual(createStart, -1);
+assert.notEqual(createEnd, -1);
+const createBody = source.slice(createStart, createEnd);
+assert.doesNotMatch(createBody, /showLogin\\(null\\)/,
+  "startup must not flash the login page while checking a saved session");
+assert.match(source, /if \(stored == null\) \{\s*handler\.post \{ showLogin\(null\) \}/,
+  "show login only after background session lookup confirms there is no saved session");
 const loginStart = source.indexOf("private fun showLogin(errorText: String?)");
 const loginEnd = source.indexOf("private fun ", loginStart + 20);
 assert.notEqual(loginStart, -1, "local sign-in screen must exist");
@@ -121,10 +128,15 @@ assert.match(source, /if \(!wasAtBottom && senderId != sessionUserId\) showIncom
 assert.match(source, /row\.tag = "omega_message_" \+ message\.optString\("messageID"\)/,
   "Rendered message rows must be addressable by message ID");
 
-assert.match(source, /sourceHasRealPreview/,
-  "E2EE inbox merge must distinguish real previews from generic placeholders");
-assert.match(source, /existingPreviewIsPlaceholder/,
-  "A real E2EE preview must replace generic Messenger placeholders");
+const e2eeMergeStart = source.indexOf("private fun mergeE2EEThreads(");
+const e2eeMergeEnd = source.indexOf("private fun participantId(", e2eeMergeStart);
+assert.notEqual(e2eeMergeStart, -1);
+assert.notEqual(e2eeMergeEnd, -1);
+const e2eeMergeBody = source.slice(e2eeMergeStart, e2eeMergeEnd);
+assert.match(e2eeMergeBody, /if \(existing\.optString\("snippet"\)\.isBlank\(\) && sourceSnippet\.isNotBlank\(\)\)/,
+  "E2EE merge must retain Stable 0.1.8 personal inbox preview behavior");
+assert.doesNotMatch(e2eeMergeBody, /sourceHasRealPreview|existingPreviewIsPlaceholder/,
+  "do not apply the newer preview merge override that regressed Stable inbox behavior");
 assert.match(source, /private fun enrichE2EEThreadPreviews\(/,
   "E2EE inbox rows must hydrate previews from the encrypted local message cache");
 assert.match(source, /MessageCache\.load\(this, userId, threadId\)/,
