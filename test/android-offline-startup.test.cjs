@@ -36,7 +36,7 @@ assert.notEqual(createEnd, -1);
 const createBody = source.slice(createStart, createEnd);
 assert.doesNotMatch(createBody, /showLogin\(null\)/,
   "startup must not flash the login page while checking a saved session");
-assert.ok(createBody.includes("setContentView(root)\\n        showStartupSplash()"),
+assert.ok(createBody.includes("setContentView(root)\n        showStartupSplash()"),
   "the launch window must show a branded surface immediately instead of a blank black root");
 assert.ok(source.includes("private fun showStartupSplash()"),
   "the startup splash must be a local view and must not depend on network assets");
