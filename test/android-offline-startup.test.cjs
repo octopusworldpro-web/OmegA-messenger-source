@@ -236,7 +236,7 @@ assert.ok(openConversationBody.indexOf("cacheChatsScreenIfVisible()") <
 const backStart = source.indexOf("private fun handleBackNavigation()");
 const backEnd = source.indexOf("\n    override fun onStart()", backStart);
 const backBody = source.slice(backStart, backEnd);
-assert.match(backBody, /currentScreen == "conversation"[\s\\S]{0,300}else showChats\\(currentFolder\\)/,
+assert.match(backBody, /currentScreen == "conversation"[\s\S]{0,300}else showChats\(currentFolder\)/,
   "Back from a conversation must return through the cached inbox restoration path");
 
 
