@@ -472,8 +472,8 @@ open class MainActivity : Activity() {
             window.setLayout(width, height)
             window.setGravity(Gravity.CENTER)
         }
-        // Render the usable local sign-in shell immediately; runtime bootstrap continues off the UI thread.
-        showLogin(null)
+        // Keep the launch surface empty while the saved session is checked in the background.
+        // A login screen is rendered only after runtime readiness confirms there is no saved session.
         if (isChatHeadWindow) {
             root.alpha = 0f
             root.scaleX = 0.96f
@@ -2279,21 +2279,7 @@ open class MainActivity : Activity() {
                     }
                     existing.put("participantIDs", participantIDs)
                 }
-                val existingSnippet = existing.optString("snippet").trim()
-                val sourceHasRealPreview = sourceSnippet.isNotBlank() &&
-                    !isEncryptedPlaceholderName(sourceSnippet) &&
-                    !sourceSnippet.equals("End-to-end encrypted conversation", true)
-                val existingPreviewIsPlaceholder = existingSnippet.isBlank() ||
-                    isEncryptedPlaceholderName(existingSnippet) ||
-                    existingSnippet.equals("End-to-end encrypted conversation", true)
-                val existingTimestamp = maxOf(
-                    existing.optLong("lastMessageTimestamp", 0L),
-                    existing.optLong("timestamp", 0L)
-                )
-                if (sourceHasRealPreview && (existingPreviewIsPlaceholder || timestamp >= existingTimestamp)) {
-                    existing.put("snippet", sourceSnippet)
-                    existing.put("lastMessageTimestamp", timestamp)
-                }
+                if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
                 if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
                 continue
             }
@@ -2552,19 +2538,11 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (!changed || sessionUserId != userId) return@execute
+                ThreadCache.save(this, userId, folder, source)
                 AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${ids.size})")
                 handler.post {
                     if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
-                        val merged = mergeThreadPages(source, threadItems)
-                        threadItems = merged
-                        renderThreadRows()
-                        val snapshot = JSONArray(merged.toString())
-                        threadIo.execute {
-                            try { ThreadCache.save(this, userId, folder, snapshot) }
-                            catch (error: Exception) {
-                                AppDebugLog.record("WARN", "INBOX", "Enriched inbox cache save failed: " + safeMessage(error).take(120))
-                            }
-                        }
+                        threadItems = source; renderThreadRows()
                     }
                 }
             } catch (error: Exception) {
