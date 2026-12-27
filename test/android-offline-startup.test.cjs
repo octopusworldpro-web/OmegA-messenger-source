@@ -7,6 +7,31 @@ const activityPath = path.join(
   "com", "omega", "messenger", "MainActivity.kt"
 );
 const source = fs.readFileSync(activityPath, "utf8");
+const nodeRuntimePath = path.join(
+  __dirname, "..", "android", "app", "src", "main", "java",
+  "com", "omega", "messenger", "NodeRuntime.kt"
+);
+const nodeRuntime = fs.readFileSync(nodeRuntimePath, "utf8");
+
+// Startup must render a usable local screen instead of leaving the user on the
+// full-screen runtime bootstrap page. Login actions stay disabled until ready.
+assert.match(source, /showLogin\(null\)\s*if \(isChatHeadWindow\)/,
+  "the local sign-in shell must be shown before runtime startup");
+const loginStart = source.indexOf("private fun showLogin(errorText: String?)");
+const loginEnd = source.indexOf("private fun ", loginStart + 20);
+assert.notEqual(loginStart, -1, "local sign-in screen must exist");
+assert.notEqual(loginEnd, -1, "local sign-in screen must have a boundary");
+const loginBody = source.slice(loginStart, loginEnd);
+assert.doesNotMatch(loginBody, /root\.addView\(runtimeStatus\)/,
+  "the blocking runtime status page must not be embedded in the local sign-in shell");
+assert.match(loginBody, /isEnabled = runtimeReady/,
+  "sign-in actions must remain disabled until the bridge is ready");
+assert.match(source, /runtimeReady = true/,
+  "the sign-in actions must be enabled only after the FCA bridge handshake");
+assert.match(nodeRuntime, /Thread\(\{ startOnWorker\(appContext, onStatus\) \}/,
+  "runtime extraction and native loading must run on a background worker");
+assert.match(nodeRuntime, /private fun startOnWorker\(appContext: Context, onStatus: \(String\) -> Unit\)/,
+  "runtime bootstrap work must be isolated from the UI-thread entry point");
 const start = source.indexOf("private fun verifyStableReleaseBeforeStart()");
 const end = source.indexOf("private fun scheduleStableExpiry(", start);
 assert.notEqual(start, -1, "Stable release startup gate must exist");
