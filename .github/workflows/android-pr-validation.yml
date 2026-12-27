@@ -1,0 +1,122 @@
+name: OmegA Messenger Android PR Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "src/**"
+      - "test/**"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/**"
+      - ".github/workflows/android-pr-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omega-android-pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: FCA tests and Android debug build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Apply repository native-build compatibility patch
+        run: node scripts/patch-node-gyp-tar8.cjs
+
+      - name: Run FCA and Android regression tests
+        run: npm test
+
+      - name: Bundle FCA for the embedded Node runtime
+        run: |
+          npx esbuild src/index.ts --bundle --platform=node --format=cjs --minify --outfile=android/app/src/main/assets/node/omega-fca.cjs --external:sqlite3 --external:@signalapp/libsignal-client --external:pg-hstore --external:pg --external:mysql2 --external:mariadb --external:tedious --external:oracledb --external:ibm_db --external:snowflake-sdk
+          test -s android/app/src/main/assets/node/omega-fca.cjs
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_HOME"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install Android platform and NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
+
+      - name: Fetch and verify embedded Node.js Android runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="24.22.1-0"
+          ARCHIVE="$RUNNER_TEMP/nodejs-mobile-android-$VERSION.zip"
+          URL="https://github.com/fogtape/nodejs-mobile/releases/download/v$VERSION/nodejs-mobile-android-$VERSION.zip"
+          curl --fail --location --retry 3 "$URL" --output "$ARCHIVE"
+          echo "d6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250  $ARCHIVE" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/nodejs-mobile"
+          unzip -q "$ARCHIVE" -d "$RUNNER_TEMP/nodejs-mobile"
+          LIB="$(find "$RUNNER_TEMP/nodejs-mobile" -type f -path "*/arm64-v8a/libnode.so" -print -quit)"
+          test -n "$LIB"
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp "$LIB" android/app/src/main/jniLibs/arm64-v8a/libnode.so
+          HEADER="$(find "$RUNNER_TEMP/nodejs-mobile" -type f -name node.h -print -quit)"
+          test -n "$HEADER"
+          mkdir -p android/app/src/main/cpp/libnode/include/node
+          cp -R "$(dirname "$HEADER")/." android/app/src/main/cpp/libnode/include/node/
+          test -s android/app/src/main/cpp/libnode/include/node/node.h
+
+      - name: Set up Go for Messenger E2EE
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+          cache-dependency-path: android/e2ee/go.sum
+
+      - name: Test and build Messenger E2EE Android AAR
+        shell: bash
+        working-directory: android/e2ee
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          go test ./...
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          gomobile init
+          mkdir -p ../app/libs
+          gomobile bind -target=android/arm64 -androidapi 30 -javapkg=com.omega.messenger.e2ee -ldflags="-s -w" -o ../app/libs/omega-e2ee.aar ./mobile
+          test -s ../app/libs/omega-e2ee.aar
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Compile Android debug APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
