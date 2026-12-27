@@ -2203,6 +2203,9 @@ open class MainActivity : Activity() {
                 if (items.length() > 0 || requestedFolder != "INBOX") {
                     ThreadCache.save(this, requestedUser, requestedFolder, items)
                 }
+                if (requestedFolder == "INBOX") {
+                    NotificationMuteSync.refreshAll(this, requestedUser, items)
+                }
                 handler.post {
                     if (sessionUserId == requestedUser && currentScreen == "chats" && currentFolder == requestedFolder) {
                         threadItems = items
