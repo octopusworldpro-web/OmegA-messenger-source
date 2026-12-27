@@ -206,3 +206,15 @@ assert.match(serviceSource,
 const foregroundSignals = source.match(/sendBackgroundServiceAction\(BackgroundMessagingService\.ACTION_FOREGROUND\)/g) || [];
 assert.ok(foregroundSignals.length >= 4,
   "saved-session restore and all interactive login paths must claim foreground ownership before E2EE startup");
+
+
+// When Android recreates the Activity while the process-wide Node runtime is
+// still booting, the new screen must replace the stale Activity's status listener.
+assert.match(nodeRuntime, /@Volatile private var statusListener: \(\(String\) -> Unit\)\? = null/,
+  "Node runtime must retain the currently visible Activity status listener");
+assert.match(nodeRuntime, /statusListener = onStatus[\s\S]{0,220}if \(!started\.compareAndSet\(false, true\)\)/,
+  "every Activity must attach its status listener even when Node is already running");
+assert.match(nodeRuntime, /mainHandler\.post \{ statusListener\?\.invoke\(lastStatus\) \}/,
+  "a reattached Activity must immediately receive the current runtime state");
+assert.match(nodeRuntime, /mainHandler\.post \{ \(statusListener \?: callback\)\.invoke\(value\) \}/,
+  "runtime-ready and failure updates must be delivered to the latest Activity");
