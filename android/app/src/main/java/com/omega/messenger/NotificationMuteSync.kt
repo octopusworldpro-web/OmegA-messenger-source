@@ -290,11 +290,21 @@ object NotificationMuteSync {
             val fresh = rows.optJSONObject(index) ?: continue
             val id = fresh.optString("threadID").ifBlank { fresh.optString("threadId") }
             if (id.isBlank()) continue
-            val muteUntil = if (fresh.has("muteUntil")) fresh.opt("muteUntil") else JSONObject.NULL
-            serverThreads["$userId:$id"] = JSONObject(fresh.toString())
-                .put("_muteSnapshotAt", now)
-            val old = byId[id]
-            if (old != null) old.put("muteUntil", muteUntil)
+            // An omitted field is an incomplete response, not an authoritative unmute.
+            if (!fresh.has("muteUntil")) continue
+            val muteUntil = fresh.opt("muteUntil")
+            val verified = JSONObject(fresh.toString()).put("_muteSnapshotAt", now)
+            serverThreads["$userId:$id"] = verified
+            for (old in byId.values) {
+                val displayId = old.optString("threadID").ifBlank { old.optString("threadId") }
+                if (displayId == id || old.optString("serverThreadKey") == id) {
+                    old.put("muteUntil", muteUntil)
+                    if (displayId.isNotBlank() && displayId != "null") {
+                        serverThreads["$userId:$displayId"] = JSONObject(verified.toString())
+                            .put("threadID", displayId)
+                    }
+                }
+            }
         }
         if (byId.isNotEmpty()) ThreadCache.save(context, userId, "INBOX", JSONArray(byId.values))
     }
