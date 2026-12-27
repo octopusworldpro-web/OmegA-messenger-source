@@ -62,5 +62,13 @@ assert.match(source, /sourceHasRealPreview/,
   "E2EE inbox merge must distinguish real previews from generic placeholders");
 assert.match(source, /existingPreviewIsPlaceholder/,
   "A real E2EE preview must replace generic Messenger placeholders");
+const placeholderStart = source.indexOf("private fun isEncryptedPlaceholderName(");
+const placeholderEnd = source.indexOf("private fun participantTitle(", placeholderStart);
+assert.notEqual(placeholderStart, -1);
+const placeholderBody = source.slice(placeholderStart, placeholderEnd);
+assert.match(placeholderBody, /name\.equals\("Messenger", true\)/,
+  "Generic Messenger labels must be treated as unresolved E2EE names");
+assert.match(placeholderBody, /name\.equals\("Facebook user", true\)/,
+  "Generic Facebook user labels must be treated as unresolved E2EE names");
 
 console.log("Android offline startup and incoming-message regression tests passed");
