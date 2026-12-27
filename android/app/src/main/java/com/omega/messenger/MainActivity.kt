@@ -7037,8 +7037,10 @@ open class MainActivity : Activity() {
     private fun isEncryptedPlaceholderName(value: String): Boolean {
         val name = value.trim()
         return name.equals("Encrypted", true) || name.startsWith("Encrypted chat ·", true) ||
-            name.startsWith("Encrypted group ·", true) || name.equals("Messenger conversation", true) ||
-            name.equals("Conversation Messenger", true)
+            name.startsWith("Encrypted group ·", true) || name.equals("Messenger", true) ||
+            name.equals("Facebook user", true) || name.equals("Unknown user", true) ||
+            name.equals("End-to-end encrypted conversation", true) ||
+            name.equals("Messenger conversation", true) || name.equals("Conversation Messenger", true)
     }
 
     private fun participantTitle(participants: JSONArray): String {
