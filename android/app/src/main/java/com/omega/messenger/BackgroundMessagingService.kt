@@ -109,9 +109,10 @@ class BackgroundMessagingService : Service() {
                 } else ensureRuntimeAndSession()
             }
             ACTION_FOREGROUND -> {
+                // The foreground Activity owns FCA session restoration and E2EE startup.
+                // Do not race it with a second background login using an older saved cookie.
                 appVisible = true
                 pollGeneration.incrementAndGet()
-                if (!sessionReady) ensureRuntimeAndSession()
             }
             ACTION_REPLY -> {
                 appVisible = false
@@ -187,7 +188,11 @@ class BackgroundMessagingService : Service() {
                     userId = restoredId
                     sessionReady = true
                     runtimeRestartAttempts.set(0)
-                    startE2EEBridge(StoredFcaSession(refreshed.ifBlank { stored.cookie }, restoredId))
+                    if (!appVisible) {
+                        // Only restore E2EE from the background service when no Activity owns it.
+                        // The foreground Activity starts the bridge with its freshly validated session.
+                        startE2EEBridge(StoredFcaSession(refreshed.ifBlank { stored.cookie }, restoredId))
+                    }
                     updateServiceNotification("Connected • waiting for messages")
                     sendPendingReplies()
                     startPollingIfNeeded()
