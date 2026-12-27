@@ -1798,7 +1798,7 @@ open class MainActivity : Activity() {
         conversationStatusLabel = null
         conversationPresenceDot = null
         root.animate().cancel()
-        val cachedChildren = if (folder == previousFolder && previousScreen != "loading") cachedChatsScreenChildren else null
+        val cachedChildren = if (folder == previousFolder && previousScreen == "conversation") cachedChatsScreenChildren else null
         if (cachedChildren != null) {
             root.removeAllViews()
             cachedChildren.forEach { child ->
@@ -7222,7 +7222,8 @@ open class MainActivity : Activity() {
     }
 
     private fun showPeople() {
-        cacheChatsScreenIfVisible()
+        // Do not retain inbox views when navigating to non-conversation screens.
+        cachedChatsScreenChildren = null
         currentScreen = "people"
         root.animate().cancel()
         root.removeAllViews()
@@ -7865,7 +7866,8 @@ open class MainActivity : Activity() {
     }
 
     private fun showNotifications() {
-        cacheChatsScreenIfVisible()
+        // Do not retain inbox views when navigating to non-conversation screens.
+        cachedChatsScreenChildren = null
         currentScreen = "notifications"
         root.animate().cancel()
         root.removeAllViews()
@@ -8893,7 +8895,8 @@ open class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        cacheChatsScreenIfVisible()
+        // Do not retain inbox views when navigating to non-conversation screens.
+        cachedChatsScreenChildren = null
         currentScreen = "settings"
         root.animate().cancel()
         root.removeAllViews()
