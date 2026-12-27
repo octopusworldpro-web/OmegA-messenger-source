@@ -890,6 +890,35 @@ open class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 info?.versionCode?.toLong() ?: 0L
             }
+
+        // A Stable install must not wait for the release-manifest network request
+        // before opening the local messaging runtime. Enforce the last verified
+        // expiry decision first; a remote refresh below can still lock an expired build.
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val cachedLatestCode = prefs.getLong("stable_latest_code", 0L)
+        val cachedDeadline = prefs.getLong("stable_expiry_at", 0L)
+        val cachedServerNow = prefs.getLong("stable_server_now", 0L)
+        val cachedElapsed = prefs.getLong("stable_checked_elapsed", -1L)
+        val cachedWall = prefs.getLong("stable_checked_wall", 0L)
+        val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
+            cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
+        } else {
+            System.currentTimeMillis().coerceAtLeast(cachedWall)
+        }
+        val cachedLocked = prefs.getBoolean("stable_locked", false) ||
+            (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
+        if (cachedLatestCode in 1L..installedCode) {
+            prefs.edit().putBoolean("stable_locked", false).apply()
+        }
+        if (cachedLocked && cachedLatestCode > installedCode) {
+            showStableLockedScreen()
+            return
+        }
+
+        // Start from local assets/cache immediately. The release manifest remains
+        // validated by MessengerUpdates.latest() and is refreshed independently.
+        startMessengerRuntime()
+
         io.execute {
             try {
                 val latest = MessengerUpdates.latest("stable")
@@ -905,41 +934,16 @@ open class MainActivity : Activity() {
                     .putLong("stable_expiry_at", if (latest.versionCode > installedCode) latest.publishedAtMillis + 7L * 24L * 60L * 60L * 1000L else 0L)
                     .apply()
                 handler.post {
-                    if (expired) showStableLockedScreen()
-                    else {
+                    if (expired) {
+                        showStableLockedScreen()
+                    } else {
                         scheduleStableExpiry(latest, installedCode)
                         scheduleStableReleaseMonitor(installedCode)
-                        startMessengerRuntime()
                     }
                 }
             } catch (error: Exception) {
-                AppDebugLog.record("WARN", "UPDATES", "Stable release validity check failed: ${safeMessage(error)}")
-                val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-                val cachedLatestCode = prefs.getLong("stable_latest_code", 0L)
-                val cachedDeadline = prefs.getLong("stable_expiry_at", 0L)
-                val cachedServerNow = prefs.getLong("stable_server_now", 0L)
-                val cachedElapsed = prefs.getLong("stable_checked_elapsed", -1L)
-                val cachedWall = prefs.getLong("stable_checked_wall", 0L)
-                val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
-                    cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
-                } else {
-                    System.currentTimeMillis().coerceAtLeast(cachedWall)
-                }
-                val locked = prefs.getBoolean("stable_locked", false) ||
-                    (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
-                if (cachedLatestCode <= installedCode && cachedLatestCode > 0L) {
-                    prefs.edit().putBoolean("stable_locked", false).apply()
-                } else if (locked) {
-                    prefs.edit().putBoolean("stable_locked", true).apply()
-                }
-                handler.post {
-                    if (locked && cachedLatestCode > installedCode) showStableLockedScreen()
-                    else {
-                        AppDebugLog.record("WARN", "UPDATES", "Stable expiry check unavailable; using cached state: ${safeMessage(error)}")
-                        android.util.Log.w("OmegAUpdates", "Stable expiry check unavailable; continuing with cached state", error)
-                        startMessengerRuntime()
-                    }
-                }
+                AppDebugLog.record("WARN", "UPDATES", "Stable release validity refresh failed; local startup already continued: ${safeMessage(error)}")
+                android.util.Log.w("OmegAUpdates", "Stable release validity refresh failed; local startup already continued", error)
             }
         }
     }
