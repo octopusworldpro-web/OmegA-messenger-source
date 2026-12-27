@@ -2552,11 +2552,19 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (!changed || sessionUserId != userId) return@execute
-                ThreadCache.save(this, userId, folder, source)
                 AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${ids.size})")
                 handler.post {
                     if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
-                        threadItems = source; renderThreadRows()
+                        val merged = mergeThreadPages(source, threadItems)
+                        threadItems = merged
+                        renderThreadRows()
+                        val snapshot = JSONArray(merged.toString())
+                        threadIo.execute {
+                            try { ThreadCache.save(this, userId, folder, snapshot) }
+                            catch (error: Exception) {
+                                AppDebugLog.record("WARN", "INBOX", "Enriched inbox cache save failed: " + safeMessage(error).take(120))
+                            }
+                        }
                     }
                 }
             } catch (error: Exception) {
