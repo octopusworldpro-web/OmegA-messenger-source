@@ -153,3 +153,24 @@ assert.match(placeholderBody, /name\.equals\("Facebook user", true\)/,
   "Generic Facebook user labels must be treated as unresolved E2EE names");
 
 console.log("Android offline startup and incoming-message regression tests passed");
+
+
+// Foreground Activity must own FCA/E2EE startup. The background service must
+// not race it with a second login or an E2EE bridge initialized from stale cookies.
+const serviceSource = fs.readFileSync(path.join(
+  __dirname, "..", "android", "app", "src", "main", "java",
+  "com", "omega", "messenger", "BackgroundMessagingService.kt"
+), "utf8");
+const foregroundActionStart = serviceSource.indexOf("ACTION_FOREGROUND -> {");
+const foregroundActionEnd = serviceSource.indexOf("ACTION_REPLY -> {", foregroundActionStart);
+assert.notEqual(foregroundActionStart, -1);
+assert.notEqual(foregroundActionEnd, -1);
+assert.doesNotMatch(serviceSource.slice(foregroundActionStart, foregroundActionEnd),
+  /ensureRuntimeAndSession\(\)/,
+  "foreground Activity must own FCA session restoration; background service must not race a second login");
+assert.match(serviceSource,
+  /if \(!appVisible\) \{[\s\S]{0,260}startE2EEBridge\(/,
+  "background service may restore E2EE only when the Activity is not visible");
+const foregroundSignals = source.match(/sendBackgroundServiceAction\(BackgroundMessagingService\.ACTION_FOREGROUND\)/g) || [];
+assert.ok(foregroundSignals.length >= 4,
+  "saved-session restore and all interactive login paths must claim foreground ownership before E2EE startup");
