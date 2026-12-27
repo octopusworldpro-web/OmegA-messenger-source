@@ -1,0 +1,85 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const activityPath = path.join(
+  __dirname, "..", "android", "app", "src", "main", "java",
+  "com", "omega", "messenger", "MainActivity.kt"
+);
+const source = fs.readFileSync(activityPath, "utf8");
+const start = source.indexOf("private fun verifyStableReleaseBeforeStart()");
+const end = source.indexOf("private fun scheduleStableExpiry(", start);
+assert.notEqual(start, -1, "Stable release startup gate must exist");
+assert.notEqual(end, -1, "Stable release startup gate must have a clear boundary");
+
+const body = source.slice(start, end);
+const runtimeStart = body.indexOf("startMessengerRuntime()");
+const networkStart = body.indexOf('MessengerUpdates.latest("stable")');
+assert.ok(runtimeStart >= 0, "Stable startup must start the local runtime");
+assert.ok(networkStart > runtimeStart,
+  "Stable runtime startup must not wait for the remote release-manifest request");
+assert.ok(body.indexOf("scheduleStableReleaseMonitor(installedCode)") < networkStart,
+  "Stable expiry monitoring must retry after an offline startup");
+assert.match(body, /stable_locked/,
+  "the previously verified Stable lock decision must still be enforced");
+assert.match(body, /stable_expiry_at/,
+  "cached Stable expiry must still be checked while offline");
+assert.match(body, /if \(expired\)\s*\{\s*showStableLockedScreen\(\)/,
+  "a newly verified expired Stable release must still lock the app");
+assert.match(body, /MessengerUpdates\.latest\("stable"\)/,
+  "the remote manifest must still be refreshed and validated");
+assert.match(body, /verifyBetaReleaseBeforeStart\(\)/,
+  "Beta startup must retain its separate access and expiry verification path");
+
+
+const betaStart = source.indexOf("private fun verifyBetaReleaseBeforeStart()");
+const betaEnd = source.indexOf("private fun scheduleBetaExpiry(", betaStart);
+assert.notEqual(betaStart, -1, "Beta release startup gate must exist");
+assert.notEqual(betaEnd, -1, "Beta release startup gate must have a clear boundary");
+const betaBody = source.slice(betaStart, betaEnd);
+assert.ok(betaBody.indexOf("requireBetaFirstLaunchPassword(installedCode)") <
+  betaBody.indexOf('MessengerUpdates.latest("beta")'),
+  "Beta's local password verification must not wait for the remote manifest");
+assert.ok(betaBody.indexOf("scheduleBetaReleaseMonitor(installedCode)") <
+  betaBody.indexOf('MessengerUpdates.latest("beta")'),
+  "Beta expiry monitoring must retry after an offline startup");
+assert.match(betaBody, /beta_locked/);
+assert.match(betaBody, /beta_expiry_at/);
+assert.match(betaBody, /showBetaLockedScreen\(\)/);
+
+const incomingStart = source.indexOf("private fun showIncomingMessagePopup(");
+const incomingEnd = source.indexOf("private fun applyIncomingMessageEvent(", incomingStart);
+assert.notEqual(incomingStart, -1, "Incoming message popup helper must exist");
+assert.notEqual(incomingEnd, -1, "Incoming message popup helper must have a clear boundary");
+const popupBody = source.slice(incomingStart, incomingEnd);
+assert.match(popupBody, /avatarView\(photo, "", 34\)/,
+  "Popup must show avatar without a sender name");
+assert.match(popupBody, /setOnClickListener/,
+  "Popup must be tappable");
+assert.match(popupBody, /smoothScrollTo/,
+  "Tapping popup must navigate to the exact message");
+assert.match(source, /if \(!wasAtBottom && senderId != sessionUserId\) showIncomingMessagePopup\(message\)/,
+  "Popup must appear only for incoming messages while reading older history");
+assert.match(source, /row\.tag = "omega_message_" \+ message\.optString\("messageID"\)/,
+  "Rendered message rows must be addressable by message ID");
+
+assert.match(source, /sourceHasRealPreview/,
+  "E2EE inbox merge must distinguish real previews from generic placeholders");
+assert.match(source, /existingPreviewIsPlaceholder/,
+  "A real E2EE preview must replace generic Messenger placeholders");
+assert.match(source, /private fun enrichE2EEThreadPreviews\(/,
+  "E2EE inbox rows must hydrate previews from the encrypted local message cache");
+assert.match(source, /MessageCache\.load\(this, userId, threadId\)/,
+  "Preview hydration must use the account-encrypted local history cache");
+assert.match(source, /enrichE2EEThreadPreviews\(requestedUser, requestedFolder, items\)/,
+  "Preview hydration must run after inbox data is rendered");
+const placeholderStart = source.indexOf("private fun isEncryptedPlaceholderName(");
+const placeholderEnd = source.indexOf("private fun participantTitle(", placeholderStart);
+assert.notEqual(placeholderStart, -1);
+const placeholderBody = source.slice(placeholderStart, placeholderEnd);
+assert.match(placeholderBody, /name\.equals\("Messenger", true\)/,
+  "Generic Messenger labels must be treated as unresolved E2EE names");
+assert.match(placeholderBody, /name\.equals\("Facebook user", true\)/,
+  "Generic Facebook user labels must be treated as unresolved E2EE names");
+
+console.log("Android offline startup and incoming-message regression tests passed");

@@ -140,6 +140,8 @@ open class MainActivity : Activity() {
     }
     private var messageListContainer: LinearLayout? = null
     private var messageScroll: ScrollView? = null
+    private var conversationFrame: FrameLayout? = null
+    private var incomingMessagePopup: View? = null
     private var oldestMessagesButton: Button? = null
     private var searchQuery = ""
     private var remoteSearchResults: JSONArray? = null
@@ -890,6 +892,37 @@ open class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 info?.versionCode?.toLong() ?: 0L
             }
+
+        // A Stable install must not wait for the release-manifest network request
+        // before opening the local messaging runtime. Enforce the last verified
+        // expiry decision first; a remote refresh below can still lock an expired build.
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val cachedLatestCode = prefs.getLong("stable_latest_code", 0L)
+        val cachedDeadline = prefs.getLong("stable_expiry_at", 0L)
+        val cachedServerNow = prefs.getLong("stable_server_now", 0L)
+        val cachedElapsed = prefs.getLong("stable_checked_elapsed", -1L)
+        val cachedWall = prefs.getLong("stable_checked_wall", 0L)
+        val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
+            cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
+        } else {
+            System.currentTimeMillis().coerceAtLeast(cachedWall)
+        }
+        val cachedLocked = prefs.getBoolean("stable_locked", false) ||
+            (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
+        if (cachedLatestCode in 1L..installedCode) {
+            prefs.edit().putBoolean("stable_locked", false).apply()
+        }
+        if (cachedLocked && cachedLatestCode > installedCode) {
+            showStableLockedScreen()
+            return
+        }
+
+        // Start from local assets/cache immediately. The release manifest remains
+        // validated by MessengerUpdates.latest() and is refreshed independently.
+        startMessengerRuntime()
+        // Keep retrying the remote lock check if the device starts offline.
+        scheduleStableReleaseMonitor(installedCode)
+
         io.execute {
             try {
                 val latest = MessengerUpdates.latest("stable")
@@ -905,41 +938,16 @@ open class MainActivity : Activity() {
                     .putLong("stable_expiry_at", if (latest.versionCode > installedCode) latest.publishedAtMillis + 7L * 24L * 60L * 60L * 1000L else 0L)
                     .apply()
                 handler.post {
-                    if (expired) showStableLockedScreen()
-                    else {
+                    if (expired) {
+                        showStableLockedScreen()
+                    } else {
                         scheduleStableExpiry(latest, installedCode)
                         scheduleStableReleaseMonitor(installedCode)
-                        startMessengerRuntime()
                     }
                 }
             } catch (error: Exception) {
-                AppDebugLog.record("WARN", "UPDATES", "Stable release validity check failed: ${safeMessage(error)}")
-                val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-                val cachedLatestCode = prefs.getLong("stable_latest_code", 0L)
-                val cachedDeadline = prefs.getLong("stable_expiry_at", 0L)
-                val cachedServerNow = prefs.getLong("stable_server_now", 0L)
-                val cachedElapsed = prefs.getLong("stable_checked_elapsed", -1L)
-                val cachedWall = prefs.getLong("stable_checked_wall", 0L)
-                val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
-                    cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
-                } else {
-                    System.currentTimeMillis().coerceAtLeast(cachedWall)
-                }
-                val locked = prefs.getBoolean("stable_locked", false) ||
-                    (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
-                if (cachedLatestCode <= installedCode && cachedLatestCode > 0L) {
-                    prefs.edit().putBoolean("stable_locked", false).apply()
-                } else if (locked) {
-                    prefs.edit().putBoolean("stable_locked", true).apply()
-                }
-                handler.post {
-                    if (locked && cachedLatestCode > installedCode) showStableLockedScreen()
-                    else {
-                        AppDebugLog.record("WARN", "UPDATES", "Stable expiry check unavailable; using cached state: ${safeMessage(error)}")
-                        android.util.Log.w("OmegAUpdates", "Stable expiry check unavailable; continuing with cached state", error)
-                        startMessengerRuntime()
-                    }
-                }
+                AppDebugLog.record("WARN", "UPDATES", "Stable release validity refresh failed; local startup already continued: ${safeMessage(error)}")
+                android.util.Log.w("OmegAUpdates", "Stable release validity refresh failed; local startup already continued", error)
             }
         }
     }
@@ -993,10 +1001,41 @@ open class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 info?.versionCode?.toLong() ?: 0L
             }
+
+        // Preserve a previously verified Beta expiry lock, but never make a fresh
+        // network manifest request a prerequisite for opening the local app.
+        val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
+        val cachedLatestCode = prefs.getLong("beta_latest_code", 0L)
+        val cachedDeadline = prefs.getLong("beta_expiry_at", 0L)
+        val cachedServerNow = prefs.getLong("beta_server_now", 0L)
+        val cachedElapsed = prefs.getLong("beta_checked_elapsed", -1L)
+        val cachedWall = prefs.getLong("beta_checked_wall", 0L)
+        val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
+            cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
+        } else {
+            System.currentTimeMillis().coerceAtLeast(cachedWall)
+        }
+        val cachedLocked = prefs.getBoolean("beta_locked", false) ||
+            (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
+        if (cachedLatestCode in 1L..installedCode) {
+            prefs.edit().putBoolean("beta_locked", false).apply()
+        }
+        if (cachedLocked && cachedLatestCode > installedCode) {
+            showBetaLockedScreen()
+            return
+        }
+
+        // The password remains locally verified on every Beta version as before.
+        requireBetaFirstLaunchPassword(installedCode)
+        // Keep retrying the remote lock check if the device starts offline.
+        scheduleBetaReleaseMonitor(installedCode)
+
         io.execute {
             try {
                 val latest = MessengerUpdates.latest("beta")
-                val expiryAt = if (latest.versionCode > installedCode) latest.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L else 0L
+                val expiryAt = if (latest.versionCode > installedCode) {
+                    latest.publishedAtMillis + 2L * 24L * 60L * 60L * 1000L
+                } else 0L
                 val expired = expiryAt > 0L && latest.serverNowMillis >= expiryAt
                 ExternalPreferences.get(this@MainActivity, "omega_updates").edit()
                     .putBoolean("beta_locked", expired)
@@ -1012,37 +1051,11 @@ open class MainActivity : Activity() {
                     else {
                         scheduleBetaExpiry(latest, installedCode)
                         scheduleBetaReleaseMonitor(installedCode)
-                        requireBetaFirstLaunchPassword(installedCode)
                     }
                 }
             } catch (error: Exception) {
-                AppDebugLog.record("WARN", "UPDATES", "Beta release validity check failed: ${safeMessage(error)}")
-                val prefs = ExternalPreferences.get(this@MainActivity, "omega_updates")
-                val cachedLatestCode = prefs.getLong("beta_latest_code", 0L)
-                val cachedDeadline = prefs.getLong("beta_expiry_at", 0L)
-                val cachedServerNow = prefs.getLong("beta_server_now", 0L)
-                val cachedElapsed = prefs.getLong("beta_checked_elapsed", -1L)
-                val cachedWall = prefs.getLong("beta_checked_wall", 0L)
-                val estimatedNow = if (cachedElapsed >= 0L && android.os.SystemClock.elapsedRealtime() >= cachedElapsed) {
-                    cachedServerNow + (android.os.SystemClock.elapsedRealtime() - cachedElapsed)
-                } else {
-                    System.currentTimeMillis().coerceAtLeast(cachedWall)
-                }
-                val locked = prefs.getBoolean("beta_locked", false) ||
-                    (cachedLatestCode > installedCode && cachedDeadline > 0L && estimatedNow >= cachedDeadline)
-                if (cachedLatestCode <= installedCode && cachedLatestCode > 0L) {
-                    prefs.edit().putBoolean("beta_locked", false).apply()
-                } else if (locked) {
-                    prefs.edit().putBoolean("beta_locked", true).apply()
-                }
-                handler.post {
-                    if (locked && cachedLatestCode > installedCode) showBetaLockedScreen()
-                    else {
-                        AppDebugLog.record("WARN", "UPDATES", "Beta expiry check unavailable; using cached state: ${safeMessage(error)}")
-                        android.util.Log.w("OmegAUpdates", "Beta expiry check unavailable; continuing with cached state", error)
-                        requireBetaFirstLaunchPassword(installedCode)
-                    }
-                }
+                AppDebugLog.record("WARN", "UPDATES", "Beta release validity refresh failed; local startup already continued: ${safeMessage(error)}")
+                android.util.Log.w("OmegAUpdates", "Beta release validity refresh failed; local startup already continued", error)
             }
         }
     }
@@ -1714,6 +1727,8 @@ open class MainActivity : Activity() {
         val previousScreen = currentScreen
         val previousFolder = currentFolder
         saveConversationPosition()
+        incomingMessagePopup = null
+        conversationFrame = null
         currentScreen = "chats"
         currentFolder = folder
         if (folder != previousFolder || previousScreen == "loading") threadVisibleLimit = 0
@@ -2132,7 +2147,10 @@ open class MainActivity : Activity() {
                         threadLoadError = null
                         renderThreadRows()
                     }
-                    if (requestedFolder == "INBOX") enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
+                    if (requestedFolder == "INBOX") {
+                        enrichInboxThreadProfiles(requestedUser, requestedFolder, items)
+                        enrichE2EEThreadPreviews(requestedUser, requestedFolder, items)
+                    }
                     finishThreadRefresh(onComplete)
                 }
             } catch (error: Exception) {
@@ -2275,7 +2293,21 @@ open class MainActivity : Activity() {
                     }
                     existing.put("participantIDs", participantIDs)
                 }
-                if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
+                val existingSnippet = existing.optString("snippet").trim()
+                val sourceHasRealPreview = sourceSnippet.isNotBlank() &&
+                    !isEncryptedPlaceholderName(sourceSnippet) &&
+                    !sourceSnippet.equals("End-to-end encrypted conversation", true)
+                val existingPreviewIsPlaceholder = existingSnippet.isBlank() ||
+                    isEncryptedPlaceholderName(existingSnippet) ||
+                    existingSnippet.equals("End-to-end encrypted conversation", true)
+                val existingTimestamp = maxOf(
+                    existing.optLong("lastMessageTimestamp", 0L),
+                    existing.optLong("timestamp", 0L)
+                )
+                if (sourceHasRealPreview && (existingPreviewIsPlaceholder || timestamp >= existingTimestamp)) {
+                    existing.put("snippet", sourceSnippet)
+                    existing.put("lastMessageTimestamp", timestamp)
+                }
                 if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
                 continue
             }
@@ -2361,6 +2393,92 @@ open class MainActivity : Activity() {
             }
         }
         return merged
+    }
+
+    private fun enrichE2EEThreadPreviews(userId: String, folder: String, snapshot: JSONArray) {
+        if (userId.isBlank() || folder != "INBOX") return
+        val source = try { JSONArray(snapshot.toString()) } catch (_: Exception) { return }
+        profileIo.execute {
+            val previews = linkedMapOf<String, Pair<String, Long>>()
+            for (index in 0 until source.length()) {
+                val thread = source.optJSONObject(index) ?: continue
+                val threadId = thread.optString("threadID")
+                    .ifBlank { thread.optString("threadId") }
+                    .ifBlank { thread.optString("id") }
+                if (threadId.isBlank() || threadId == "null") continue
+                val type = thread.optInt("threadType", thread.optInt("thread_type", thread.optInt("type", 0)))
+                if (!isE2EEThread(threadId, thread, type)) continue
+                val cached = try { MessageCache.load(this, userId, threadId) } catch (_: Exception) { null } ?: continue
+                var latest: JSONObject? = null
+                var latestTimestamp = 0L
+                for (messageIndex in 0 until cached.length()) {
+                    val message = cached.optJSONObject(messageIndex) ?: continue
+                    val body = message.optString("body").ifBlank { message.optString("text") }.trim()
+                    if (body.equals("Encrypted", true) || body.equals("Encrypted message", true) ||
+                        body.equals("End-to-end encrypted message", true) ||
+                        body.equals("This message is encrypted", true)) continue
+                    val timestamp = messageTimestampMillis(message) ?: 0L
+                    if (timestamp >= latestTimestamp) {
+                        latestTimestamp = timestamp
+                        latest = message
+                    }
+                }
+                val message = latest ?: continue
+                val body = message.optString("body").ifBlank { message.optString("text") }
+                    .replace(Regex("\\s+"), " ").trim().take(120)
+                val attachments = message.optJSONArray("attachments") ?: JSONArray()
+                val previewBody = body.ifBlank {
+                    when (attachments.optJSONObject(0)?.let { attachmentDisplayType(it) }) {
+                        "image" -> "Photo"
+                        "video" -> "Video"
+                        "audio", "voice" -> "Voice message"
+                        "sticker" -> "Sticker"
+                        else -> if (attachments.length() > 0) "Attachment" else ""
+                    }
+                }
+                if (previewBody.isBlank()) continue
+                val prefix = if (message.optString("senderID") == userId) "You: " else ""
+                previews[threadId] = (prefix + previewBody) to latestTimestamp
+            }
+            if (previews.isEmpty()) return@execute
+
+            handler.post {
+                if (sessionUserId != userId || currentFolder != folder || threadItems.length() == 0) return@post
+                val updated = JSONArray(threadItems.toString())
+                var changed = false
+                for (index in 0 until updated.length()) {
+                    val row = updated.optJSONObject(index) ?: continue
+                    val id = row.optString("threadID").ifBlank { row.optString("threadId") }
+                        .ifBlank { row.optString("id") }
+                    val cachedPreview = previews[id] ?: continue
+                    val currentSnippet = row.optString("snippet").trim()
+                    val currentTimestamp = maxOf(
+                        row.optLong("lastMessageTimestamp", 0L),
+                        row.optLong("timestamp", 0L)
+                    )
+                    val placeholder = currentSnippet.isBlank() ||
+                        isEncryptedPlaceholderName(currentSnippet) ||
+                        currentSnippet.equals("End-to-end encrypted conversation", true)
+                    if (placeholder || cachedPreview.second >= currentTimestamp) {
+                        row.put("snippet", cachedPreview.first)
+                        row.put("lastMessageTimestamp", cachedPreview.second)
+                        changed = true
+                    }
+                }
+                if (!changed) return@post
+                threadItems = updated
+                if (currentScreen == "chats") renderThreadRows()
+                val accountId = userId
+                val folderKey = folder
+                val snapshotToSave = JSONArray(updated.toString())
+                io.execute {
+                    try { ThreadCache.save(this, accountId, folderKey, snapshotToSave) }
+                    catch (error: Exception) {
+                        AppDebugLog.record("WARN", "E2EE", "Encrypted inbox previews could not be cached: ${safeMessage(error)}")
+                    }
+                }
+            }
+        }
     }
 
     private fun enrichInboxThreadProfiles(userId: String, folder: String, snapshot: JSONArray) {
@@ -3052,6 +3170,8 @@ open class MainActivity : Activity() {
             }
         }
         val conversationFrame = FrameLayout(this)
+        this.conversationFrame = conversationFrame
+        this.incomingMessagePopup = null
         conversationFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         val oldestButton = actionButton("↑").apply {
             contentDescription = "Go to oldest loaded messages"
@@ -3075,6 +3195,12 @@ open class MainActivity : Activity() {
             val child = scroll.getChildAt(0)
             val atBottom = child != null && scrollY + scroll.height >= child.height - dp(48)
             latestButton.visibility = if (atBottom) View.GONE else View.VISIBLE
+            if (atBottom) {
+                incomingMessagePopup?.let { popup ->
+                    (popup.parent as? ViewGroup)?.removeView(popup)
+                    incomingMessagePopup = null
+                }
+            }
         }
         root.addView(conversationFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -3826,6 +3952,69 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun showIncomingMessagePopup(message: JSONObject) {
+        val frame = conversationFrame ?: return
+        val container = messageListContainer ?: return
+        val scroll = messageScroll ?: return
+        if (currentScreen != "conversation" || selectedThreadId != message.optString("threadID")) return
+
+        val messageId = message.optString("messageID")
+        val preview = message.optString("body").ifBlank { message.optString("text") }
+            .replace(Regex("\\s+"), " ").trim().take(100)
+            .ifBlank {
+                val attachments = message.optJSONArray("attachments")
+                if (attachments != null && attachments.length() > 0) "Attachment" else "New message"
+            }
+        val senderId = message.optString("senderID").ifBlank { message.optString("senderId") }
+        val messagePhoto = listOf("senderPhoto", "authorPhoto", "profilePicture", "avatarUrl", "photoUrl")
+            .asSequence().map { message.optString(it).trim() }
+            .firstOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty()
+        val participants = findThread(selectedThreadId)?.optJSONArray("participants") ?: JSONArray()
+        val senderPhoto = (0 until participants.length()).asSequence()
+            .mapNotNull { participants.optJSONObject(it) }
+            .firstOrNull { participantId(it) == senderId }
+            ?.let { participantAvatar(JSONArray().put(it)) }.orEmpty()
+        val photo = messagePhoto.ifBlank { senderPhoto }
+
+        incomingMessagePopup?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
+        val popup = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(15), dp(7))
+            background = rounded(surface, 26)
+            elevation = dp(8).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "New message: $preview. Tap to view."
+        }
+        popup.addView(avatarView(photo, "", 34), LinearLayout.LayoutParams(dp(34), dp(34)))
+        popup.addView(label(preview, 13, ink, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(9), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        popup.setOnClickListener {
+            val target = (0 until container.childCount)
+                .asSequence()
+                .map { container.getChildAt(it) }
+                .firstOrNull { it.tag == "omega_message_$messageId" }
+            if (target != null) {
+                scroll.post {
+                    scroll.smoothScrollTo(0, target.top.coerceAtLeast(0))
+                    conversationScrollPositions[selectedThreadId] = scroll.scrollY
+                }
+            }
+            (popup.parent as? ViewGroup)?.removeView(popup)
+            if (incomingMessagePopup === popup) incomingMessagePopup = null
+        }
+        incomingMessagePopup = popup
+        frame.addView(popup, FrameLayout.LayoutParams(
+            (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(180)),
+            dp(50),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply { setMargins(dp(12), 0, dp(12), dp(14)) })
+    }
+
     private fun applyIncomingMessageEvent(event: JSONObject, resolvedThreadId: String = ""): Boolean {
         val nested = event.optJSONObject("message")
         val message = JSONObject(event.toString())
@@ -3912,6 +4101,7 @@ open class MainActivity : Activity() {
                 } ?: true
                 currentMessages = merged
                 renderMessages(merged, scrollToBottom = wasAtBottom)
+                if (!wasAtBottom && senderId != sessionUserId) showIncomingMessagePopup(message)
             }
         }
 
@@ -4494,6 +4684,7 @@ open class MainActivity : Activity() {
                 }
             }
             attachMessageLongPress(bubble)
+            row.tag = "omega_message_" + message.optString("messageID")
             row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
             container.addView(row)
         }
@@ -6941,8 +7132,10 @@ open class MainActivity : Activity() {
     private fun isEncryptedPlaceholderName(value: String): Boolean {
         val name = value.trim()
         return name.equals("Encrypted", true) || name.startsWith("Encrypted chat ·", true) ||
-            name.startsWith("Encrypted group ·", true) || name.equals("Messenger conversation", true) ||
-            name.equals("Conversation Messenger", true)
+            name.startsWith("Encrypted group ·", true) || name.equals("Messenger", true) ||
+            name.equals("Facebook user", true) || name.equals("Unknown user", true) ||
+            name.equals("End-to-end encrypted conversation", true) ||
+            name.equals("Messenger conversation", true) || name.equals("Conversation Messenger", true)
     }
 
     private fun participantTitle(participants: JSONArray): String {
