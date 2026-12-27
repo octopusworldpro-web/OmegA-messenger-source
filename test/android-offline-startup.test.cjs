@@ -218,3 +218,23 @@ assert.match(nodeRuntime, /mainHandler\.post \{ statusListener\?\.invoke\(lastSt
   "a reattached Activity must immediately receive the current runtime state");
 assert.match(nodeRuntime, /mainHandler\.post \{ \(statusListener \?: callback\)\.invoke\(value\) \}/,
   "runtime-ready and failure updates must be delivered to the latest Activity");
+
+
+// Preserve the live inbox view tree before opening a conversation so Back can
+// restore it immediately rather than rebuilding every inbox row on the UI thread.
+const openConversationStart = source.indexOf("private fun openConversation(");
+const openConversationEnd = source.indexOf("\\n    private fun ", openConversationStart + 20);
+assert.notEqual(openConversationStart, -1, "conversation navigation entry point must exist");
+assert.notEqual(openConversationEnd, -1, "conversation navigation entry point must have a boundary");
+const openConversationBody = source.slice(openConversationStart, openConversationEnd);
+assert.ok(openConversationBody.indexOf("cacheChatsScreenIfVisible()") <
+  openConversationBody.indexOf('currentScreen = "conversation"'),
+  "the current inbox hierarchy must be cached before entering a conversation");
+assert.ok(openConversationBody.indexOf("cacheChatsScreenIfVisible()") <
+  openConversationBody.indexOf("root.removeAllViews()"),
+  "opening a conversation must not discard the only live inbox view tree");
+const backStart = source.indexOf("private fun handleBackNavigation()");
+const backEnd = source.indexOf("\\n    override fun onStart()", backStart);
+const backBody = source.slice(backStart, backEnd);
+assert.match(backBody, /currentScreen == "conversation"[\\s\\S]{0,300}else showChats\\(currentFolder\\)/,
+  "Back from a conversation must return through the cached inbox restoration path");
