@@ -29,16 +29,19 @@ internal object MessengerUpdates {
     fun latest(channel: String): MessengerRelease {
         val normalizedChannel = channel.lowercase(java.util.Locale.ROOT)
         require(normalizedChannel == "stable" || normalizedChannel == "beta") { "Unsupported update channel" }
-        val address = "$MANIFEST_BASE$normalizedChannel.json"
-        android.util.Log.i("OmegAUpdates", "Checking $normalizedChannel update manifest")
+        // Bypass GitHub raw/CDN and URLConnection caches after a release publish.
+        val address = "$MANIFEST_BASE$normalizedChannel.json?omega_check=${System.currentTimeMillis()}"
+        android.util.Log.i("OmegAUpdates", "Checking fresh $normalizedChannel update manifest")
         AppDebugLog.record("INFO", "UPDATES", "Checking $normalizedChannel update manifest")
         val connection = URL(address).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 12000
             connection.readTimeout = 15000
             connection.requestMethod = "GET"
+            connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+            connection.setRequestProperty("Pragma", "no-cache")
             connection.setRequestProperty("User-Agent", "OmegA-Messenger-Android")
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
