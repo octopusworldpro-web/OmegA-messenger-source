@@ -920,6 +920,8 @@ open class MainActivity : Activity() {
         // Start from local assets/cache immediately. The release manifest remains
         // validated by MessengerUpdates.latest() and is refreshed independently.
         startMessengerRuntime()
+        // Keep retrying the remote lock check if the device starts offline.
+        scheduleStableReleaseMonitor(installedCode)
 
         io.execute {
             try {
@@ -1025,6 +1027,8 @@ open class MainActivity : Activity() {
 
         // The password remains locally verified on every Beta version as before.
         requireBetaFirstLaunchPassword(installedCode)
+        // Keep retrying the remote lock check if the device starts offline.
+        scheduleBetaReleaseMonitor(installedCode)
 
         io.execute {
             try {
