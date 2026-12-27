@@ -110,10 +110,10 @@ assert.notEqual(start, -1, "Stable release startup gate must exist");
 assert.notEqual(end, -1, "Stable release startup gate must have a clear boundary");
 
 const body = source.slice(start, end);
-const runtimeStart = body.indexOf("startMessengerRuntime()");
+const stableRuntimeStart = body.indexOf("startMessengerRuntime()");
 const networkStart = body.indexOf('MessengerUpdates.latest("stable")');
-assert.ok(runtimeStart >= 0, "Stable startup must start the local runtime");
-assert.ok(networkStart > runtimeStart,
+assert.ok(stableRuntimeStart >= 0, "Stable startup must start the local runtime");
+assert.ok(networkStart > stableRuntimeStart,
   "Stable runtime startup must not wait for the remote release-manifest request");
 assert.ok(body.indexOf("scheduleStableReleaseMonitor(installedCode)") < networkStart,
   "Stable expiry monitoring must retry after an offline startup");
