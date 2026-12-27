@@ -1782,6 +1782,11 @@ open class MainActivity : Activity() {
     ) {
         val previousScreen = currentScreen
         val previousFolder = currentFolder
+        // Keep the already-rendered inbox data in memory when returning from another tab.
+        // Disk cache reads belong on the IO executor; never block the Chats tap on decryption.
+        val retainedThreads = if (folder == previousFolder && threadItems.length() > 0) {
+            JSONArray(threadItems.toString())
+        } else null
         saveConversationPosition()
         incomingMessagePopup = null
         conversationFrame = null
@@ -2067,7 +2072,9 @@ open class MainActivity : Activity() {
                 startupCachedThreadsUserId = ""
             }
         } else null
-        val cachedThreads = preloaded ?: (ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray())
+        // Use the startup snapshot or current in-memory rows for an immediate first paint.
+        // refreshThreads() reads the encrypted disk snapshot asynchronously on the IO executor.
+        val cachedThreads = preloaded ?: retainedThreads ?: JSONArray()
         val initialPageSize = calculateThreadPageSize()
         if (threadVisibleLimit <= 0) threadVisibleLimit = initialPageSize
         threadItems = JSONArray()
