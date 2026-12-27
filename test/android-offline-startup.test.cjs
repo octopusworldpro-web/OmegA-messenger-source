@@ -32,6 +32,25 @@ assert.match(nodeRuntime, /Thread\(\{ startOnWorker\(appContext, onStatus\) \}/,
   "runtime extraction and native loading must run on a background worker");
 assert.match(nodeRuntime, /private fun startOnWorker\(appContext: Context, onStatus: \(String\) -> Unit\)/,
   "runtime bootstrap work must be isolated from the UI-thread entry point");
+
+// A transient Facebook DNS/network failure must keep the local cached inbox
+// visible, retain the account identity, and retry session restoration quietly.
+const restoreStart = source.indexOf("private fun restoreOrShowLogin()");
+const waitingStart = source.indexOf("private fun showSessionRestoreWaiting(reason: String)");
+const waitingEnd = source.indexOf("private fun showLogin(errorText: String?)", waitingStart);
+assert.notEqual(restoreStart, -1);
+assert.notEqual(waitingStart, -1);
+assert.notEqual(waitingEnd, -1);
+const restoreBody = source.slice(restoreStart, waitingStart);
+const waitingBody = source.slice(waitingStart, waitingEnd);
+assert.match(restoreBody, /sessionUserId = stored\.userId[\\s\\S]*showSessionRestoreWaiting\(reason\)/,
+  "offline restore must retain the saved account ID before rendering local inbox");
+assert.match(waitingBody, /if \(currentScreen != "chats" && currentScreen != "conversation"\)\s*\{\s*showChats\(\)/,
+  "offline session restore must show the cached chats UI instead of a blocking wait page");
+assert.doesNotMatch(waitingBody, /root\.removeAllViews\(\)/,
+  "offline recovery must not replace the app with a network error screen");
+assert.match(waitingBody, /handler\.postDelayed\(sessionRestoreRetryTask!!, 10_000L\)/,
+  "saved session restoration must retry automatically in the background");
 const start = source.indexOf("private fun verifyStableReleaseBeforeStart()");
 const end = source.indexOf("private fun scheduleStableExpiry(", start);
 assert.notEqual(start, -1, "Stable release startup gate must exist");
