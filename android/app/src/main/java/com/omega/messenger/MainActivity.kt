@@ -110,6 +110,8 @@ open class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var runtimeStatus: TextView
     private var sessionUserId = ""
+    @Volatile private var startupCachedThreadsUserId = ""
+    @Volatile private var startupCachedThreads: JSONArray? = null
     private var e2eeReceiverRegistered = false
     private val e2eeEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -834,7 +836,35 @@ open class MainActivity : Activity() {
             .show()
     }
 
+    private fun preloadCachedInboxBeforeRuntime() {
+        // Read the encrypted account/session and inbox snapshot off the UI thread
+        // while Node/FCA is booting. Cached conversations do not need a live bridge.
+        io.execute {
+            val stored = try {
+                SessionVault.load(this@MainActivity)
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "SESSION", "Cached inbox prewarm could not read saved session: ${safeMessage(error)}")
+                null
+            } ?: return@execute
+            val cached = try {
+                ThreadCache.load(this@MainActivity, stored.userId, "INBOX")
+            } catch (error: Exception) {
+                AppDebugLog.record("WARN", "INBOX", "Cached inbox prewarm failed: ${safeMessage(error)}")
+                null
+            } ?: JSONArray()
+            handler.post {
+                if (isFinishing || isDestroyed || currentScreen != "loading" || sessionUserId.isNotBlank()) return@post
+                sessionUserId = stored.userId
+                startupCachedThreadsUserId = stored.userId
+                startupCachedThreads = JSONArray(cached.toString())
+                showChats(refreshRemote = false)
+                AppDebugLog.record("INFO", "STARTUP", "Painted ${cached.length()} cached conversations before FCA runtime became ready")
+            }
+        }
+    }
+
     private fun startMessengerRuntime() {
+        preloadCachedInboxBeforeRuntime()
         checkForMessengerUpdateSilently()
         NodeRuntime.start(this) { status ->
             runtimeStatus.text = status.replace("FCA", "Messaging", ignoreCase = true)
@@ -1354,7 +1384,16 @@ open class MainActivity : Activity() {
                 latestEventId = 0L
                 notificationEvents.clear()
                 foregroundNotifiedEvents.clear()
-                if (isChatHeadWindow) routeToChatHeadConversation(intent) else showChats()
+                if (isChatHeadWindow) {
+                    routeToChatHeadConversation(intent)
+                } else {
+                    when (currentScreen) {
+                        "loading", "login" -> showChats()
+                        "chats" -> refreshThreads()
+                        // Preserve a conversation opened from local history while the
+                        // background session validation completes.
+                    }
+                }
                 startPolling()
             }
         }
@@ -1712,7 +1751,11 @@ open class MainActivity : Activity() {
         }
     }
 
-    private fun showChats(folder: String = "INBOX", onThreadsLoaded: (() -> Unit)? = null) {
+    private fun showChats(
+        folder: String = "INBOX",
+        onThreadsLoaded: (() -> Unit)? = null,
+        refreshRemote: Boolean = true
+    ) {
         val previousScreen = currentScreen
         val previousFolder = currentFolder
         saveConversationPosition()
@@ -1994,7 +2037,13 @@ open class MainActivity : Activity() {
         // Paint only the first adaptive page from the encrypted cache. Keep the
         // remaining cached rows on disk; cursor paging reveals them from the server
         // as the user scrolls instead of building a huge inbox view on first open.
-        val cachedThreads = ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray()
+        val preloaded = if (currentFolder == "INBOX" && startupCachedThreadsUserId == sessionUserId) {
+            startupCachedThreads.also {
+                startupCachedThreads = null
+                startupCachedThreadsUserId = ""
+            }
+        } else null
+        val cachedThreads = preloaded ?: (ThreadCache.load(this, sessionUserId, currentFolder) ?: JSONArray())
         val initialPageSize = calculateThreadPageSize()
         if (threadVisibleLimit <= 0) threadVisibleLimit = initialPageSize
         threadItems = JSONArray()
@@ -2004,7 +2053,7 @@ open class MainActivity : Activity() {
         threadNextCursor = threadCursorFromRows(threadItems)
         threadHasMore = cachedThreads.length() > threadItems.length()
         renderThreadRows()
-        refreshThreads(onThreadsLoaded)
+        if (refreshRemote) refreshThreads(onThreadsLoaded) else onThreadsLoaded?.invoke()
     }
 
     private fun scheduleEventDrivenInboxRefresh(minDelayMs: Long = 1_500L) {
