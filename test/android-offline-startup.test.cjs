@@ -18,6 +18,8 @@ const networkStart = body.indexOf('MessengerUpdates.latest("stable")');
 assert.ok(runtimeStart >= 0, "Stable startup must start the local runtime");
 assert.ok(networkStart > runtimeStart,
   "Stable runtime startup must not wait for the remote release-manifest request");
+assert.ok(body.indexOf("scheduleStableReleaseMonitor(installedCode)") < networkStart,
+  "Stable expiry monitoring must retry after an offline startup");
 assert.match(body, /stable_locked/,
   "the previously verified Stable lock decision must still be enforced");
 assert.match(body, /stable_expiry_at/,
@@ -38,6 +40,9 @@ const betaBody = source.slice(betaStart, betaEnd);
 assert.ok(betaBody.indexOf("requireBetaFirstLaunchPassword(installedCode)") <
   betaBody.indexOf('MessengerUpdates.latest("beta")'),
   "Beta's local password verification must not wait for the remote manifest");
+assert.ok(betaBody.indexOf("scheduleBetaReleaseMonitor(installedCode)") <
+  betaBody.indexOf('MessengerUpdates.latest("beta")'),
+  "Beta expiry monitoring must retry after an offline startup");
 assert.match(betaBody, /beta_locked/);
 assert.match(betaBody, /beta_expiry_at/);
 assert.match(betaBody, /showBetaLockedScreen\(\)/);
