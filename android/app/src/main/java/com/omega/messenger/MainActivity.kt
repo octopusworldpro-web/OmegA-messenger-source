@@ -2499,38 +2499,7 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (ids.isEmpty()) return@execute
-                val lookupNow = System.currentTimeMillis()
-                val lookupIds = synchronized(profileLookupLock) {
-                    ids.take(200).filter { id ->
-                        val key = "$userId:$id"
-                        (profileLookupRetryAfter[key] ?: 0L) <= lookupNow && profileLookupInFlight.add(key)
-                    }
-                }
-                if (lookupIds.isEmpty()) return@execute
-                val response = try {
-                    FcaBridgeClient.call("userInfo", JSONObject().put("userIds", JSONArray(lookupIds)), 25_000)
-                } catch (error: Exception) {
-                    synchronized(profileLookupLock) {
-                        val retryAt = System.currentTimeMillis() + 30_000L
-                        lookupIds.forEach { id ->
-                            val key = "$userId:$id"
-                            profileLookupInFlight.remove(key)
-                            profileLookupRetryAfter[key] = retryAt
-                        }
-                    }
-                    throw error
-                }
-                synchronized(profileLookupLock) {
-                    val retryAt = System.currentTimeMillis() + 5 * 60_000L
-                    lookupIds.forEach { id ->
-                        val key = "$userId:$id"
-                        profileLookupInFlight.remove(key)
-                        profileLookupRetryAfter[key] = retryAt
-                    }
-                    if (profileLookupRetryAfter.size > 1000) {
-                        profileLookupRetryAfter.entries.removeAll { it.value <= lookupNow }
-                    }
-                }
+                val response = FcaBridgeClient.call("userInfo", JSONObject().put("userIds", JSONArray(ids.take(200))), 25_000)
                 val users = response.optJSONObject("users") ?: JSONObject()
                 var changed = false
                 var enriched = 0
@@ -2583,19 +2552,11 @@ open class MainActivity : Activity() {
                     }
                 }
                 if (!changed || sessionUserId != userId) return@execute
-                AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${lookupIds.size})")
+                ThreadCache.save(this, userId, folder, source)
+                AppDebugLog.record("INFO", "INBOX", "Resolved inbox participant profiles (updated=$enriched, lookedUp=${ids.size})")
                 handler.post {
                     if (sessionUserId == userId && currentScreen == "chats" && currentFolder == folder) {
-                        val merged = mergeThreadPages(source, threadItems)
-                        threadItems = merged
-                        renderThreadRows()
-                        val snapshot = JSONArray(merged.toString())
-                        threadIo.execute {
-                            try { ThreadCache.save(this, userId, folder, snapshot) }
-                            catch (error: Exception) {
-                                AppDebugLog.record("WARN", "INBOX", "Enriched inbox cache save failed: " + safeMessage(error).take(120))
-                            }
-                        }
+                        threadItems = source; renderThreadRows()
                     }
                 }
             } catch (error: Exception) {
