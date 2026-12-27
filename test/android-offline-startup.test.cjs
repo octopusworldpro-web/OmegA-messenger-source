@@ -238,3 +238,19 @@ const backEnd = source.indexOf("\n    override fun onStart()", backStart);
 const backBody = source.slice(backStart, backEnd);
 assert.match(backBody, /currentScreen == "conversation"[\s\\S]{0,300}else showChats\\(currentFolder\\)/,
   "Back from a conversation must return through the cached inbox restoration path");
+
+
+// Inbox view retention is only valid for the conversation -> inbox transition.
+// Other screens must invalidate the retained hierarchy to avoid stale View reuse.
+const showChatsStart = source.indexOf("private fun showChats(");
+const showChatsEnd = source.indexOf("\n    private fun ", showChatsStart + 20);
+const showChatsBody = source.slice(showChatsStart, showChatsEnd);
+assert.ok(showChatsBody.includes('previousScreen == "conversation") cachedChatsScreenChildren'),
+  "cached inbox views may only be restored from a conversation");
+for (const screenFunction of ["private fun showPeople()", "private fun showNotifications()", "private fun showSettings()"]) {
+  const start = source.indexOf(screenFunction);
+  const end = source.indexOf("\n    private fun ", start + 20);
+  const body = source.slice(start, end);
+  assert.ok(body.includes("cachedChatsScreenChildren = null"),
+    screenFunction + " must invalidate retained inbox views");
+}
