@@ -250,6 +250,7 @@ object NotificationMuteSync {
             if (aliasesByServerId.isEmpty()) return false
 
             var changed = false
+            val cacheMuteUpdates = LinkedHashMap<String, Any?>()
             val entries = aliasesByServerId.entries.toList().take(80)
             for (batch in entries.chunked(40)) {
                 val response = FcaBridgeClient.call(
@@ -262,12 +263,29 @@ object NotificationMuteSync {
                     val info = serverRows.optJSONObject(entry.key) ?: continue
                     // Missing metadata is not proof of "unmuted"; keep last verified state.
                     if (!info.has("muteUntil")) continue
-                    updateServerThread(context, userId, entry.key, info.opt("muteUntil"), now, entry.value)
+                    val muteUntil = info.opt("muteUntil")
+                    updateServerThread(context, userId, entry.key, muteUntil, now, entry.value, persistCache = false)
+                    entry.value.forEach { alias -> cacheMuteUpdates[alias] = muteUntil }
                     changed = true
                 }
             }
+            if (cacheMuteUpdates.isNotEmpty()) {
+                val snapshot = ThreadCache.load(context, userId, "INBOX") ?: JSONArray()
+                var cacheChanged = false
+                for (index in 0 until snapshot.length()) {
+                    val row = snapshot.optJSONObject(index) ?: continue
+                    val displayId = row.optString("threadID").ifBlank { row.optString("threadId") }
+                    val lookupId = if (cacheMuteUpdates.containsKey(displayId)) displayId
+                        else row.optString("serverThreadKey").takeIf { cacheMuteUpdates.containsKey(it) }
+                    if (lookupId != null) {
+                        row.put("muteUntil", cacheMuteUpdates[lookupId] ?: JSONObject.NULL)
+                        cacheChanged = true
+                    }
+                }
+                if (cacheChanged) ThreadCache.save(context, userId, "INBOX", snapshot)
+            }
             AppDebugLog.record("INFO", "NOTIFICATIONS",
-                "Reconciled Facebook mute state for \${entries.size} inbox conversations")
+                "Reconciled Facebook mute state for ${entries.size} inbox conversations")
             changed
         } catch (error: Exception) {
             synchronized(lock) { lastInboxRefreshAt.remove(userId) }
@@ -315,7 +333,8 @@ object NotificationMuteSync {
         threadId: String,
         muteUntil: Any?,
         refreshedAt: Long,
-        displayThreadIds: Collection<String> = listOf(threadId)
+        displayThreadIds: Collection<String> = listOf(threadId),
+        persistCache: Boolean = true
     ) {
         val value = serverThreads["$userId:$threadId"]?.let { JSONObject(it.toString()) }
             ?: JSONObject().put("threadID", threadId)
@@ -330,6 +349,7 @@ object NotificationMuteSync {
             serverThreads["$userId:$displayId"] = alias
         }
 
+        if (!persistCache) return
         // Update only mute metadata in the existing encrypted snapshot. Preserve all
         // other conversation fields and never create a partial/ghost inbox row.
         val cached = ThreadCache.load(context, userId, "INBOX") ?: return
