@@ -43,7 +43,7 @@ assert.notEqual(waitingStart, -1);
 assert.notEqual(waitingEnd, -1);
 const restoreBody = source.slice(restoreStart, waitingStart);
 const waitingBody = source.slice(waitingStart, waitingEnd);
-assert.match(restoreBody, /sessionUserId = stored\.userId[\\s\\S]*showSessionRestoreWaiting\(reason\)/,
+assert.match(restoreBody, /sessionUserId = stored\.userId[\s\S]*showSessionRestoreWaiting\(reason\)/,
   "offline restore must retain the saved account ID before rendering local inbox");
 assert.match(waitingBody, /if \(currentScreen != "chats" && currentScreen != "conversation"\)\s*\{\s*showChats\(\)/,
   "offline session restore must show the cached chats UI instead of a blocking wait page");
