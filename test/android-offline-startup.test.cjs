@@ -254,3 +254,12 @@ for (const screenFunction of ["private fun showPeople()", "private fun showNotif
   assert.ok(body.includes("cachedChatsScreenChildren = null"),
     screenFunction + " must invalidate retained inbox views");
 }
+
+ 
+// Returning to Chats must not decrypt/read the inbox cache on the Android main thread.
+assert.match(showChatsBody, /val retainedThreads = if \(folder == previousFolder && threadItems\.length\(\) > 0\)/,
+  "Chats navigation must retain the current in-memory inbox snapshot");
+assert.match(showChatsBody, /val cachedThreads = preloaded \?: retainedThreads \?: JSONArray\(\)/,
+  "the first Chats render must use preloaded or in-memory rows without waiting for disk");
+assert.doesNotMatch(showChatsBody, /ThreadCache\.load\(/,
+  "Chats navigation must never perform a synchronous encrypted disk-cache read");
