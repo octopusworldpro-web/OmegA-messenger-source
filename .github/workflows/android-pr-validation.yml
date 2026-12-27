@@ -103,6 +103,7 @@ jobs:
           set -euo pipefail
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          go mod tidy
           go test ./...
           go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
           go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
