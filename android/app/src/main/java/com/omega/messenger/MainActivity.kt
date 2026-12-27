@@ -2281,7 +2281,21 @@ open class MainActivity : Activity() {
                     }
                     existing.put("participantIDs", participantIDs)
                 }
-                if (existing.optString("snippet").isBlank() && sourceSnippet.isNotBlank()) existing.put("snippet", sourceSnippet)
+                val existingSnippet = existing.optString("snippet").trim()
+                val sourceHasRealPreview = sourceSnippet.isNotBlank() &&
+                    !isEncryptedPlaceholderName(sourceSnippet) &&
+                    !sourceSnippet.equals("End-to-end encrypted conversation", true)
+                val existingPreviewIsPlaceholder = existingSnippet.isBlank() ||
+                    isEncryptedPlaceholderName(existingSnippet) ||
+                    existingSnippet.equals("End-to-end encrypted conversation", true)
+                val existingTimestamp = maxOf(
+                    existing.optLong("lastMessageTimestamp", 0L),
+                    existing.optLong("timestamp", 0L)
+                )
+                if (sourceHasRealPreview && (existingPreviewIsPlaceholder || timestamp >= existingTimestamp)) {
+                    existing.put("snippet", sourceSnippet)
+                    existing.put("lastMessageTimestamp", timestamp)
+                }
                 if (existing.optLong("timestamp", 0L) < timestamp) existing.put("timestamp", timestamp)
                 continue
             }
@@ -3083,6 +3097,12 @@ open class MainActivity : Activity() {
             val child = scroll.getChildAt(0)
             val atBottom = child != null && scrollY + scroll.height >= child.height - dp(48)
             latestButton.visibility = if (atBottom) View.GONE else View.VISIBLE
+            if (atBottom) {
+                incomingMessagePopup?.let { popup ->
+                    (popup.parent as? ViewGroup)?.removeView(popup)
+                    incomingMessagePopup = null
+                }
+            }
         }
         root.addView(conversationFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -3847,9 +3867,16 @@ open class MainActivity : Activity() {
                 val attachments = message.optJSONArray("attachments")
                 if (attachments != null && attachments.length() > 0) "Attachment" else "New message"
             }
-        val photo = listOf("senderPhoto", "authorPhoto", "profilePicture", "avatarUrl", "photoUrl")
+        val senderId = message.optString("senderID").ifBlank { message.optString("senderId") }
+        val messagePhoto = listOf("senderPhoto", "authorPhoto", "profilePicture", "avatarUrl", "photoUrl")
             .asSequence().map { message.optString(it).trim() }
             .firstOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }.orEmpty()
+        val participants = findThread(selectedThreadId)?.optJSONArray("participants") ?: JSONArray()
+        val senderPhoto = (0 until participants.length()).asSequence()
+            .mapNotNull { participants.optJSONObject(it) }
+            .firstOrNull { participantId(it) == senderId }
+            ?.let { participantAvatar(JSONArray().put(it)) }.orEmpty()
+        val photo = messagePhoto.ifBlank { senderPhoto }
 
         incomingMessagePopup?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
         val popup = LinearLayout(this).apply {
