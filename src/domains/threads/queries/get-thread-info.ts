@@ -14,6 +14,8 @@ export interface GetThreadInfoQueryDeps {
     jar: Loose;
   };
   logError?: (scope: string, error: Loose) => void;
+  /** Optional persistence adapter, primarily for deterministic query tests. */
+  threadData?: Loose;
 }
 
 export function extractGraphqlBatchEntries(response: unknown): Array<{ key: string; value: Loose }> {
@@ -157,7 +159,7 @@ function formatThreadGraphQLResponse(data: Loose): ThreadInfo {
 
 export function createGetThreadInfoQuery(deps: GetThreadInfoQueryDeps) {
   const { defaultFuncs, api, ctx, logError } = deps;
-  const threadData = createThreadData(api);
+  const threadData = deps.threadData || createThreadData(api);
   const { create, get, update } = threadData || {};
   const FRESH_MS = 10 * 60 * 1000;
 
@@ -273,10 +275,13 @@ export function createGetThreadInfoQuery(deps: GetThreadInfoQueryDeps) {
 
   return function getThreadInfo(
     threadID: string | number | Array<string | number>,
+    callbackOrOptions?: NodeStyleCallback<ThreadInfo | ThreadInfoMap | null> | { forceRefresh?: boolean },
     callback?: NodeStyleCallback<ThreadInfo | ThreadInfoMap | null>
   ) {
+    const options = typeof callbackOrOptions === "function" ? undefined : callbackOrOptions;
+    const legacyCallback = typeof callbackOrOptions === "function" ? callbackOrOptions : callback;
     const { callback: cb, promise } =
-      createLegacyPromise<ThreadInfo | ThreadInfoMap | null>(callback, null);
+      createLegacyPromise<ThreadInfo | ThreadInfoMap | null>(legacyCallback, null);
     const isList = Array.isArray(threadID);
     const ids = [...new Set((isList ? threadID : [threadID])
       .map((value) => String(value).trim())
@@ -288,7 +293,12 @@ export function createGetThreadInfoQuery(deps: GetThreadInfoQueryDeps) {
     }
 
     (async () => {
-      const { fresh, stale } = await loadFromDb(ids);
+      // Mute verification must bypass the ten-minute thread-info DB cache:
+      // otherwise an acknowledged mutation can be compared with stale mute_until.
+      const cached = options?.forceRefresh
+        ? { fresh: {} as Record<string, ThreadInfo>, stale: ids }
+        : await loadFromDb(ids);
+      const { fresh, stale } = cached;
       const fetched = stale.length ? await fetchFromGraphQL(stale) : {};
 
       if (stale.length) {

@@ -1,5 +1,7 @@
 ## Next Beta release notes
 
+- **[FIX] Facebook mute/unmute verification:** bypass FCA's ten-minute cached thread-info record after a user-requested change, fetch the current GraphQL `mute_until` value, and only report success when Facebook's server state matches.
+
 - **[FIX] Offline app startup:** start the local messaging runtime without waiting for the online release manifest; enforce cached Stable/Beta expiry locks and keep retrying release verification in the background after reconnecting. Beta's per-version access password remains enforced.
 - **[FIX] Incoming message navigation:** while reading older messages, show a compact popup with the sender avatar and message preview only; tapping it jumps to that exact message. New arrivals replace the popup with the latest message, and it clears when returning to the bottom.
 - **[FIX] E2EE inbox identity and previews:** treat generic Messenger/Facebook-user labels as unresolved metadata, use available participant names, and hydrate latest decrypted message previews from the account-encrypted local history cache without blocking inbox rendering.

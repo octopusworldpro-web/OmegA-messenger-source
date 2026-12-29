@@ -302,7 +302,9 @@ async function handle(method, payload) {
         .map((id) => String(id || '').trim())
         .filter((id) => /^\d{1,30}$/.test(id)))].slice(0, 40);
       if (!ids.length) return { threads: {} };
-      const threads = await api.getThreadInfo(ids);
+      // Always verify mute actions against Facebook's current GraphQL state.
+      // The normal getThreadInfo path may return a ten-minute database snapshot.
+      const threads = await api.getThreadInfo(ids, { forceRefresh: true });
       return { threads: safeValue(threads && typeof threads === 'object' ? threads : {}) };
     }
 
