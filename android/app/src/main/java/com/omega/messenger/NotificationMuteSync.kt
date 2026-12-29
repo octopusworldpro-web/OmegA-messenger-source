@@ -194,7 +194,7 @@ object NotificationMuteSync {
         return try {
             val response = FcaBridgeClient.call(
                 "threadMuteStatus",
-                JSONObject().put("threadIds", JSONArray().put(threadId)),
+                JSONObject().put("threadIds", JSONArray().put(threadId)).put("forceRefresh", true),
                 15_000
             )
             val info = response.optJSONObject("threads")?.optJSONObject(threadId) ?: return false

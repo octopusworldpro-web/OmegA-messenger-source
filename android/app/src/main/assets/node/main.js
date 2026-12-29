@@ -302,9 +302,11 @@ async function handle(method, payload) {
         .map((id) => String(id || '').trim())
         .filter((id) => /^\d{1,30}$/.test(id)))].slice(0, 40);
       if (!ids.length) return { threads: {} };
-      // Always verify mute actions against Facebook's current GraphQL state.
-      // The normal getThreadInfo path may return a ten-minute database snapshot.
-      const threads = await api.getThreadInfo(ids, { forceRefresh: true });
+      // User-requested mute changes opt into a live GraphQL read; periodic
+      // notification reconciliation keeps the normal cached lookup to limit traffic.
+      const threads = payload.forceRefresh === true
+        ? await api.getThreadInfo(ids, { forceRefresh: true })
+        : await api.getThreadInfo(ids);
       return { threads: safeValue(threads && typeof threads === 'object' ? threads : {}) };
     }
 
