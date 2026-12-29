@@ -1,5 +1,6 @@
 ## Next Beta release notes
 
+- **[FIX] Muted conversation indicator:** pass the verified per-thread mute state into inbox rows so muted personal and group chats display the crossed-bell icon.
 - **[FIX] Facebook mute/unmute verification:** bypass FCA's ten-minute cached thread-info record after a user-requested change, fetch the current GraphQL `mute_until` value, and only report success when Facebook's server state matches.
 
 - **[FIX] Offline app startup:** start the local messaging runtime without waiting for the online release manifest; enforce cached Stable/Beta expiry locks and keep retrying release verification in the background after reconnecting. Beta's per-version access password remains enforced.
