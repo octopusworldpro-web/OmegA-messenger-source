@@ -2937,7 +2937,8 @@ open class MainActivity : Activity() {
                 title, preview, unreadCount, timeLabel, avatarUrl, isGroup,
                 onClick = { openConversation(id, title) },
                 onLongClick = { showConversationListMenu(thread) },
-                isActive = isActive
+                isActive = isActive,
+                isMuted = NotificationMuteSync.isMuted(this, sessionUserId, id, thread)
             ))
             if (currentFolder == "PENDING" || currentFolder == "OTHER") {
                 val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, 0, 0, dp(8)) }
